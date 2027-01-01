@@ -8,10 +8,12 @@ import com.kvn92.arcds.data.local.LauncherDatabase
 import com.kvn92.arcds.data.local.LauncherPreferencesDataSource
 import com.kvn92.arcds.data.model.FullAppStressReport
 import com.kvn92.arcds.data.model.FullAppStressScoring
+import com.kvn92.arcds.data.model.ResourceStatusRating
 import com.kvn92.arcds.data.model.StressPhaseGrade
 import com.kvn92.arcds.data.model.StressPhaseId
 import com.kvn92.arcds.data.model.StressPhaseResult
 import com.kvn92.arcds.data.model.StressRecordedIssue
+import com.kvn92.arcds.data.model.StressResourceAudit
 import com.kvn92.arcds.data.model.StressTestSafetyGuard
 import com.kvn92.arcds.viewmodel.SettingsCategory
 import com.kvn92.arcds.viewmodel.SettingsRow
@@ -34,11 +36,12 @@ class FullAppStressTestLogicTest {
     }
 
     @Test
-    fun phaseScheduleSpansExactlyTwoMinutesAcrossTenOrderedPhases() {
+    fun phaseScheduleSpansExactly45SecondsAcrossTenOrderedPhases() {
         val phases = StressPhaseId.entries
         assertEquals(10, phases.size)
         assertEquals((1..10).toList(), phases.map { it.stepNumber })
-        assertEquals(120_000L, StressPhaseId.totalTargetDurationMs)
+        assertEquals(45_000L, StressPhaseId.totalTargetDurationMs)
+        assertEquals("00:45", FullAppStressScoring.formatCountdown(StressPhaseId.totalTargetDurationMs))
     }
 
     @Test
@@ -108,6 +111,185 @@ class FullAppStressTestLogicTest {
     }
 
     @Test
+    fun phaseGradingFlagsCpuGpuVramJavaHeapAndPssOveruse() {
+        // Elevated CPU -> WARN
+        assertEquals(
+            StressPhaseGrade.WARN,
+            FullAppStressScoring.evaluatePhaseGrade(
+                avgFps = 59f,
+                jankPercent = 2f,
+                worstFrameMs = 20f,
+                ramDeltaMb = 10f,
+                errorCount = 0,
+                avgCpuPercent = 96f
+            )
+        )
+        // Over-budget GPU -> FAIL
+        assertEquals(
+            StressPhaseGrade.FAIL,
+            FullAppStressScoring.evaluatePhaseGrade(
+                avgFps = 59f,
+                jankPercent = 2f,
+                worstFrameMs = 20f,
+                ramDeltaMb = 10f,
+                errorCount = 0,
+                gpuBudgetPercent = 108f
+            )
+        )
+        // High VRAM -> WARN, Critical VRAM -> FAIL
+        assertEquals(
+            StressPhaseGrade.WARN,
+            FullAppStressScoring.evaluatePhaseGrade(
+                avgFps = 59f,
+                jankPercent = 2f,
+                worstFrameMs = 20f,
+                ramDeltaMb = 10f,
+                errorCount = 0,
+                peakGraphicsMb = 195f
+            )
+        )
+        assertEquals(
+            StressPhaseGrade.FAIL,
+            FullAppStressScoring.evaluatePhaseGrade(
+                avgFps = 59f,
+                jankPercent = 2f,
+                worstFrameMs = 20f,
+                ramDeltaMb = 10f,
+                errorCount = 0,
+                peakGraphicsMb = 275f
+            )
+        )
+        // High Java Heap -> WARN, Critical -> FAIL
+        assertEquals(
+            StressPhaseGrade.WARN,
+            FullAppStressScoring.evaluatePhaseGrade(
+                avgFps = 59f,
+                jankPercent = 2f,
+                worstFrameMs = 20f,
+                ramDeltaMb = 10f,
+                errorCount = 0,
+                peakJavaHeapPercent = 78f
+            )
+        )
+        // Device-scaled PSS: 430MB is OPTIMAL on 12GB device, WARN on 8GB device
+        assertEquals(
+            StressPhaseGrade.PASS,
+            FullAppStressScoring.evaluatePhaseGrade(
+                avgFps = 59f,
+                jankPercent = 2f,
+                worstFrameMs = 20f,
+                ramDeltaMb = 10f,
+                errorCount = 0,
+                peakRamMb = 430f,
+                deviceTotalRamMb = 12_000f
+            )
+        )
+        assertEquals(
+            StressPhaseGrade.WARN,
+            FullAppStressScoring.evaluatePhaseGrade(
+                avgFps = 59f,
+                jankPercent = 2f,
+                worstFrameMs = 20f,
+                ramDeltaMb = 10f,
+                errorCount = 0,
+                peakRamMb = 430f,
+                deviceTotalRamMb = 8_000f
+            )
+        )
+    }
+
+    @Test
+    fun buildResourceAuditIdentifiesOptimalAndHotspotOptimizationHints() {
+        val optimalPhases = listOf(
+            StressPhaseResult(
+                phase = StressPhaseId.CONSOLE_CAROUSEL,
+                grade = StressPhaseGrade.PASS,
+                durationMs = 8_000L,
+                avgFps = 60f,
+                jankPercent = 1f,
+                worstFrameMs = 20f,
+                peakRamMb = 260f,
+                ramDeltaMb = 10f,
+                avgCpuPercent = 42f,
+                peakCpuPercent = 68f,
+                avgCpuTotalCapacityPercent = 5.2f,
+                peakThreadCount = 44,
+                avgGpuMs = 6.2f,
+                peakGpuMs = 8.4f,
+                gpuBudgetPercent = 37f,
+                peakGraphicsMb = 112f,
+                peakJavaHeapMb = 90f,
+                peakJavaHeapPercent = 34f,
+                peakNativeHeapMb = 72f,
+                peakCoilCacheMb = 42f
+            )
+        )
+        val optimalAudit = FullAppStressScoring.buildResourceAudit(
+            phases = optimalPhases,
+            baselineRamMb = 240f,
+            finalRamMb = 250f,
+            javaHeapMaxMb = 256f,
+            cpuCores = 8,
+            displayRefreshHz = 60f,
+            deviceTotalRamMb = 12_000f,
+            minAvailRamMb = 6_200f
+        )
+        assertEquals(ResourceStatusRating.OPTIMAL, optimalAudit.cpuStatus)
+        assertEquals(ResourceStatusRating.OPTIMAL, optimalAudit.gpuStatus)
+        assertEquals(ResourceStatusRating.OPTIMAL, optimalAudit.ramStatus)
+        assertEquals(StressPhaseId.CONSOLE_CAROUSEL, optimalAudit.heaviestCpuPhase)
+        assertTrue(optimalAudit.optimizationHints.first().contains("within target budgets"))
+
+        val heavyPhases = listOf(
+            optimalPhases.first(),
+            StressPhaseResult(
+                phase = StressPhaseId.GAME_LIST_ART_RAIL,
+                grade = StressPhaseGrade.FAIL,
+                durationMs = 8_000L,
+                avgFps = 45f,
+                jankPercent = 18f,
+                worstFrameMs = 110f,
+                peakRamMb = 690f,
+                ramDeltaMb = 120f,
+                avgCpuPercent = 165f,
+                peakCpuPercent = 240f,
+                avgCpuTotalCapacityPercent = 20.6f,
+                peakThreadCount = 78,
+                avgGpuMs = 14.5f,
+                peakGpuMs = 24.0f,
+                gpuBudgetPercent = 87f,
+                peakGraphicsMb = 215f,
+                peakJavaHeapMb = 210f,
+                peakJavaHeapPercent = 82f,
+                peakNativeHeapMb = 180f,
+                peakCoilCacheMb = 118f
+            )
+        )
+        val heavyAudit = FullAppStressScoring.buildResourceAudit(
+            phases = heavyPhases,
+            baselineRamMb = 240f,
+            finalRamMb = 520f,
+            javaHeapMaxMb = 256f,
+            cpuCores = 8,
+            displayRefreshHz = 60f,
+            deviceTotalRamMb = 12_000f,
+            minAvailRamMb = 4_800f
+        )
+        assertEquals(ResourceStatusRating.CRITICAL, heavyAudit.cpuStatus)
+        assertEquals(ResourceStatusRating.CRITICAL, heavyAudit.gpuStatus)
+        assertEquals(ResourceStatusRating.CRITICAL, heavyAudit.ramStatus)
+        assertEquals(StressPhaseId.GAME_LIST_ART_RAIL, heavyAudit.heaviestCpuPhase)
+        assertEquals(StressPhaseId.GAME_LIST_ART_RAIL, heavyAudit.heaviestGpuPhase)
+        assertEquals(StressPhaseId.GAME_LIST_ART_RAIL, heavyAudit.heaviestRamPhase)
+        assertTrue(heavyAudit.optimizationHints.any { it.contains("CPU") && it.contains("Game Lists") })
+        assertTrue(heavyAudit.optimizationHints.any { it.contains("GPU frame time") })
+        assertTrue(heavyAudit.optimizationHints.any { it.contains("VRAM") })
+        assertTrue(heavyAudit.optimizationHints.any { it.contains("Java heap") })
+        assertTrue(heavyAudit.optimizationHints.any { it.contains("PSS") })
+        assertTrue(heavyAudit.optimizationHints.any { it.contains("Coil") })
+    }
+
+    @Test
     fun overallScorePenalizesWarningsFailuresLeaksAndEarlyAbort() {
         val allPass = StressPhaseId.entries.map { phase ->
             StressPhaseResult(
@@ -156,7 +338,7 @@ class FullAppStressTestLogicTest {
         val previous = FullAppStressReport(
             completedAtEpochMs = 1_000L,
             formattedTimestamp = "2026-12-29 12:00:00",
-            totalDurationMs = 120_000L,
+            totalDurationMs = 45_000L,
             wasAborted = false,
             overallScore = 88,
             letterGrade = "B+",
@@ -170,6 +352,11 @@ class FullAppStressTestLogicTest {
             issues = listOf(
                 StressRecordedIssue(StressPhaseId.CONSOLE_CAROUSEL, "WARN", "Hitch", 10L),
                 StressRecordedIssue(StressPhaseId.COIL_AND_MEMORY_TRIM, "WARN", "Spike", 20L)
+            ),
+            resourceAudit = StressResourceAudit(
+                peakCpuCorePercent = 140f,
+                avgGpuMs = 11.2f,
+                peakGraphicsMb = 190f
             )
         )
         val current = previous.copy(
@@ -181,7 +368,12 @@ class FullAppStressTestLogicTest {
             avgJankPercent = 2.5f,
             worstFrameMs = 45f,
             peakRamMb = 260f,
-            issues = emptyList()
+            issues = emptyList(),
+            resourceAudit = StressResourceAudit(
+                peakCpuCorePercent = 98f,
+                avgGpuMs = 7.7f,
+                peakGraphicsMb = 145f
+            )
         )
 
         assertNull(FullAppStressScoring.computeRunDelta(current, null))
@@ -194,6 +386,9 @@ class FullAppStressTestLogicTest {
         assertEquals(-30f, delta.peakRamMbDelta, 0.01f)
         assertEquals(-65f, delta.worstFrameMsDelta, 0.01f)
         assertEquals(-2, delta.issueCountDelta)
+        assertEquals(-42f, delta.peakCpuPercentDelta, 0.01f)
+        assertEquals(-3.5f, delta.avgGpuMsDelta, 0.01f)
+        assertEquals(-45f, delta.peakGraphicsMbDelta, 0.01f)
     }
 
     @Test
@@ -215,7 +410,7 @@ class FullAppStressTestLogicTest {
 
     @Test
     fun countdownFormattingAndDeveloperSettingsPlacementAreCorrect() {
-        assertEquals("02:00", FullAppStressScoring.formatCountdown(120_000L))
+        assertEquals("00:45", FullAppStressScoring.formatCountdown(45_000L))
         assertEquals("01:05", FullAppStressScoring.formatCountdown(64_200L))
         assertEquals("00:00", FullAppStressScoring.formatCountdown(0L))
         assertEquals("+3.5", FullAppStressScoring.formatSignedDelta(3.5f, ""))

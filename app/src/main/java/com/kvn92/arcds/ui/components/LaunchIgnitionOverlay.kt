@@ -9,10 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -123,25 +121,23 @@ fun LaunchIgnitionOverlay(
                     scaleY = logoScale.value
                 }
             ) {
-                if (!state.clearLogoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = state.clearLogoUrl,
-                        contentDescription = state.title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .height(44.dp)
-                            .widthIn(max = 320.dp)
-                    )
-                } else {
-                    Text(
-                        text = state.title,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LauncherColors.TextPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                NormalizedGameClearLogo(
+                    logoUrl = state.clearLogoUrl,
+                    contentDescription = state.title,
+                    preset = GameClearLogoPreset.SPLIT_PANE_HEADER,
+                    alignment = Alignment.Center,
+                    reserveSlotHeight = false,
+                    fallback = {
+                        Text(
+                            text = state.title,
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = LauncherColors.TextPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
                 Text(
                     text = "STARTING • ${state.subtitle.uppercase()}",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),

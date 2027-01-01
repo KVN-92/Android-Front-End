@@ -64,8 +64,32 @@ internal fun ContentDrawScope.drawRightCurvedHighlight(
 }
 
 /**
- * Full-height left twin blade with a pronounced sweeping convex right edge bounded strictly inside
- * `0..width`: quadratic midpoint B(0.5) = 0.25*(w-bow) + 0.5*(w+bow) + 0.25*(w-bow) = w.
+ * Pure-Kotlin arc geometry helpers for full-height side guide blades.
+ * Free of Android/Compose imports for JVM unit testing.
+ */
+internal object SideBladeCurveMath {
+    private const val MAX_BOW_WIDTH_RATIO = 0.28f
+
+    /**
+     * Midpoint X of the reversed left blade's inward concave arc (endpoints at `width`,
+     * control point at `width - 2 * bow`, so `B(0.5) = width - bow`).
+     */
+    fun leftCurveMidpointX(width: Float, bowPx: Float): Float {
+        val clampedBow = bowPx.coerceAtLeast(0f).coerceAtMost(width * MAX_BOW_WIDTH_RATIO)
+        return width - clampedBow
+    }
+
+    /**
+     * Midpoint X of the unchanged right blade's outward convex arc (endpoints at `bow`,
+     * control point at `-bow`, so `B(0.5) = 0f`).
+     */
+    fun rightCurveMidpointX(width: Float, bowPx: Float): Float = 0f
+}
+
+/**
+ * Full-height left guide blade with a sweeping inward concave right edge bounded strictly inside
+ * `(width-bow)..width`: endpoints at `width`, quadratic control point at `width - bow * 2`,
+ * midpoint `B(0.5) = width - bow`.
  */
 internal class LeftCurvedGuideBladeShape(
     private val bowDp: Dp = SIDE_BLADE_CURVE_BOW_DP
@@ -78,8 +102,8 @@ internal class LeftCurvedGuideBladeShape(
         val bow = with(density) { bowDp.toPx() }.coerceAtMost(size.width * 0.28f)
         val path = Path().apply {
             moveTo(0f, 0f)
-            lineTo(size.width - bow, 0f)
-            quadraticTo(size.width + bow, size.height * 0.5f, size.width - bow, size.height)
+            lineTo(size.width, 0f)
+            quadraticTo(size.width - bow * 2f, size.height * 0.5f, size.width, size.height)
             lineTo(0f, size.height)
             close()
         }
@@ -112,8 +136,8 @@ internal class RightCurvedGuideBladeShape(
 }
 
 /**
- * Draws a soft neon outer bloom + crisp specular rim along the sweeping right arc of a
- * [LeftCurvedGuideBladeShape] blade.
+ * Draws a soft neon outer bloom + crisp specular rim along the sweeping inward concave right arc
+ * of a [LeftCurvedGuideBladeShape] blade.
  */
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLeftGuideBladeRim(
     bowDp: Dp = SIDE_BLADE_CURVE_BOW_DP,
@@ -123,8 +147,8 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLeftGuideBlade
 ) {
     val bow = bowDp.toPx().coerceAtMost(size.width * 0.28f)
     val edgePath = Path().apply {
-        moveTo(size.width - bow, 0f)
-        quadraticTo(size.width + bow, size.height * 0.5f, size.width - bow, size.height)
+        moveTo(size.width, 0f)
+        quadraticTo(size.width - bow * 2f, size.height * 0.5f, size.width, size.height)
     }
     val flash = confirmFlash.coerceIn(0f, 1f)
     val rimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(

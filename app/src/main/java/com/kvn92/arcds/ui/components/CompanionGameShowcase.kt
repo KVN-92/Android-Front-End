@@ -914,7 +914,6 @@ private fun CompanionMetadataDossierColumn(
     data: CompanionGameShowcaseData,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val theme = LocalConsoleTheme.current
     AnimatedContent(
         targetState = data,
@@ -925,9 +924,6 @@ private fun CompanionMetadataDossierColumn(
         modifier = modifier.testTag("companion_metadata_dossier"),
         label = "companionMetadataCrossfade"
     ) { target ->
-        var clearLogoFailed by remember(target.gameKey, target.clearLogoUrl) { mutableStateOf(false) }
-        val hasClearLogo = !target.clearLogoUrl.isNullOrBlank() && !clearLogoFailed
-
         val developerLabel = remember(target.developer, target.publisher) {
             val dev = target.developer?.trim()?.takeIf { it.isNotEmpty() }
             val pub = target.publisher?.trim()?.takeIf { it.isNotEmpty() }
@@ -958,35 +954,28 @@ private fun CompanionMetadataDossierColumn(
             horizontalAlignment = Alignment.Start
         ) {
             // Game Clear Logo or crisp Display Title at top of metadata block.
-            if (hasClearLogo) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(target.clearLogoUrl)
-                        .crossfade(false)
-                        .build(),
-                    contentDescription = "${target.title} logo",
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.CenterStart,
-                    onError = { clearLogoFailed = true },
-                    modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .heightIn(min = 26.dp, max = 48.dp)
-                        .testTag("companion_dossier_clear_logo")
-                )
-            } else {
-                Text(
-                    text = target.title,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = CollectorDisplayFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        lineHeight = 25.sp
-                    ),
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("companion_dossier_title")
-                )
-            }
+            NormalizedGameClearLogo(
+                logoUrl = target.clearLogoUrl,
+                contentDescription = "${target.title} logo",
+                preset = GameClearLogoPreset.COMPANION_DOSSIER,
+                alignment = Alignment.CenterStart,
+                fillSlotWidth = true,
+                imageTestTag = "companion_dossier_clear_logo",
+                fallback = {
+                    Text(
+                        text = target.title,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            lineHeight = 25.sp
+                        ),
+                        color = LauncherColors.TextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("companion_dossier_title")
+                    )
+                }
+            )
 
             // Structured Developer / Release Year / Genre metadata rows.
             Column(

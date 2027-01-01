@@ -1547,25 +1547,97 @@ private fun ConsoleTileCard(
             val photoUrl = (item as? LibraryDeckItem.ConsoleDeck)?.console?.photoUrl
             val consoleId = (item as? LibraryDeckItem.ConsoleDeck)?.console?.id
             val silhouette = (item as? LibraryDeckItem.BuiltInFolder)?.kind?.silhouette
+            val context = LocalContext.current
+            val innerDensity = density.density
+            val hardwareShadowTint = remember(theme.isLight) {
+                ColorFilter.tint(Color.Black.copy(alpha = if (theme.isLight) 0.18f else 0.44f), BlendMode.SrcIn)
+            }
+            val innerLiftScale by animateFloatAsState(
+                targetValue = if (isPopped && !reduceMotion) 1.04f else 1f,
+                animationSpec = spring(dampingRatio = 0.64f, stiffness = 460f),
+                label = "console_tile_art_lift"
+            )
 
             when {
                 !photoUrl.isNullOrBlank() -> {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current).data(photoUrl).crossfade(true).build(),
-                        contentDescription = item.title,
-                        contentScale = if (config.boxArtFitMode == BoxArtFitMode.FILL_CROP) ContentScale.Crop else ContentScale.Fit,
-                        colorFilter = unfocusedFilter,
-                        modifier = Modifier.fillMaxSize().padding(if (config.boxArtFitMode == BoxArtFitMode.FIT_WHOLE) 8.dp else 0.dp)
-                    )
+                    val photoRequest = remember(photoUrl, context) {
+                        ImageRequest.Builder(context)
+                            .data(photoUrl)
+                            .allowRgb565(false)
+                            .crossfade(true)
+                            .build()
+                    }
+                    val artScale = if (config.boxArtFitMode == BoxArtFitMode.FILL_CROP) ContentScale.Crop else ContentScale.Fit
+                    val artPad = if (config.boxArtFitMode == BoxArtFitMode.FIT_WHOLE) 4.dp else 0.dp
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AsyncImage(
+                            model = photoRequest,
+                            contentDescription = null,
+                            contentScale = artScale,
+                            colorFilter = hardwareShadowTint,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(artPad)
+                                .graphicsLayer {
+                                    translationX = 1.5f * innerDensity
+                                    translationY = 3.5f * innerDensity
+                                    scaleX = innerLiftScale * 1.01f
+                                    scaleY = innerLiftScale * 0.96f
+                                }
+                        )
+                        AsyncImage(
+                            model = photoRequest,
+                            contentDescription = item.title,
+                            contentScale = artScale,
+                            colorFilter = unfocusedFilter,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(artPad)
+                                .graphicsLayer {
+                                    scaleX = innerLiftScale
+                                    scaleY = innerLiftScale
+                                }
+                        )
+                    }
                 }
                 bundledArtRes != null -> {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current).data(bundledArtRes).crossfade(true).build(),
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Fit,
-                        colorFilter = unfocusedFilter,
-                        modifier = Modifier.fillMaxSize().padding(6.dp)
-                    )
+                    val resRequest = remember(bundledArtRes, context) {
+                        ImageRequest.Builder(context)
+                            .data(bundledArtRes)
+                            .allowRgb565(false)
+                            .crossfade(true)
+                            .build()
+                    }
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AsyncImage(
+                            model = resRequest,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            colorFilter = hardwareShadowTint,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp)
+                                .graphicsLayer {
+                                    translationX = 1.5f * innerDensity
+                                    translationY = 3.5f * innerDensity
+                                    scaleX = innerLiftScale * 1.01f
+                                    scaleY = innerLiftScale * 0.96f
+                                }
+                        )
+                        AsyncImage(
+                            model = resRequest,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Fit,
+                            colorFilter = unfocusedFilter,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp)
+                                .graphicsLayer {
+                                    scaleX = innerLiftScale
+                                    scaleY = innerLiftScale
+                                }
+                        )
+                    }
                 }
                 consoleId != null -> {
                     ConsoleHardwareEmblem(
@@ -1824,26 +1896,42 @@ private fun ConsoleListRowItem(
     ) {
         if (config.showListThumbnails) {
             val thumbSize = (exactMetrics?.thumbSizeDp ?: (config.listRowDensity.rowHeightDp - 14f)).dp
+            val thumbWidth = (thumbSize.value * 1.32f).dp
             val solidConsoleBg = remember(style) { ConsolePlatformPalette.solidCardColorFor(style) }
+            val context = LocalContext.current
             Box(
                 modifier = Modifier
-                    .size(thumbSize)
+                    .size(width = thumbWidth, height = thumbSize)
                     .clip(RoundedCornerShape(6.dp))
                     .background(solidConsoleBg),
                 contentAlignment = Alignment.Center
             ) {
                 when {
                     !photoUrl.isNullOrBlank() -> {
+                        val photoReq = remember(photoUrl, context) {
+                            ImageRequest.Builder(context)
+                                .data(photoUrl)
+                                .allowRgb565(false)
+                                .crossfade(true)
+                                .build()
+                        }
                         AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current).data(photoUrl).crossfade(true).build(),
+                            model = photoReq,
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize().padding(2.dp)
                         )
                     }
                     bundledArtRes != null -> {
+                        val resReq = remember(bundledArtRes, context) {
+                            ImageRequest.Builder(context)
+                                .data(bundledArtRes)
+                                .allowRgb565(false)
+                                .crossfade(true)
+                                .build()
+                        }
                         AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current).data(bundledArtRes).crossfade(true).build(),
+                            model = resReq,
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize().padding(2.dp)
@@ -2267,14 +2355,13 @@ private fun GameCoverTileCard(
 
             // Optional Clear Logo overlay on non-exact tiles
             if (exactMetrics == null && config.showClearLogoOverlayOnTiles && !game.clearLogoUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).data(game.clearLogoUrl).crossfade(true).build(),
+                NormalizedGameClearLogo(
+                    logoUrl = game.clearLogoUrl,
                     contentDescription = null,
-                    contentScale = ContentScale.Fit,
+                    preset = GameClearLogoPreset.TILE_OVERLAY,
+                    reserveSlotHeight = false,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .fillMaxWidth(0.84f)
-                        .height(34.dp)
                         .padding(bottom = 6.dp)
                 )
             }
@@ -2730,12 +2817,23 @@ private fun GameMetadataPane(
                 modifier = Modifier.fillMaxWidth().weight(infoRatio),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (config.metadataHeaderStyle == MetadataHeaderStyle.CLEAR_LOGO && !game.clearLogoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(LocalContext.current).data(game.clearLogoUrl).crossfade(true).build(),
+                if (config.metadataHeaderStyle == MetadataHeaderStyle.CLEAR_LOGO) {
+                    NormalizedGameClearLogo(
+                        logoUrl = game.clearLogoUrl,
                         contentDescription = game.displayTitle,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                        preset = GameClearLogoPreset.SPLIT_PANE_HEADER,
+                        alignment = Alignment.CenterStart,
+                        fillSlotWidth = true,
+                        fallback = {
+                            Text(
+                                text = game.displayTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = theme.textStrong,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 } else {
                     Text(

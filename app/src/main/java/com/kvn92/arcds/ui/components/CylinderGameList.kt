@@ -110,6 +110,7 @@ object CylinderListMath {
     const val COMPACT_SPLIT_ROW_WIDTH_FRACTION = 0.72f
 
     const val THUMB_WIDTH_DP = 44f
+    const val CONSOLE_THUMB_WIDTH_DP = 74f
     const val THUMB_HEIGHT_DP = 56f
     const val THUMB_CORNER_RADIUS_DP = 8f
 
@@ -234,7 +235,8 @@ data class CylinderListItem(
     val consoleId: String? = null,
     val silhouette: ConsoleHardwareSilhouette? = null,
     val monogram: String = "",
-    val fitThumbArt: Boolean = false
+    val fitThumbArt: Boolean = false,
+    val isWideHardwareThumb: Boolean = false
 )
 
 /**
@@ -285,7 +287,8 @@ private fun LibraryDeckItem.toCylinderListItem(): CylinderListItem = when (this)
             solidThumbBg = ConsolePlatformPalette.solidCardColorFor(style),
             consoleId = console.id,
             monogram = style.monogram,
-            fitThumbArt = true
+            fitThumbArt = true,
+            isWideHardwareThumb = true
         )
     }
     is LibraryDeckItem.BuiltInFolder -> {
@@ -298,7 +301,8 @@ private fun LibraryDeckItem.toCylinderListItem(): CylinderListItem = when (this)
             solidThumbBg = ConsolePlatformPalette.solidCardColorFor(style),
             silhouette = kind.silhouette,
             monogram = kind.badgeText,
-            fitThumbArt = true
+            fitThumbArt = true,
+            isWideHardwareThumb = true
         )
     }
     is LibraryDeckItem.CustomCollectionFolder -> {
@@ -311,7 +315,8 @@ private fun LibraryDeckItem.toCylinderListItem(): CylinderListItem = when (this)
             solidThumbBg = ConsolePlatformPalette.solidCardColorFor(style),
             silhouette = ConsoleHardwareSilhouette.COLLECTION_BINDER,
             monogram = "LIST",
-            fitThumbArt = true
+            fitThumbArt = true,
+            isWideHardwareThumb = true
         )
     }
 }
@@ -835,17 +840,22 @@ private fun CylinderRowSlot(
             }
             .testTag("cylinder_row_${item.id}")
     ) {
+        val thumbWidthDp = if (item.isWideHardwareThumb) {
+            CylinderListMath.CONSOLE_THUMB_WIDTH_DP.dp
+        } else {
+            CylinderListMath.THUMB_WIDTH_DP.dp
+        }
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left rectangular box art thumbnail (44.dp wide, 8.dp corners)
+            // Left rectangular box art / wide hardware thumbnail
             Box(
                 modifier = Modifier
                     .size(
-                        width = CylinderListMath.THUMB_WIDTH_DP.dp,
+                        width = thumbWidthDp,
                         height = CylinderListMath.THUMB_HEIGHT_DP.dp
                     )
                     .clip(thumbShape)
@@ -896,7 +906,7 @@ private fun CylinderRowSlot(
             )
 
             // Trailing spacer matching left thumbnail width for optical centering
-            Spacer(modifier = Modifier.width(CylinderListMath.THUMB_WIDTH_DP.dp))
+            Spacer(modifier = Modifier.width(thumbWidthDp))
         }
     }
 }
@@ -906,24 +916,27 @@ private fun CylinderRowThumbnail(item: CylinderListItem) {
     val context = LocalContext.current
     val artScale = if (item.fitThumbArt) ContentScale.Fit else ContentScale.Crop
     val artPad = if (item.fitThumbArt) Modifier.padding(3.dp) else Modifier
-    val urlRequest = remember(item.boxArtUrl, context) {
+    val decodeW = if (item.isWideHardwareThumb) 220 else 160
+    val decodeH = if (item.isWideHardwareThumb) 160 else 200
+    val useRgb565 = !item.isWideHardwareThumb
+    val urlRequest = remember(item.boxArtUrl, context, decodeW, decodeH, useRgb565) {
         item.boxArtUrl?.takeIf { it.isNotBlank() }?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
-                .size(160, 200)
+                .size(decodeW, decodeH)
                 .precision(Precision.INEXACT)
-                .allowRgb565(true)
+                .allowRgb565(useRgb565)
                 .crossfade(false)
                 .build()
         }
     }
-    val resRequest = remember(item.bundledArtRes, context) {
+    val resRequest = remember(item.bundledArtRes, context, decodeW, decodeH, useRgb565) {
         item.bundledArtRes?.let { resId ->
             ImageRequest.Builder(context)
                 .data(resId)
-                .size(160, 200)
+                .size(decodeW, decodeH)
                 .precision(Precision.INEXACT)
-                .allowRgb565(true)
+                .allowRgb565(useRgb565)
                 .crossfade(false)
                 .build()
         }

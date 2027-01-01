@@ -77,10 +77,18 @@ fun ArtworkCreditsDialog(
         listOf(
             CreditEntry(
                 section = "CONSOLE ARTWORK & VECTOR LOGOS",
+                title = "Evan Amos — Vanamo Online Game Museum",
+                creators = "Evan Amos & Wikimedia Commons contributors",
+                license = "Public Domain / CC0 / CC BY-SA",
+                details = "Studio 3/4 console hardware and controller photographs trimmed offline to transparent WebP assets for Carousel pop-out slabs, Grid tiles, List rows, and Cylinder view.",
+                source = "commons.wikimedia.org/wiki/User:Evan-Amos"
+            ),
+            CreditEntry(
+                section = "CONSOLE ARTWORK & VECTOR LOGOS",
                 title = "Szymon Kulak — NSO-Inspired Hardware Art",
                 creators = "Szymon Kulak (es-de-moderntheme-nsoicons)",
                 license = "MIT License",
-                details = "Human-crafted studio hardware illustrations shown on console cards inside the 3D Cover-Flow deck.",
+                details = "Human-crafted studio hardware illustrations bundled for select systems (such as Arcade, Pokémon Mini, MSX, and PICO-8).",
                 source = "github.com/szymon-kulak/es-de-moderntheme-nsoicons"
             ),
             CreditEntry(

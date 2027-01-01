@@ -3641,7 +3641,7 @@ class SettingsViewModel(
 
     fun startFullAppStressTest() {
         haptics.confirm()
-        coordinator.postMessage("Starting 2-Minute Full-App Stress Test (Hold B to abort)...")
+        coordinator.postMessage("Starting 45s CPU/GPU/RAM Stress Test (Hold B to abort)...")
         onStartFullAppStressTest()
     }
 

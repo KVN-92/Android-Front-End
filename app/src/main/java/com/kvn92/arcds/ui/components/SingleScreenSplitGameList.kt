@@ -1338,7 +1338,6 @@ private fun GameLeftPreviewPane(
     onCoverClick: () -> Unit,
     onCoverLongClick: () -> Unit
 ) {
-    val context = LocalContext.current
     val discCount = remember(game.discUrisJson) {
         MultiDiscGrouper.decodeDiscs(game.discUrisJson).size
     }
@@ -1383,8 +1382,6 @@ private fun GameLeftPreviewPane(
         )
     }
 
-    var clearLogoFailed by remember(game.clearLogoUrl) { mutableStateOf(false) }
-    val hasClearLogo = !game.clearLogoUrl.isNullOrBlank() && !clearLogoFailed
     val coverShape = RoundedCornerShape(10.dp)
 
     Column(
@@ -1424,33 +1421,28 @@ private fun GameLeftPreviewPane(
                     .background(dividerBrush)
             )
 
-            if (hasClearLogo) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(game.clearLogoUrl)
-                        .crossfade(false)
-                        .build(),
-                    contentDescription = game.displayTitle,
-                    contentScale = ContentScale.Fit,
-                    onError = { clearLogoFailed = true },
-                    modifier = Modifier
-                        .fillMaxWidth(0.86f)
-                        .heightIn(min = 24.dp, max = 42.dp)
-                )
-            } else {
-                Text(
-                    text = game.displayTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.2.sp
-                    ),
-                    color = LauncherColors.TextPrimary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            NormalizedGameClearLogo(
+                logoUrl = game.clearLogoUrl,
+                contentDescription = game.displayTitle,
+                preset = GameClearLogoPreset.SPLIT_PANE_HEADER,
+                alignment = Alignment.Center,
+                fillSlotWidth = true,
+                reserveSlotHeight = false,
+                fallback = {
+                    Text(
+                        text = game.displayTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.2.sp
+                        ),
+                        color = LauncherColors.TextPrimary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            )
 
             if (metaLine.isNotBlank()) {
                 Text(
@@ -1819,7 +1811,6 @@ private fun DualScreenFullBoxArtLeftPane(
     onCoverClick: () -> Unit,
     onCoverLongClick: () -> Unit
 ) {
-    val context = LocalContext.current
     val dividerBrush = remember(accentColor) {
         Brush.horizontalGradient(
             0.0f to Color.Transparent,
@@ -1839,8 +1830,6 @@ private fun DualScreenFullBoxArtLeftPane(
         )
     }
 
-    var clearLogoFailed by remember(game.clearLogoUrl) { mutableStateOf(false) }
-    val hasClearLogo = !game.clearLogoUrl.isNullOrBlank() && !clearLogoFailed
     val coverShape = RoundedCornerShape(12.dp)
 
     Column(
@@ -1888,34 +1877,29 @@ private fun DualScreenFullBoxArtLeftPane(
                     .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
-                if (hasClearLogo) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(game.clearLogoUrl)
-                            .crossfade(false)
-                            .build(),
-                        contentDescription = game.displayTitle,
-                        contentScale = ContentScale.Fit,
-                        onError = { clearLogoFailed = true },
-                        modifier = Modifier
-                            .fillMaxWidth(0.88f)
-                            .heightIn(min = 24.dp, max = 44.dp)
-                    )
-                } else {
-                    Text(
-                        text = game.displayTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.2.sp
-                        ),
-                        color = LauncherColors.TextPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                NormalizedGameClearLogo(
+                    logoUrl = game.clearLogoUrl,
+                    contentDescription = game.displayTitle,
+                    preset = GameClearLogoPreset.SPLIT_PANE_HEADER,
+                    alignment = Alignment.Center,
+                    fillSlotWidth = true,
+                    reserveSlotHeight = false,
+                    fallback = {
+                        Text(
+                            text = game.displayTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.2.sp
+                            ),
+                            color = LauncherColors.TextPrimary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                )
             }
         }
     }

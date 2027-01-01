@@ -511,7 +511,7 @@ fun LeftPagesMenuOverlay(
                         .testTag("left_pages_menu_scrim")
                 )
 
-                // Symmetrical 45% full-height left blade with sweeping 28dp right convex curve
+                // 45% full-height left blade with sweeping 15dp inward concave right curve
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)

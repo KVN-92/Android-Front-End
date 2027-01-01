@@ -12,6 +12,7 @@ import com.kvn92.arcds.ui.components.ConsoleDetailsViewportBudget
 import com.kvn92.arcds.ui.components.PhysicalBox3DMath
 import com.kvn92.arcds.ui.components.SIDE_BLADE_CURVE_BOW_DP
 import com.kvn92.arcds.ui.components.SIDE_BLADE_OPEN_WIDTH_FRACTION
+import com.kvn92.arcds.ui.components.SideBladeCurveMath
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -34,6 +35,18 @@ class Alpha76FeaturesTest {
     fun sideBladesUse45PercentWidthAndStraighter15DpCurve() {
         assertEquals(0.45f, SIDE_BLADE_OPEN_WIDTH_FRACTION, 0.0001f)
         assertEquals(15.dp, SIDE_BLADE_CURVE_BOW_DP)
+    }
+
+    @Test
+    fun leftBladeCurvesInwardWhileRightBladeStaysUnchanged() {
+        val width = 450f
+        val bow = 30f
+        // Left blade bows inward toward x = width - bow (opposite outward curve)
+        assertEquals(420f, SideBladeCurveMath.leftCurveMidpointX(width, bow), 0.001f)
+        // Clamps oversized bow to 28% of blade width
+        assertEquals(width * 0.72f, SideBladeCurveMath.leftCurveMidpointX(width, 300f), 0.001f)
+        // Right blade stays anchored outward at x = 0f
+        assertEquals(0f, SideBladeCurveMath.rightCurveMidpointX(width, bow), 0.001f)
     }
 
     @Test

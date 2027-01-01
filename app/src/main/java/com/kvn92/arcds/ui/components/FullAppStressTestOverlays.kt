@@ -70,8 +70,10 @@ import androidx.compose.ui.unit.sp
 import com.kvn92.arcds.data.model.FullAppStressReport
 import com.kvn92.arcds.data.model.FullAppStressScoring
 import com.kvn92.arcds.data.model.FullAppStressUiState
+import com.kvn92.arcds.data.model.ResourceStatusRating
 import com.kvn92.arcds.data.model.StressPhaseGrade
 import com.kvn92.arcds.data.model.StressPhaseResult
+import com.kvn92.arcds.data.model.StressResourceAudit
 import com.kvn92.arcds.data.model.StressRunDelta
 import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.arcds.ui.theme.LauncherColors
@@ -155,7 +157,7 @@ private fun FullAppStressFloatingHud(
 
     Column(
         modifier = Modifier
-            .widthIn(max = 700.dp)
+            .widthIn(max = 800.dp)
             .clip(StressHudShape)
             .background(StressHudSurface)
             .border(1.dp, accentBorder.copy(alpha = 0.72f), StressHudShape)
@@ -166,7 +168,7 @@ private fun FullAppStressFloatingHud(
                 .fillMaxWidth()
                 .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Pulsing live dot + phase indicator
             Box(
@@ -231,6 +233,28 @@ private fun FullAppStressFloatingHud(
                     state.liveFps <= 0f -> Color(0xFF94A3B8)
                     state.liveFps < FullAppStressScoring.FPS_FAIL_THRESHOLD -> LauncherColors.StatusRed
                     state.liveFps < FullAppStressScoring.FPS_WARN_THRESHOLD -> LauncherColors.AccentAmber
+                    else -> LauncherColors.StatusGreen
+                }
+            )
+            HudMetricChip(
+                label = if (state.liveCpuPercent > 0f) "CPU ${state.liveCpuPercent.toInt()}%" else "CPU --",
+                tint = when {
+                    state.liveCpuPercent <= 0f -> Color(0xFF94A3B8)
+                    state.liveCpuPercent >= FullAppStressScoring.CPU_CORE_FAIL_PCT -> LauncherColors.StatusRed
+                    state.liveCpuPercent >= FullAppStressScoring.CPU_CORE_WARN_PCT -> LauncherColors.AccentAmber
+                    else -> LauncherColors.StatusGreen
+                }
+            )
+            HudMetricChip(
+                label = if (state.liveGpuMs > 0f) {
+                    String.format(Locale.US, "GPU %.1fms", state.liveGpuMs)
+                } else {
+                    "GPU --"
+                },
+                tint = when {
+                    state.liveGpuMs <= 0f -> Color(0xFF94A3B8)
+                    state.liveGpuMs >= FullAppStressScoring.GPU_FRAME_FAIL_MS -> LauncherColors.StatusRed
+                    state.liveGpuMs >= FullAppStressScoring.GPU_FRAME_WARN_MS -> LauncherColors.AccentAmber
                     else -> LauncherColors.StatusGreen
                 }
             )
@@ -428,8 +452,9 @@ private fun FullAppStressScorecardModal(
 
     LaunchedEffect(scrollEvents) {
         scrollEvents.collect { step ->
+            val maxIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
             val current = listState.firstVisibleItemIndex
-            val target = (current + step).coerceIn(0, (report.phases.lastIndex).coerceAtLeast(0))
+            val target = (current + step).coerceIn(0, maxIdx)
             listState.animateScrollToItem(target)
         }
     }
@@ -452,7 +477,7 @@ private fun FullAppStressScorecardModal(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 760.dp)
+                .widthIn(max = 780.dp)
                 .fillMaxWidth()
                 .fillMaxHeight(0.92f)
                 .clip(StressModalShape)
@@ -499,7 +524,7 @@ private fun FullAppStressScorecardModal(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Full-App Stress Test Scorecard",
+                            text = "45s Resource & Stress Scorecard",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp
@@ -626,7 +651,7 @@ private fun FullAppStressScorecardModal(
             HorizontalDivider(color = Color(0x22FFFFFF))
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 10-Phase Results List
+            // Resource Profile + Optimization Hints + 10-Phase Results List
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -636,6 +661,19 @@ private fun FullAppStressScorecardModal(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(bottom = 6.dp)
             ) {
+                item(key = "resource_profile_row") {
+                    ResourceProfileRow(audit = report.resourceAudit)
+                }
+                if (report.resourceAudit.optimizationHints.isNotEmpty()) {
+                    item(key = "optimization_hints_card") {
+                        OptimizationHintsCard(
+                            hints = report.resourceAudit.optimizationHints,
+                            hasWarning = report.resourceAudit.cpuStatus != ResourceStatusRating.OPTIMAL ||
+                                report.resourceAudit.gpuStatus != ResourceStatusRating.OPTIMAL ||
+                                report.resourceAudit.ramStatus != ResourceStatusRating.OPTIMAL
+                        )
+                    }
+                }
                 items(report.phases, key = { it.phase.name }) { phaseResult ->
                     PhaseResultRow(result = phaseResult)
                 }
@@ -750,7 +788,7 @@ private fun RunDeltaComparisonStrip(delta: StressRunDelta) {
             .border(0.75.dp, LauncherColors.FocusCyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         Text(
             text = "VS PREV (${delta.previousTimestamp.takeLast(8)})",
@@ -770,6 +808,18 @@ private fun RunDeltaComparisonStrip(delta: StressRunDelta) {
             label = "FPS ${FullAppStressScoring.formatSignedDelta(delta.avgFpsDelta, "")}",
             improved = delta.avgFpsDelta >= 0f
         )
+        if (kotlin.math.abs(delta.peakCpuPercentDelta) >= 0.5f) {
+            DeltaChip(
+                label = "CPU ${FullAppStressScoring.formatSignedDelta(delta.peakCpuPercentDelta, "%", 0)}",
+                improved = delta.peakCpuPercentDelta <= 0f
+            )
+        }
+        if (kotlin.math.abs(delta.avgGpuMsDelta) >= 0.1f) {
+            DeltaChip(
+                label = "GPU ${FullAppStressScoring.formatSignedDelta(delta.avgGpuMsDelta, "ms")}",
+                improved = delta.avgGpuMsDelta <= 0f
+            )
+        }
         DeltaChip(
             label = "Jank ${FullAppStressScoring.formatSignedDelta(delta.jankPercentDelta, "%")}",
             improved = delta.jankPercentDelta <= 0f
@@ -778,6 +828,170 @@ private fun RunDeltaComparisonStrip(delta: StressRunDelta) {
             label = "RAM ${FullAppStressScoring.formatSignedDelta(delta.peakRamMbDelta, "MB", 0)}",
             improved = delta.peakRamMbDelta <= 0f
         )
+    }
+}
+
+@Composable
+private fun ResourceProfileRow(audit: StressResourceAudit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("stress_resource_profile_row"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ResourceProfileCard(
+            title = "CPU",
+            status = audit.cpuStatus,
+            primaryMetric = String.format(Locale.US, "Avg %.0f%% • Pk %.0f%%", audit.avgCpuCorePercent, audit.peakCpuCorePercent),
+            detailLine = String.format(Locale.US, "Total %.0f%% (%dc) • %d thr", audit.avgCpuTotalCapacityPercent, audit.cpuCores, audit.peakThreadCount),
+            hotspotLabel = "Hotspot: ${audit.heaviestCpuPhase?.shortLabel ?: "N/A"}",
+            modifier = Modifier.weight(1f)
+        )
+        ResourceProfileCard(
+            title = "GPU",
+            status = audit.gpuStatus,
+            primaryMetric = if (audit.avgGpuMs > 0f || audit.peakGpuMs > 0f) {
+                String.format(Locale.US, "%.1fms • Pk %.1fms", audit.avgGpuMs, audit.peakGpuMs)
+            } else {
+                String.format(Locale.US, "VRAM %.0f MB", audit.peakGraphicsMb)
+            },
+            detailLine = String.format(
+                Locale.US,
+                "%.0f%%@%.0fHz • VRAM %.0f MB",
+                audit.avgGpuBudgetPercent,
+                audit.displayRefreshHz,
+                audit.peakGraphicsMb
+            ),
+            hotspotLabel = "Hotspot: ${audit.heaviestGpuPhase?.shortLabel ?: "N/A"}",
+            modifier = Modifier.weight(1f)
+        )
+        ResourceProfileCard(
+            title = "RAM",
+            status = audit.ramStatus,
+            primaryMetric = String.format(Locale.US, "Pk %.0f MB • End %.0f", audit.peakRamMb, audit.finalRamMb),
+            detailLine = String.format(
+                Locale.US,
+                "Java %.0f%% • Nat %.0f • Coil %.0f",
+                audit.peakJavaHeapPercent,
+                audit.peakNativeHeapMb,
+                audit.peakCoilCacheMb
+            ),
+            hotspotLabel = "Hotspot: ${audit.heaviestRamPhase?.shortLabel ?: "N/A"}",
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun ResourceProfileCard(
+    title: String,
+    status: ResourceStatusRating,
+    primaryMetric: String,
+    detailLine: String,
+    hotspotLabel: String,
+    modifier: Modifier = Modifier
+) {
+    val tint = when (status) {
+        ResourceStatusRating.OPTIMAL -> LauncherColors.StatusGreen
+        ResourceStatusRating.ELEVATED -> LauncherColors.AccentAmber
+        ResourceStatusRating.CRITICAL -> LauncherColors.StatusRed
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(StressCardSurface)
+            .border(0.85.dp, tint.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.6.sp
+                ),
+                color = Color(0xFFCBD5E1),
+                maxLines = 1
+            )
+            StatusPillBadge(text = status.label, tint = tint)
+        }
+        Text(
+            text = primaryMetric,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                fontFeatureSettings = "tnum"
+            ),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = detailLine,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontSize = 9.2.sp,
+                fontFeatureSettings = "tnum"
+            ),
+            color = Color(0xFF94A3B8),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = hotspotLabel,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 9.2.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = tint.copy(alpha = 0.90f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun OptimizationHintsCard(
+    hints: List<String>,
+    hasWarning: Boolean
+) {
+    val accent = if (hasWarning) LauncherColors.AccentAmber else LauncherColors.StatusGreen
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(accent.copy(alpha = 0.08f))
+            .border(0.75.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .testTag("stress_optimization_hints_card"),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = if (hasWarning) "OPTIMIZATION FINDINGS" else "RESOURCE HEALTH",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.5.sp,
+                letterSpacing = 0.6.sp
+            ),
+            color = accent,
+            maxLines = 1
+        )
+        hints.forEach { hint ->
+            Text(
+                text = "• $hint",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = Color(0xFFE2E8F0)
+            )
+        }
     }
 }
 
@@ -845,24 +1059,36 @@ private fun PhaseResultRow(result: StressPhaseResult) {
                 "--"
             } else {
                 val fpsTxt = if (result.avgFps > 0f) String.format(Locale.US, "%.0f FPS", result.avgFps) else "-- FPS"
-                "$fpsTxt • ${result.worstFrameMs.toInt()}ms"
+                val cpuTxt = if (result.avgCpuPercent > 0f) " • CPU ${result.avgCpuPercent.toInt()}%" else ""
+                "$fpsTxt • ${result.worstFrameMs.toInt()}ms$cpuTxt"
             }
             Text(
                 text = metricsLine,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = CollectorHudMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 10.5.sp
+                    fontSize = 10.2.sp,
+                    fontFeatureSettings = "tnum"
                 ),
                 color = Color.White,
                 maxLines = 1
             )
             if (result.grade != StressPhaseGrade.SKIPPED && result.grade != StressPhaseGrade.ABORTED) {
+                val gpuPart = when {
+                    result.avgGpuMs > 0f && result.peakGraphicsMb > 0f ->
+                        String.format(Locale.US, "GPU %.1fms (%.0fMB) • ", result.avgGpuMs, result.peakGraphicsMb)
+                    result.avgGpuMs > 0f ->
+                        String.format(Locale.US, "GPU %.1fms • ", result.avgGpuMs)
+                    result.peakGraphicsMb > 0f ->
+                        String.format(Locale.US, "VRAM %.0fMB • ", result.peakGraphicsMb)
+                    else -> ""
+                }
                 Text(
-                    text = "${result.peakRamMb.toInt()} MB • ${String.format(Locale.US, "%.1f%%", result.jankPercent)} jank",
+                    text = "${gpuPart}${result.peakRamMb.toInt()} MB • ${String.format(Locale.US, "%.1f%%", result.jankPercent)} jank",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = CollectorHudMonoFontFamily,
-                        fontSize = 9.5.sp
+                        fontSize = 9.3.sp,
+                        fontFeatureSettings = "tnum"
                     ),
                     color = Color(0xFF94A3B8),
                     maxLines = 1

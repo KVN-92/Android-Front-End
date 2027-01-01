@@ -675,7 +675,7 @@ object SettingsPresentationBuilder {
                 row = row,
                 title = row.title,
                 subtitle = "Applies to Library & RomM games",
-                bottomDescription = "Switch Game Library between the 11-card 3D Cover Flow Carousel, adaptive exact-fit Grid, or List (flat densities or 3D Cylinder). Single-Screen splits 50/50 with box art & info on the left; Dual-Screen uses the full primary display.",
+                bottomDescription = "Switch Game Library between the 9-card 3D Cover Flow Carousel, adaptive exact-fit Grid, or List (flat densities or 3D Cylinder). Single-Screen splits 50/50 with box art & info on the left; Dual-Screen uses the full primary display.",
                 iconKey = SettingsRowIconKey.VIEW_CAROUSEL,
                 control = SettingsControlKind.Stepper(prefs.gamesViewMode.label)
             )
@@ -1239,8 +1239,8 @@ object SettingsPresentationBuilder {
             SettingsRow.DEV_MAINTENANCE_SUITE -> SettingsRowPresentation(
                 row = row,
                 title = row.title,
-                subtitle = "Diagnostic bundle, 2m stress test, GC & RAM trim",
-                bottomDescription = "Run developer maintenance tools: export a redacted full diagnostic bundle, run the 2-minute autopilot soak test, force GC leak check, or test low-memory trim.",
+                subtitle = "Diagnostic bundle, 45s CPU/GPU/RAM stress test & GC",
+                bottomDescription = "Run developer maintenance tools: export a redacted diagnostic bundle, run the 45-second autopilot CPU/GPU/RAM stress test, force GC leak check, or test low-memory trim.",
                 iconKey = SettingsRowIconKey.BUILD_TOOLS,
                 control = SettingsControlKind.ModalOrAction("5 Tools")
             )
@@ -1338,10 +1338,10 @@ object SettingsPresentationBuilder {
                 ),
                 DeveloperSheetItemPresentation(
                     id = "maint_stress_test",
-                    title = "2-Minute Full-App Stress Test",
-                    description = "Runs safe autopilot soak across carousels, grids, overlays, and hubs (Hold B to abort).",
+                    title = "45s Full-App & Resource Stress Test",
+                    description = "Runs fast autopilot soak profiling CPU, GPU, VRAM, and RAM usage across every hub (Hold B to abort).",
                     isToggle = false,
-                    actionBadge = "Run 2m"
+                    actionBadge = "Run 45s"
                 ),
                 DeveloperSheetItemPresentation(
                     id = "maint_force_gc",

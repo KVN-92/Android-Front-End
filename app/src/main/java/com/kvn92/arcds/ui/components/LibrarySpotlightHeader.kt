@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,7 +27,6 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.minimumInteractiveComponentSize
-import coil.compose.AsyncImage
 import com.kvn92.arcds.data.model.GameItem
 import com.kvn92.arcds.data.model.GamePlayStatus
 import com.kvn92.arcds.data.model.LibraryFilterOption
@@ -117,25 +113,22 @@ fun LibrarySpotlightHeader(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            if (!focusedGame?.clearLogoUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = focusedGame?.clearLogoUrl,
-                    contentDescription = spotlightTitle,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.CenterStart,
-                    modifier = Modifier
-                        .height(24.dp)
-                        .widthIn(max = 175.dp)
-                )
-            } else {
-                Text(
-                    text = spotlightTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            NormalizedGameClearLogo(
+                logoUrl = focusedGame?.clearLogoUrl,
+                contentDescription = spotlightTitle,
+                preset = GameClearLogoPreset.COMPACT_HUD,
+                alignment = Alignment.CenterStart,
+                reserveSlotHeight = false,
+                fallback = {
+                    Text(
+                        text = spotlightTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LauncherColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            )
             Text(
                 text = metadataLine,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),

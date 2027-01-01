@@ -11,6 +11,8 @@ import com.kvn92.arcds.data.model.LibraryViewMode
 import com.kvn92.arcds.data.model.MetadataPaneSide
 import com.kvn92.arcds.data.model.MetadataPlacement
 import com.kvn92.arcds.ui.components.CylinderListMath
+import com.kvn92.arcds.ui.components.GameClearLogoPreset
+import com.kvn92.arcds.ui.components.GameClearLogoSizing
 import com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath
 import com.kvn92.arcds.ui.components.ReelCarouselMath
 import com.kvn92.arcds.ui.components.sampleCylinderGames
@@ -147,6 +149,207 @@ class ReelCarouselAndLibraryViewsTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun consoleHardwarePopoutMetricsAndCylinderThumbWidthMatchSpec() {
+        assertEquals(0.90f, ReelCarouselMath.CONSOLE_CARD_ASPECT, 0.0001f)
+        val cardW = 220f
+        val cardH = cardW / ReelCarouselMath.CONSOLE_CARD_ASPECT
+
+        val horizConsole = ReelCarouselMath.solveConsolePopoutMetrics(
+            cardWidthPx = cardW,
+            cardHeightPx = cardH,
+            isHorizontal = true,
+            isFolder = false
+        )
+        assertTrue(
+            "Horizontal console pop-out width (${horizConsole.popoutWidthPx}) must exceed 1.4x cardW ($cardW)",
+            horizConsole.popoutWidthPx > cardW * 1.4f
+        )
+        assertTrue(
+            "Composite width (${horizConsole.compositeWidthPx}) must exceed pop-out width (${horizConsole.popoutWidthPx})",
+            horizConsole.compositeWidthPx > horizConsole.popoutWidthPx
+        )
+
+        val vertConsole = ReelCarouselMath.solveConsolePopoutMetrics(
+            cardWidthPx = cardW,
+            cardHeightPx = cardH,
+            isHorizontal = false,
+            isFolder = false
+        )
+        assertTrue(
+            "Vertical console pop-out width (${vertConsole.popoutWidthPx}) must exceed 1.2x cardW ($cardW)",
+            vertConsole.popoutWidthPx > cardW * 1.2f
+        )
+        assertTrue(
+            "Vertical composite width (${vertConsole.compositeWidthPx}) must exceed pop-out width (${vertConsole.popoutWidthPx})",
+            vertConsole.compositeWidthPx > vertConsole.popoutWidthPx
+        )
+
+        val folder = ReelCarouselMath.solveConsolePopoutMetrics(
+            cardWidthPx = cardW,
+            cardHeightPx = cardH,
+            isHorizontal = true,
+            isFolder = true
+        )
+        assertTrue(
+            "Folder pop-out width (${folder.popoutWidthPx}) must stay smaller than console pop-out width (${horizConsole.popoutWidthPx})",
+            folder.popoutWidthPx < horizConsole.popoutWidthPx
+        )
+
+        assertTrue(
+            "Cylinder console thumbnail width (${CylinderListMath.CONSOLE_THUMB_WIDTH_DP}) must exceed game thumbnail width (${CylinderListMath.THUMB_WIDTH_DP})",
+            CylinderListMath.CONSOLE_THUMB_WIDTH_DP > CylinderListMath.THUMB_WIDTH_DP
+        )
+    }
+
+    @Test
+    fun consoleCarouselZoomsOutAndShowsFiveUnfocusedCardsPerSide() {
+        assertEquals(5, ReelCarouselMath.flanksPerSide(isConsoleDeck = true))
+        assertEquals(7, ReelCarouselMath.maxRenderOffset(isConsoleDeck = true))
+        assertEquals(4, ReelCarouselMath.flanksPerSide(isConsoleDeck = false))
+        assertEquals(6, ReelCarouselMath.maxRenderOffset(isConsoleDeck = false))
+
+        val consoleSlots = ReelCarouselMath.visibleSlots(
+            visualPosition = 0f,
+            count = 30,
+            infiniteLoop = true,
+            isConsoleDeck = true
+        )
+        assertEquals(15, consoleSlots.size)
+        val visibleAtRest = consoleSlots.filter { abs(it.offset) <= 5.01f }
+        assertEquals(11, visibleAtRest.size)
+        assertEquals(consoleSlots.size, consoleSlots.map { it.index }.toSet().size)
+
+        val window = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.visibleWindowIndices(
+            centerIndex = 0,
+            count = 30,
+            halfWindow = ReelCarouselMath.maxRenderOffset(isConsoleDeck = true),
+            infiniteLoop = true
+        )
+        for (slot in consoleSlots) {
+            assertTrue("Console window must contain slot ${slot.index}", slot.index in window)
+        }
+
+        // Zoomed-out Console hero sizing (50% height horizontal; smaller than non-console vertical & horizontal)
+        val (_, consoleHeroH) = ReelCarouselMath.solveHeroCardSizePx(
+            854f, 480f, ReelCarouselMath.CONSOLE_CARD_ASPECT, isHorizontal = true, isConsoleDeck = true
+        )
+        val (_, oldHeroH) = ReelCarouselMath.solveHeroCardSizePx(
+            854f, 480f, ReelCarouselMath.CONSOLE_CARD_ASPECT, isHorizontal = true, isConsoleDeck = false
+        )
+        assertEquals(240f, consoleHeroH, 0.01f)
+        assertTrue("Zoomed-out console heroH ($consoleHeroH) must be smaller than $oldHeroH", consoleHeroH < oldHeroH)
+
+        val (consoleVertW, _) = ReelCarouselMath.solveHeroCardSizePx(
+            420f, 480f, ReelCarouselMath.CONSOLE_CARD_ASPECT, isHorizontal = false, isConsoleDeck = true
+        )
+        val (oldVertW, _) = ReelCarouselMath.solveHeroCardSizePx(
+            420f, 480f, ReelCarouselMath.CONSOLE_CARD_ASPECT, isHorizontal = false, isConsoleDeck = false
+        )
+        assertTrue("Zoomed-out console vertical heroW ($consoleVertW) must be smaller than $oldVertW", consoleVertW < oldVertW)
+
+        // Smoother ~1.45x Console focus-to-flank scale vs ~1.92x Games scale
+        val consoleRatio = 1f / ReelCarouselMath.scaleFor(1f, isConsoleDeck = true)
+        assertTrue("Console focus-to-flank ratio should be ~1.45x, got $consoleRatio", consoleRatio in 1.42f..1.48f)
+        assertTrue("Console wing 5 scale must stay >= 0.44, got ${ReelCarouselMath.scaleFor(5f, true)}", ReelCarouselMath.scaleFor(5f, true) >= 0.44f)
+        var prevScale = ReelCarouselMath.scaleFor(0f, isConsoleDeck = true)
+        for (step in 1..7) {
+            val s = ReelCarouselMath.scaleFor(step.toFloat(), isConsoleDeck = true)
+            assertTrue("Console scale at $step ($s) must strictly decrease from $prevScale", s < prevScale)
+            prevScale = s
+        }
+        val gamesRatio = 1f / ReelCarouselMath.scaleFor(1f, isConsoleDeck = false)
+        assertTrue("Games focus-to-flank ratio should stay ~1.92x, got $gamesRatio", gamesRatio in 1.85f..2.00f)
+
+        // Edge-to-edge packing across all 5 viewports and both orientations
+        val viewports = listOf(854f to 480f, 600f to 480f, 880f to 396f, 680f to 510f, 420f to 480f)
+        for ((w, h) in viewports) {
+            for (isHoriz in listOf(true, false)) {
+                val (heroW, heroH) = ReelCarouselMath.solveHeroCardSizePx(
+                    w, h, ReelCarouselMath.CONSOLE_CARD_ASPECT, isHoriz, isConsoleDeck = true
+                )
+                val heroPrimary = if (isHoriz) heroW else heroH
+                val vpPrimary = if (isHoriz) w else h
+                val wing4 = abs(ReelCarouselMath.translationPxFor(4f, heroPrimary, vpPrimary, isConsoleDeck = true))
+                val wing5 = abs(ReelCarouselMath.translationPxFor(5f, heroPrimary, vpPrimary, isConsoleDeck = true))
+                val buf6 = abs(ReelCarouselMath.translationPxFor(6f, heroPrimary, vpPrimary, isConsoleDeck = true))
+                assertTrue("Console wing4=$wing4 must fit inside half vp ${vpPrimary * 0.5f} (${w}x$h h=$isHoriz)", wing4 < vpPrimary * 0.50f)
+                assertTrue("Console wing5=$wing5 must kiss bezel (${w}x$h h=$isHoriz)", wing5 in (vpPrimary * 0.49f)..(vpPrimary * 0.52f))
+                assertTrue("Console buffer6=$buf6 must stay off-screen (${w}x$h h=$isHoriz)", buf6 > vpPrimary * 0.55f)
+            }
+        }
+
+        // 5-wing monotonic shade falloff (0f in Light mode)
+        val s0 = ReelCarouselMath.shadeAlphaFor(0f, isConsoleDeck = true)
+        val s1 = ReelCarouselMath.shadeAlphaFor(1f, isConsoleDeck = true)
+        val s2 = ReelCarouselMath.shadeAlphaFor(2f, isConsoleDeck = true)
+        val s3 = ReelCarouselMath.shadeAlphaFor(3f, isConsoleDeck = true)
+        val s4 = ReelCarouselMath.shadeAlphaFor(4f, isConsoleDeck = true)
+        val s5 = ReelCarouselMath.shadeAlphaFor(5f, isConsoleDeck = true)
+        assertTrue(s0 == 0f && s0 < s1 && s1 < s2 && s2 < s3 && s3 < s4 && s4 < s5)
+        assertEquals(0.88f, s5, 0.001f)
+        assertEquals(0f, ReelCarouselMath.shadeAlphaFor(5f, isLightTheme = true, isConsoleDeck = true), 0.0001f)
+        assertEquals(1f, ReelCarouselMath.alphaFor(6f, isConsoleDeck = true), 0.0001f)
+        assertEquals(0f, ReelCarouselMath.alphaFor(ReelCarouselMath.CONSOLE_VISIBLE_CUTOFF, isConsoleDeck = true), 0.0001f)
+    }
+
+    @Test
+    fun gamesCarouselVerticalPlacementLiftsTrackAndDropsTopLogo() {
+        val shiftFrac = ReelCarouselMath.verticalTrackShiftFraction(isHorizontal = true, showTopGameLogo = true)
+        assertEquals(0.055f, shiftFrac, 0.0001f)
+        assertEquals(24f, ReelCarouselMath.GAMES_TOP_LOGO_PADDING_HORIZONTAL_DP, 0.0001f)
+        assertEquals(0f, ReelCarouselMath.verticalTrackShiftFraction(isHorizontal = false, showTopGameLogo = true), 0.0001f)
+
+        val vpW = 854f
+        val vpH = 480f
+        val (_, heroH) = ReelCarouselMath.solveHeroCardSizePx(
+            vpW, vpH, ReelCarouselMath.GAME_CARD_ASPECT, isHorizontal = true, reserveTopLogo = true, isConsoleDeck = false
+        )
+        val shiftPx = vpH * shiftFrac
+        val boxTopY = (vpH - heroH) * 0.5f + shiftPx
+        val boxBottomY = (vpH + heroH) * 0.5f + shiftPx
+        val topLogoBottomY = ReelCarouselMath.GAMES_TOP_LOGO_PADDING_HORIZONTAL_DP + GameClearLogoPreset.CAROUSEL_TOP_HORIZONTAL.maxHeightDp
+        val reflectionBottomY = boxBottomY + ReelCarouselMath.REFLECTION_GAP_DP + heroH * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION
+
+        assertTrue("Top logo bottom ($topLogoBottomY) must clear focused box top ($boxTopY)", topLogoBottomY < boxTopY)
+        assertTrue("Reflection bottom ($reflectionBottomY) must fit inside viewport height ($vpH)", reflectionBottomY <= vpH)
+    }
+
+    @Test
+    fun gameClearLogoEqualAreaSizingUnifiesSquareTallAndWideLogosAcrossAllViews() {
+        val aspects = listOf(0.8f, 1.0f, 1.8f, 3.2f, 5.5f, 9.0f)
+        for (preset in GameClearLogoPreset.entries) {
+            for (ar in aspects) {
+                val (w, h) = GameClearLogoSizing.computeBoxDp(ar, preset)
+                assertTrue("width $w <= maxWidth ${preset.maxWidthDp} for $preset ar=$ar", w <= preset.maxWidthDp + 0.01f)
+                assertTrue("height $h <= maxHeight ${preset.maxHeightDp} for $preset ar=$ar", h <= preset.maxHeightDp + 0.01f)
+                assertEquals("aspect ratio preserved for $preset ar=$ar", ar, w / h, 0.02f)
+            }
+        }
+
+        // Square crest tamed to 74x74dp cap (instead of 104x104dp)
+        val (sqW, sqH) = GameClearLogoSizing.computeBoxDp(1.0f, GameClearLogoPreset.CAROUSEL_TOP_HORIZONTAL)
+        assertEquals(74f, sqH, 0.01f)
+        assertEquals(74f, sqW, 0.01f)
+
+        // Mid-range 2.4:1..5.5:1 logos share balanced equal visual area (~12,800 dp^2)
+        val (w24, h24) = GameClearLogoSizing.computeBoxDp(2.4f, GameClearLogoPreset.CAROUSEL_TOP_HORIZONTAL)
+        val (w40, h40) = GameClearLogoSizing.computeBoxDp(4.0f, GameClearLogoPreset.CAROUSEL_TOP_HORIZONTAL)
+        val (w55, h55) = GameClearLogoSizing.computeBoxDp(5.5f, GameClearLogoPreset.CAROUSEL_TOP_HORIZONTAL)
+        assertEquals(12_800f, w24 * h24, 150f)
+        assertEquals(12_800f, w40 * h40, 150f)
+        assertEquals(12_800f, w55 * h55, 150f)
+
+        // Wide wordmark stays clearly readable (42dp minHeight -> 315dp wide at 7.5:1; 360dp cap at 9.0:1)
+        val (wideW, wideH) = GameClearLogoSizing.computeBoxDp(7.5f, GameClearLogoPreset.CAROUSEL_TOP_HORIZONTAL)
+        assertEquals(315f, wideW, 0.01f)
+        assertTrue("7.5:1 wide wordmark height ($wideH) must stay >= 42dp", wideH >= 42f)
+
+        val (ultraW, ultraH) = GameClearLogoSizing.computeBoxDp(9.0f, GameClearLogoPreset.CAROUSEL_TOP_HORIZONTAL)
+        assertEquals(360f, ultraW, 0.01f)
+        assertEquals(40f, ultraH, 0.01f)
     }
 
     @Test

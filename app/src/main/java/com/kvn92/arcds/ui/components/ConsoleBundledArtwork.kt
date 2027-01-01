@@ -9,7 +9,9 @@ import com.kvn92.arcds.data.model.ConsoleLogoVariant
 
 /**
  * Maps all 55 built-in console IDs (including `romm_`-prefixed aliases) to bundled
- * human-crafted studio hardware art (`ES-DE Linear`), official Colored & White vector-derived
+ * studio hardware + controller photography (`Evan Amos — Vanamo Online Game Museum`, Wikimedia
+ * Commons; Public Domain / CC0 / CC BY-SA, supplemented with existing arcade/handheld assets and
+ * generated PC studio renders), official Colored & White vector-derived
  * wordmarks (`ES-DE System Logos` — `gitlab.com/es-de/themes/system-logos`, plus Wikimedia Commons
  * CC BY-SA 4.0 for `switch2`), dark-ink OLED contrast metadata, and monochrome hardware silhouette
  * badges (`RetroArch XMB Monochrome`, CC BY 4.0).

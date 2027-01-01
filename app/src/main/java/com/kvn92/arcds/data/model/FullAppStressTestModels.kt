@@ -43,7 +43,7 @@ object StressTestSafetyGuard {
 }
 
 /**
- * The 10 timed phases of the 2-Minute (~120s) Full-App Developer Stress Test.
+ * The 10 timed phases of the 45-Second Full-App & Resource Stress Test.
  */
 enum class StressPhaseId(
     val stepNumber: Int,
@@ -51,16 +51,16 @@ enum class StressPhaseId(
     val shortLabel: String,
     val targetDurationMs: Long
 ) {
-    PREFLIGHT(1, "Preflight & Input Lockout", "Preflight", 4_000L),
-    CONSOLE_CAROUSEL(2, "Brutal 3D Carousel Torture", "Carousel", 22_000L),
-    GAME_LIST_ART_RAIL(3, "Multi-Console Lists, Rail & Options", "Game Lists", 24_000L),
-    TOP_VISOR_ALL_HUBS(4, "START Left Pages Menu & All 5 Hubs", "5 Hubs", 18_000L),
-    APP_DRAWER(5, "X App Drawer, Filter & Options", "Apps", 12_000L),
-    QUICK_PANEL_SEARCH_KB(6, "SELECT Quick Panel & Y Search", "Overlays", 12_000L),
-    DUAL_SCREEN_COMPANION(7, "Dual-Screen Companion Sync", "Screen 2", 8_000L),
-    DATABASE_QUERY_BURST(8, "Parallel Room DB Query Storm", "Room DB", 8_000L),
-    COIL_AND_MEMORY_TRIM(9, "Multi-Cycle Coil & Low-RAM Trim", "RAM Trim", 8_000L),
-    FINAL_GC_AND_LEAK_CHECK(10, "Force GC, Leak Check & Audit", "GC Audit", 4_000L);
+    PREFLIGHT(1, "Preflight & Input Lockout", "Preflight", 2_000L),
+    CONSOLE_CAROUSEL(2, "Brutal 3D Carousel Torture", "Carousel", 8_000L),
+    GAME_LIST_ART_RAIL(3, "Multi-Console Lists, Rail & Options", "Game Lists", 8_000L),
+    TOP_VISOR_ALL_HUBS(4, "START Left Pages Menu & All 5 Hubs", "5 Hubs", 6_000L),
+    APP_DRAWER(5, "X App Drawer, Filter & Options", "Apps", 4_000L),
+    QUICK_PANEL_SEARCH_KB(6, "SELECT Quick Panel & Y Search", "Overlays", 4_000L),
+    DUAL_SCREEN_COMPANION(7, "Dual-Screen Companion Sync", "Screen 2", 3_500L),
+    DATABASE_QUERY_BURST(8, "Parallel Room DB Query Storm", "Room DB", 3_500L),
+    COIL_AND_MEMORY_TRIM(9, "Multi-Cycle Coil & Low-RAM Trim", "RAM Trim", 4_000L),
+    FINAL_GC_AND_LEAK_CHECK(10, "Force GC, Leak Check & Audit", "GC Audit", 2_000L);
 
     companion object {
         val totalTargetDurationMs: Long
@@ -75,6 +75,46 @@ enum class StressPhaseGrade(val label: String) {
     SKIPPED("N/A"),
     ABORTED("STOP")
 }
+
+enum class ResourceStatusRating(val label: String) {
+    OPTIMAL("OK"),
+    ELEVATED("HIGH"),
+    CRITICAL("OVER")
+}
+
+data class StressResourceAudit(
+    val avgCpuCorePercent: Float = 0f,
+    val peakCpuCorePercent: Float = 0f,
+    val avgCpuTotalCapacityPercent: Float = 0f,
+    val peakCpuTotalCapacityPercent: Float = 0f,
+    val cpuCores: Int = 1,
+    val peakThreadCount: Int = 0,
+    val cpuStatus: ResourceStatusRating = ResourceStatusRating.OPTIMAL,
+    val heaviestCpuPhase: StressPhaseId? = null,
+    val avgGpuMs: Float = 0f,
+    val peakGpuMs: Float = 0f,
+    val avgGpuBudgetPercent: Float = 0f,
+    val peakGpuBudgetPercent: Float = 0f,
+    val avgGraphicsMb: Float = 0f,
+    val peakGraphicsMb: Float = 0f,
+    val avgSyncUploadMs: Float = 0f,
+    val displayRefreshHz: Float = 60f,
+    val gpuStatus: ResourceStatusRating = ResourceStatusRating.OPTIMAL,
+    val heaviestGpuPhase: StressPhaseId? = null,
+    val baselineRamMb: Float = 0f,
+    val peakRamMb: Float = 0f,
+    val finalRamMb: Float = 0f,
+    val peakJavaHeapMb: Float = 0f,
+    val javaHeapMaxMb: Float = 0f,
+    val peakJavaHeapPercent: Float = 0f,
+    val peakNativeHeapMb: Float = 0f,
+    val peakCoilCacheMb: Float = 0f,
+    val deviceTotalRamMb: Float = 0f,
+    val minAvailRamMb: Float = 0f,
+    val ramStatus: ResourceStatusRating = ResourceStatusRating.OPTIMAL,
+    val heaviestRamPhase: StressPhaseId? = null,
+    val optimizationHints: List<String> = emptyList()
+)
 
 data class StressRecordedIssue(
     val phase: StressPhaseId,
@@ -94,7 +134,20 @@ data class StressPhaseResult(
     val ramDeltaMb: Float,
     val actionsExecuted: Int = 0,
     val issueCount: Int = 0,
-    val notes: String = ""
+    val notes: String = "",
+    val avgCpuPercent: Float = 0f,
+    val peakCpuPercent: Float = 0f,
+    val avgCpuTotalCapacityPercent: Float = 0f,
+    val peakThreadCount: Int = 0,
+    val avgGpuMs: Float = 0f,
+    val peakGpuMs: Float = 0f,
+    val gpuBudgetPercent: Float = 0f,
+    val peakGraphicsMb: Float = 0f,
+    val avgSyncUploadMs: Float = 0f,
+    val peakJavaHeapMb: Float = 0f,
+    val peakJavaHeapPercent: Float = 0f,
+    val peakNativeHeapMb: Float = 0f,
+    val peakCoilCacheMb: Float = 0f
 )
 
 data class FullAppStressReport(
@@ -116,7 +169,8 @@ data class FullAppStressReport(
     val leakSuspected: Boolean = false,
     val safetyBlocksTriggered: Int = 0,
     val phases: List<StressPhaseResult>,
-    val issues: List<StressRecordedIssue> = emptyList()
+    val issues: List<StressRecordedIssue> = emptyList(),
+    val resourceAudit: StressResourceAudit = StressResourceAudit()
 )
 
 data class StressRunDelta(
@@ -126,7 +180,10 @@ data class StressRunDelta(
     val jankPercentDelta: Float,
     val peakRamMbDelta: Float,
     val worstFrameMsDelta: Float,
-    val issueCountDelta: Int
+    val issueCountDelta: Int,
+    val peakCpuPercentDelta: Float = 0f,
+    val avgGpuMsDelta: Float = 0f,
+    val peakGraphicsMbDelta: Float = 0f
 )
 
 enum class FullAppStressStatus {
@@ -152,7 +209,10 @@ data class FullAppStressUiState(
     val latestReport: FullAppStressReport? = null,
     val previousRunDelta: StressRunDelta? = null,
     val showScorecardModal: Boolean = false,
-    val exportStatusMessage: String? = null
+    val exportStatusMessage: String? = null,
+    val liveCpuPercent: Float = 0f,
+    val liveGpuMs: Float = 0f,
+    val liveGraphicsMb: Float = 0f
 ) {
     val isRunning: Boolean
         get() = status == FullAppStressStatus.RUNNING
@@ -162,8 +222,8 @@ data class FullAppStressUiState(
 }
 
 /**
- * Pure-Kotlin scoring, phase grading, delta comparison, and formatting engine
- * for the 2-Minute Full-App Developer Stress Test.
+ * Pure-Kotlin scoring, phase grading, CPU/GPU/RAM resource audit, delta comparison,
+ * and formatting engine for the 45-Second Full-App & Resource Stress Test.
  */
 object FullAppStressScoring {
     const val HOLD_ABORT_DURATION_MS = 1_500L
@@ -175,6 +235,21 @@ object FullAppStressScoring {
     const val WORST_FRAME_FAIL_MS = 180f
     const val RAM_DELTA_WARN_MB = 85f
     const val RAM_DELTA_FAIL_MB = 170f
+
+    // Resource grading thresholds aligned with PerformanceThresholds
+    const val CPU_CORE_WARN_PCT = 85f
+    const val CPU_CORE_FAIL_PCT = 155f
+    const val CPU_PEAK_WARN_PCT = 135f
+    const val CPU_PEAK_FAIL_PCT = 220f
+    const val GPU_BUDGET_WARN_PCT = 65f
+    const val GPU_BUDGET_FAIL_PCT = 100f
+    const val GPU_FRAME_WARN_MS = 12f
+    const val GPU_FRAME_FAIL_MS = 22f
+    const val GRAPHICS_MEM_WARN_MB = 180f
+    const val GRAPHICS_MEM_FAIL_MB = 260f
+    const val JAVA_HEAP_WARN_PCT = 75f
+    const val JAVA_HEAP_FAIL_PCT = 88f
+    private const val COIL_CACHE_HINT_MB = 96f
 
     fun computeHoldAbortProgress(
         heldMs: Long,
@@ -192,16 +267,34 @@ object FullAppStressScoring {
         errorCount: Int,
         warningCount: Int = 0,
         skipped: Boolean = false,
-        aborted: Boolean = false
+        aborted: Boolean = false,
+        avgCpuPercent: Float = 0f,
+        gpuBudgetPercent: Float = 0f,
+        peakGraphicsMb: Float = 0f,
+        peakJavaHeapPercent: Float = 0f,
+        peakRamMb: Float = 0f,
+        deviceTotalRamMb: Float = 0f
     ): StressPhaseGrade {
         if (skipped) return StressPhaseGrade.SKIPPED
         if (aborted) return StressPhaseGrade.ABORTED
+
+        val hasPssWindow = peakRamMb > 0f && deviceTotalRamMb > 0f
+        val (pssWarnThreshold, pssHighThreshold) = if (hasPssWindow) {
+            PerformanceThresholds.pssThresholdsForDevice(deviceTotalRamMb)
+        } else {
+            0f to 0f
+        }
 
         val hasFail = errorCount > 0 ||
             (avgFps > 0f && avgFps < FPS_FAIL_THRESHOLD) ||
             jankPercent >= JANK_FAIL_PERCENT ||
             worstFrameMs >= WORST_FRAME_FAIL_MS ||
-            ramDeltaMb >= RAM_DELTA_FAIL_MB
+            ramDeltaMb >= RAM_DELTA_FAIL_MB ||
+            avgCpuPercent >= CPU_CORE_FAIL_PCT ||
+            gpuBudgetPercent >= GPU_BUDGET_FAIL_PCT ||
+            peakGraphicsMb >= GRAPHICS_MEM_FAIL_MB ||
+            peakJavaHeapPercent >= JAVA_HEAP_FAIL_PCT ||
+            (hasPssWindow && peakRamMb >= pssHighThreshold)
 
         if (hasFail) return StressPhaseGrade.FAIL
 
@@ -209,9 +302,203 @@ object FullAppStressScoring {
             (avgFps > 0f && avgFps < FPS_WARN_THRESHOLD) ||
             jankPercent >= JANK_WARN_PERCENT ||
             worstFrameMs >= WORST_FRAME_WARN_MS ||
-            ramDeltaMb >= RAM_DELTA_WARN_MB
+            ramDeltaMb >= RAM_DELTA_WARN_MB ||
+            avgCpuPercent >= CPU_CORE_WARN_PCT ||
+            gpuBudgetPercent >= GPU_BUDGET_WARN_PCT ||
+            peakGraphicsMb >= GRAPHICS_MEM_WARN_MB ||
+            peakJavaHeapPercent >= JAVA_HEAP_WARN_PCT ||
+            (hasPssWindow && peakRamMb >= pssWarnThreshold)
 
         return if (hasWarn) StressPhaseGrade.WARN else StressPhaseGrade.PASS
+    }
+
+    fun buildResourceAudit(
+        phases: List<StressPhaseResult>,
+        baselineRamMb: Float,
+        finalRamMb: Float,
+        javaHeapMaxMb: Float,
+        cpuCores: Int,
+        displayRefreshHz: Float,
+        deviceTotalRamMb: Float,
+        minAvailRamMb: Float
+    ): StressResourceAudit {
+        val evaluated = phases.filter {
+            it.grade != StressPhaseGrade.SKIPPED && it.grade != StressPhaseGrade.ABORTED
+        }
+        val safeCores = cpuCores.coerceAtLeast(1)
+        val safeRefreshHz = if (displayRefreshHz.isFinite() && displayRefreshHz >= 30f) displayRefreshHz else 60f
+
+        val cpuPhases = evaluated.filter { it.avgCpuPercent > 0f || it.peakCpuPercent > 0f }
+        val avgCpuCore = if (cpuPhases.isEmpty()) 0f else cpuPhases.map { it.avgCpuPercent }.average().toFloat()
+        val peakCpuCore = evaluated.maxOfOrNull { it.peakCpuPercent } ?: 0f
+        val avgCpuTotal = if (cpuPhases.isEmpty()) 0f else cpuPhases.map { it.avgCpuTotalCapacityPercent }.average().toFloat()
+        val peakCpuTotal = (peakCpuCore / safeCores.toFloat()).coerceIn(0f, 100f)
+        val peakThreads = evaluated.maxOfOrNull { it.peakThreadCount } ?: 0
+        val heaviestCpuPhase = evaluated
+            .filter { it.peakCpuPercent > 0f || it.avgCpuPercent > 0f }
+            .maxByOrNull { maxOf(it.peakCpuPercent, it.avgCpuPercent) }
+            ?.phase
+
+        val gpuTimePhases = evaluated.filter { it.avgGpuMs > 0f || it.peakGpuMs > 0f }
+        val avgGpuMs = if (gpuTimePhases.isEmpty()) 0f else gpuTimePhases.map { it.avgGpuMs }.average().toFloat()
+        val peakGpuMs = evaluated.maxOfOrNull { it.peakGpuMs } ?: 0f
+        val frameBudgetMs = 1000f / safeRefreshHz
+        val avgGpuBudget = if (avgGpuMs > 0f) (avgGpuMs / frameBudgetMs) * 100f else 0f
+        val rawPeakGpuBudget = evaluated.maxOfOrNull { it.gpuBudgetPercent } ?: 0f
+        val peakGpuBudget = if (rawPeakGpuBudget > 0f) {
+            rawPeakGpuBudget
+        } else if (peakGpuMs > 0f) {
+            (peakGpuMs / frameBudgetMs) * 100f
+        } else {
+            0f
+        }
+        val gfxMemPhases = evaluated.filter { it.peakGraphicsMb > 0f }
+        val avgGraphicsMb = if (gfxMemPhases.isEmpty()) 0f else gfxMemPhases.map { it.peakGraphicsMb }.average().toFloat()
+        val peakGraphicsMb = evaluated.maxOfOrNull { it.peakGraphicsMb } ?: 0f
+        val syncPhases = evaluated.filter { it.avgSyncUploadMs > 0f }
+        val avgSyncUploadMs = if (syncPhases.isEmpty()) 0f else syncPhases.map { it.avgSyncUploadMs }.average().toFloat()
+        val heaviestGpuPhase = evaluated
+            .filter { it.gpuBudgetPercent > 0f || it.peakGraphicsMb > 0f || it.peakGpuMs > 0f }
+            .maxByOrNull { maxOf(it.gpuBudgetPercent, it.peakGraphicsMb * 0.4f, it.peakGpuMs * 4f) }
+            ?.phase
+
+        val peakRamMb = maxOf(baselineRamMb, finalRamMb, evaluated.maxOfOrNull { it.peakRamMb } ?: 0f)
+        val peakJavaHeapMb = evaluated.maxOfOrNull { it.peakJavaHeapMb } ?: 0f
+        val peakJavaHeapPct = evaluated.maxOfOrNull { it.peakJavaHeapPercent } ?: 0f
+        val peakNativeHeapMb = evaluated.maxOfOrNull { it.peakNativeHeapMb } ?: 0f
+        val peakCoilCacheMb = evaluated.maxOfOrNull { it.peakCoilCacheMb } ?: 0f
+        val heaviestRamPhase = evaluated
+            .filter { it.peakRamMb > 0f }
+            .maxByOrNull { it.peakRamMb }
+            ?.phase
+
+        val cpuStatus = when {
+            avgCpuCore >= CPU_CORE_FAIL_PCT || peakCpuCore >= CPU_PEAK_FAIL_PCT -> ResourceStatusRating.CRITICAL
+            avgCpuCore >= CPU_CORE_WARN_PCT || peakCpuCore >= CPU_PEAK_WARN_PCT -> ResourceStatusRating.ELEVATED
+            else -> ResourceStatusRating.OPTIMAL
+        }
+        val gpuStatus = when {
+            avgGpuBudget >= GPU_BUDGET_FAIL_PCT ||
+                peakGpuMs >= GPU_FRAME_FAIL_MS ||
+                peakGraphicsMb >= GRAPHICS_MEM_FAIL_MB -> ResourceStatusRating.CRITICAL
+            avgGpuBudget >= GPU_BUDGET_WARN_PCT ||
+                peakGpuMs >= GPU_FRAME_WARN_MS ||
+                peakGraphicsMb >= GRAPHICS_MEM_WARN_MB -> ResourceStatusRating.ELEVATED
+            else -> ResourceStatusRating.OPTIMAL
+        }
+
+        val hasPssWindow = peakRamMb > 0f && deviceTotalRamMb > 0f
+        val (pssWarnThreshold, pssHighThreshold) = if (hasPssWindow) {
+            PerformanceThresholds.pssThresholdsForDevice(deviceTotalRamMb)
+        } else {
+            PerformanceThresholds.TOTAL_PSS_WARN_MB to PerformanceThresholds.TOTAL_PSS_HIGH_MB
+        }
+        val ramStatus = when {
+            peakJavaHeapPct >= JAVA_HEAP_FAIL_PCT ||
+                (hasPssWindow && peakRamMb >= pssHighThreshold) -> ResourceStatusRating.CRITICAL
+            peakJavaHeapPct >= JAVA_HEAP_WARN_PCT ||
+                (hasPssWindow && peakRamMb >= pssWarnThreshold) -> ResourceStatusRating.ELEVATED
+            else -> ResourceStatusRating.OPTIMAL
+        }
+
+        val hints = mutableListOf<String>()
+        if (cpuStatus != ResourceStatusRating.OPTIMAL) {
+            val phaseTag = heaviestCpuPhase?.shortLabel ?: "UI"
+            hints += String.format(
+                Locale.US,
+                "CPU %s (avg %.0f%% / peak %.0f%% 1-core in %s): trim recompositions, heavy animations, or main-thread work.",
+                cpuStatus.label,
+                avgCpuCore,
+                peakCpuCore,
+                phaseTag
+            )
+        }
+        if (avgGpuBudget >= GPU_BUDGET_WARN_PCT || peakGpuMs >= GPU_FRAME_WARN_MS) {
+            val phaseTag = heaviestGpuPhase?.shortLabel ?: "UI"
+            hints += String.format(
+                Locale.US,
+                "GPU frame time high (avg %.1fms / peak %.1fms, %.0f%% of %.0fHz budget in %s): simplify blur, offscreen layers, or shadows.",
+                avgGpuMs,
+                peakGpuMs,
+                avgGpuBudget,
+                safeRefreshHz,
+                phaseTag
+            )
+        }
+        if (peakGraphicsMb >= GRAPHICS_MEM_WARN_MB) {
+            val phaseTag = heaviestGpuPhase?.shortLabel ?: "Media"
+            hints += String.format(
+                Locale.US,
+                "GPU VRAM elevated (peak %.0f MB in %s): lower offscreen hardware texture decode sizes or Coil cache footprint.",
+                peakGraphicsMb,
+                phaseTag
+            )
+        }
+        if (peakJavaHeapPct >= JAVA_HEAP_WARN_PCT) {
+            val phaseTag = heaviestRamPhase?.shortLabel ?: "Library"
+            hints += String.format(
+                Locale.US,
+                "Java heap pressure (peak %.0f%% in %s): check retained references, large lists, or unrecycled allocations.",
+                peakJavaHeapPct,
+                phaseTag
+            )
+        }
+        if (hasPssWindow && peakRamMb >= pssWarnThreshold) {
+            val phaseTag = heaviestRamPhase?.shortLabel ?: "Library"
+            hints += String.format(
+                Locale.US,
+                "Total RAM PSS high (peak %.0f MB vs %.0f MB ceiling in %s): tighten bitmap decode bounds or evict unused caches.",
+                peakRamMb,
+                pssWarnThreshold,
+                phaseTag
+            )
+        }
+        if (peakCoilCacheMb >= COIL_CACHE_HINT_MB &&
+            (ramStatus != ResourceStatusRating.OPTIMAL || peakGraphicsMb >= GRAPHICS_MEM_WARN_MB)
+        ) {
+            hints += String.format(
+                Locale.US,
+                "Coil RAM cache peaked at %.0f MB: reducing in-memory image cache cap will relieve RAM/VRAM pressure.",
+                peakCoilCacheMb
+            )
+        }
+        if (hints.isEmpty()) {
+            hints += "CPU, GPU, and RAM stayed well within target budgets across all tested phases."
+        }
+
+        return StressResourceAudit(
+            avgCpuCorePercent = avgCpuCore,
+            peakCpuCorePercent = peakCpuCore,
+            avgCpuTotalCapacityPercent = avgCpuTotal,
+            peakCpuTotalCapacityPercent = peakCpuTotal,
+            cpuCores = safeCores,
+            peakThreadCount = peakThreads,
+            cpuStatus = cpuStatus,
+            heaviestCpuPhase = heaviestCpuPhase,
+            avgGpuMs = avgGpuMs,
+            peakGpuMs = peakGpuMs,
+            avgGpuBudgetPercent = avgGpuBudget,
+            peakGpuBudgetPercent = peakGpuBudget,
+            avgGraphicsMb = avgGraphicsMb,
+            peakGraphicsMb = peakGraphicsMb,
+            avgSyncUploadMs = avgSyncUploadMs,
+            displayRefreshHz = safeRefreshHz,
+            gpuStatus = gpuStatus,
+            heaviestGpuPhase = heaviestGpuPhase,
+            baselineRamMb = baselineRamMb,
+            peakRamMb = peakRamMb,
+            finalRamMb = finalRamMb,
+            peakJavaHeapMb = peakJavaHeapMb,
+            javaHeapMaxMb = javaHeapMaxMb,
+            peakJavaHeapPercent = peakJavaHeapPct,
+            peakNativeHeapMb = peakNativeHeapMb,
+            peakCoilCacheMb = peakCoilCacheMb,
+            deviceTotalRamMb = deviceTotalRamMb,
+            minAvailRamMb = minAvailRamMb,
+            ramStatus = ramStatus,
+            heaviestRamPhase = heaviestRamPhase,
+            optimizationHints = hints
+        )
     }
 
     fun computeOverallScoreAndGrade(
@@ -270,7 +557,10 @@ object FullAppStressScoring {
             jankPercentDelta = current.avgJankPercent - previous.avgJankPercent,
             peakRamMbDelta = current.peakRamMb - previous.peakRamMb,
             worstFrameMsDelta = current.worstFrameMs - previous.worstFrameMs,
-            issueCountDelta = current.issues.size - previous.issues.size
+            issueCountDelta = current.issues.size - previous.issues.size,
+            peakCpuPercentDelta = current.resourceAudit.peakCpuCorePercent - previous.resourceAudit.peakCpuCorePercent,
+            avgGpuMsDelta = current.resourceAudit.avgGpuMs - previous.resourceAudit.avgGpuMs,
+            peakGraphicsMbDelta = current.resourceAudit.peakGraphicsMb - previous.resourceAudit.peakGraphicsMb
         )
     }
 
