@@ -31,6 +31,7 @@ enum class SettingsRow(val title: String) {
     BACKGROUND_MOTION("Background Motion"),
     REDUCE_MOTION("Reduce Motion"),
     BOX_ART_STYLE("Box Art Style"),
+    CONSOLE_LOGO_STYLE("Console Logos"),
 
     // 2. Display (6–9 rows)
     SCREEN_MODE("Display Mode"),
@@ -134,7 +135,8 @@ enum class SettingsCategory(
                     SettingsRow.ANIMATED_BACKGROUND,
                     SettingsRow.BACKGROUND_MOTION,
                     SettingsRow.REDUCE_MOTION,
-                    SettingsRow.BOX_ART_STYLE
+                    SettingsRow.BOX_ART_STYLE,
+                    SettingsRow.CONSOLE_LOGO_STYLE
                 )
             )
         )
@@ -580,6 +582,22 @@ object SettingsPresentationBuilder {
                     if (prefs.prefer3dBoxArt) "3D Box Preferred" else "2D Flat"
                 )
             )
+            SettingsRow.CONSOLE_LOGO_STYLE -> {
+                val effective = prefs.consoleLogoVariant.resolveForTheme(prefs.themePack)
+                val label = if (prefs.consoleLogoVariant == com.kvn92.arcds.data.model.ConsoleLogoVariant.AUTO) {
+                    "Auto (${effective.displayName})"
+                } else {
+                    prefs.consoleLogoVariant.displayName
+                }
+                SettingsRowPresentation(
+                    row = row,
+                    title = row.title,
+                    subtitle = prefs.consoleLogoVariant.description,
+                    bottomDescription = "${prefs.consoleLogoVariant.displayName} — Auto uses White on OLED, Colored on Dark, and Black on Light with zero outlines. Low-contrast manual overrides automatically add a thin black or white contrast border around console logos.",
+                    iconKey = SettingsRowIconKey.PALETTE,
+                    control = SettingsControlKind.Stepper(label)
+                )
+            }
 
             // 2. DISPLAY
             SettingsRow.SCREEN_MODE -> {
@@ -646,7 +664,7 @@ object SettingsPresentationBuilder {
                     row = row,
                     title = row.title,
                     subtitle = subtitle,
-                    bottomDescription = "Grid supports XLarge, Large, Medium, or Small adaptive zero-cutoff density with focus pop-out. List supports XLarge, Large, Medium, or Cylinder (3D curved drum). Grid and List remember their choices independently.",
+                    bottomDescription = "Grid supports Large, Medium, or Small adaptive zero-cutoff density with focus pop-out. List supports Large, Medium, or Cylinder (3D curved drum). Grid and List remember their choices independently.",
                     iconKey = SettingsRowIconKey.VIEW_DENSITY,
                     control = SettingsControlKind.Stepper(activeDensity.label)
                 )
@@ -681,7 +699,7 @@ object SettingsPresentationBuilder {
                     row = row,
                     title = row.title,
                     subtitle = subtitle,
-                    bottomDescription = "Grid supports XLarge, Large, Medium, or Small adaptive zero-cutoff density with focus pop-out. List supports XLarge, Large, Medium, or Cylinder (3D curved drum). Grid and List remember their choices independently.",
+                    bottomDescription = "Grid supports Large, Medium, or Small adaptive zero-cutoff density with focus pop-out. List supports Large, Medium, or Cylinder (3D curved drum). Grid and List remember their choices independently.",
                     iconKey = SettingsRowIconKey.VIEW_DENSITY,
                     control = SettingsControlKind.Stepper(activeDensity.label)
                 )

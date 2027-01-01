@@ -441,9 +441,9 @@ class ReelCarouselAndLibraryViewsTest {
             focusSpotlightIntensity = 1f
         )
 
-        // Overhead spotlight acts strictly as a crisp grazing top-edge shoulder wash (zero center white dot) on the focused card
+        // Overhead spotlight acts strictly as a crisp grazing top-edge shoulder wash (zero center white dot) on the focused card in Dark/OLED and is off in Light mode
         assertEquals(0.16f, centerDark.spotlightAlpha, 0.001f)
-        assertEquals(0.11f, centerLight.spotlightAlpha, 0.001f)
+        assertEquals(0f, centerLight.spotlightAlpha, 0.001f)
         assertEquals(0f, centerSpinning.spotlightAlpha, 0.0001f)
         assertEquals(0f, leftWing.spotlightAlpha, 0.0001f)
         assertEquals(0f, rightWing.spotlightAlpha, 0.0001f)
@@ -858,5 +858,38 @@ class ReelCarouselAndLibraryViewsTest {
             prefer3dBoxArt = false
         )
         assertEquals("2d_snes.png", resolved2d.first().boxArtUrl)
+    }
+
+    @Test
+    fun lightThemeDisablesCardDarkeningDesaturationAndCylinderDimming() {
+        assertEquals(0f, ReelCarouselMath.shadeAlphaFor(0f, isLightTheme = true), 0.0001f)
+        assertEquals(0f, ReelCarouselMath.shadeAlphaFor(1f, isLightTheme = true), 0.0001f)
+        assertEquals(0f, ReelCarouselMath.shadeAlphaFor(4f, isLightTheme = true), 0.0001f)
+
+        assertEquals(0f, ReelCarouselMath.stageShadeAlphaFor(0f, spotlightIntensity = 0f, isLightTheme = true), 0.0001f)
+        assertEquals(0f, ReelCarouselMath.stageShadeAlphaFor(2f, spotlightIntensity = 0f, isLightTheme = true), 0.0001f)
+        assertEquals(0f, ReelCarouselMath.stageShadeAlphaFor(3f, spotlightIntensity = 1f, isLightTheme = true), 0.0001f)
+
+        assertEquals(0f, ReelCarouselMath.desaturationFor(1f, isLightTheme = true), 0.0001f)
+        assertEquals(0f, ReelCarouselMath.desaturationFor(4f, isLightTheme = true), 0.0001f)
+
+        val centerScrolling = CylinderListMath.computeRowTransform(
+            index = 3,
+            visualPosition = 3f,
+            radiusPx = 960f,
+            centerPopZPx = 168f,
+            spotlightIntensity = 0f,
+            isLightTheme = true
+        )!!
+        val outerResting = CylinderListMath.computeRowTransform(
+            index = 7,
+            visualPosition = 3f,
+            radiusPx = 960f,
+            centerPopZPx = 168f,
+            spotlightIntensity = 1f,
+            isLightTheme = true
+        )!!
+        assertEquals(0f, centerScrolling.dimOverlayAlpha, 0.0001f)
+        assertEquals(0f, outerResting.dimOverlayAlpha, 0.0001f)
     }
 }

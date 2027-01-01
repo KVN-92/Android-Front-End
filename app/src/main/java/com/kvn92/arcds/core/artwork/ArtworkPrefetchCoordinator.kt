@@ -64,7 +64,8 @@ object ArtworkPrefetchCoordinator {
         centerIndex: Int,
         logoVariant: ConsoleLogoVariant,
         isCloudCollection: Boolean,
-        radius: Int = 2
+        radius: Int = 2,
+        themePack: com.kvn92.arcds.data.model.ConsoleThemePack = com.kvn92.arcds.data.model.ConsoleThemePack.DARK
     ) {
         if (deckItems.size <= 1) return
         val indices = ConsoleDetailsTransitionLogic.neighborIndices(centerIndex, deckItems.size, radius = radius)
@@ -75,7 +76,7 @@ object ArtworkPrefetchCoordinator {
             indices.forEach { idx ->
                 val item = deckItems.getOrNull(idx) ?: return@forEach
                 val card = ConsoleDetailsCardData.fromDeckItem(item, isCloudCollection = isCloudCollection)
-                val bundledConsole = ConsoleBundledArtwork.logoRes(card.consoleId, logoVariant)
+                val bundledConsole = ConsoleBundledArtwork.logoRes(card.consoleId, logoVariant, themePack)
                 val bundledFolder = ConsoleBundledArtwork.folderLogoRes(card.folderArtKey)
                 val bundledRes = bundledConsole ?: bundledFolder
                 val customUrl = card.logoUrl?.takeIf { url ->
@@ -92,7 +93,9 @@ object ArtworkPrefetchCoordinator {
                     isFolderWordmark = isFolderWordmark,
                     hasCustomLogo = customUrl != null,
                     accent = card.accent,
-                    consoleId = card.consoleId
+                    consoleId = card.consoleId,
+                    onLightSurface = themePack == com.kvn92.arcds.data.model.ConsoleThemePack.LIGHT,
+                    themePack = themePack
                 )
                 val cacheKey = ConsoleLogoAspectCache.keyFor(customUrl, bundledRes)
                 val request = ImageRequest.Builder(appContext)

@@ -332,7 +332,7 @@ fun IllustratedCredentialFullScreenPage(
                             fontSize = 18.5.sp,
                             fontWeight = FontWeight.ExtraBold
                         ),
-                        color = LauncherColors.TextPrimary,
+                        color = Color.White,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -342,14 +342,14 @@ fun IllustratedCredentialFullScreenPage(
                             fontSize = 11.5.sp,
                             lineHeight = 15.5.sp
                         ),
-                        color = LauncherColors.TextSecondary.copy(alpha = 0.90f),
+                        color = Color.White.copy(alpha = 0.86f),
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Right 60%: Centered Scrollable Obsidian Credential Form Card (pins near top above Gboard on landscape phones)
+            // Right 60%: Open unboxed credential form (pins near top above Gboard on landscape phones)
             val formScrollState = rememberScrollState()
             val isCredImeVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
             Box(
@@ -366,19 +366,17 @@ fun IllustratedCredentialFullScreenPage(
                         .fillMaxWidth()
                         .widthIn(max = 500.dp)
                         .verticalScroll(formScrollState)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(cardBg)
-                        .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 22.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = formSubtitle,
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                        color = LauncherColors.TextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        color = theme.textSecondary,
+                        maxLines = 3,
+                        overflow = TextOverflow.Clip
                     )
+                    com.kvn92.arcds.ui.components.ConsoleHairlineDivider()
 
                     fields.forEachIndexed { idx, spec ->
                         val isFieldFocused = focusedSlot == CredentialFormSlot.Field(idx)
@@ -395,7 +393,7 @@ fun IllustratedCredentialFullScreenPage(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.9.sp
                                 ),
-                                color = if (isFieldFocused || isEyeFocused) Color.White else accent
+                                color = if (isFieldFocused || isEyeFocused) theme.textStrong else accent
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -443,7 +441,7 @@ fun IllustratedCredentialFullScreenPage(
                                         Icon(
                                             imageVector = spec.icon,
                                             contentDescription = null,
-                                            tint = if (isFieldFocused) accent else LauncherColors.TextSecondary,
+                                            tint = if (isFieldFocused) accent else theme.textSecondary,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     },
@@ -461,9 +459,9 @@ fun IllustratedCredentialFullScreenPage(
                                             .clip(ConsolePlateShapes.Control)
                                             .background(
                                                 if (isEyeFocused) {
-                                                    accent.copy(alpha = 0.24f)
+                                                    accent.copy(alpha = if (theme.isLight) 0.16f else 0.24f)
                                                 } else {
-                                                    theme.backgroundElevated.copy(alpha = 0.92f)
+                                                    theme.subtleFillColor()
                                                 }
                                             )
                                             .border(
@@ -471,7 +469,7 @@ fun IllustratedCredentialFullScreenPage(
                                                 color = when {
                                                     isEyeFocused -> accent
                                                     isSecretRevealed -> accent.copy(alpha = 0.72f)
-                                                    else -> theme.glassBorder
+                                                    else -> theme.hairlineBorder
                                                 },
                                                 shape = ConsolePlateShapes.Control
                                             )
@@ -496,9 +494,9 @@ fun IllustratedCredentialFullScreenPage(
                                                 "Show ${spec.label}"
                                             },
                                             tint = when {
-                                                isEyeFocused -> Color.White
+                                                isEyeFocused -> theme.textStrong
                                                 isSecretRevealed -> accent
-                                                else -> LauncherColors.TextSecondary
+                                                else -> theme.textSecondary
                                             },
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -514,9 +512,9 @@ fun IllustratedCredentialFullScreenPage(
                             fontSize = 11.sp,
                             lineHeight = 14.5.sp
                         ),
-                        color = LauncherColors.TextMuted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        color = theme.textMuted,
+                        maxLines = 3,
+                        overflow = TextOverflow.Clip
                     )
 
                     Row(
@@ -532,10 +530,10 @@ fun IllustratedCredentialFullScreenPage(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .clip(ConsolePlateShapes.Control)
-                                    .background(LauncherColors.StatusRed.copy(alpha = if (clearFocused) 0.24f else 0.14f))
+                                    .background(LauncherColors.StatusRed.copy(alpha = if (clearFocused) 0.24f else 0.12f))
                                     .border(
                                         width = if (clearFocused) 2.dp else 1.dp,
-                                        color = if (clearFocused) Color.White else LauncherColors.StatusRed.copy(alpha = 0.65f),
+                                        color = if (clearFocused) theme.textStrong else LauncherColors.StatusRed.copy(alpha = 0.60f),
                                         shape = ConsolePlateShapes.Control
                                     )
                                     .consoleClickable {
@@ -566,7 +564,7 @@ fun IllustratedCredentialFullScreenPage(
                                 .background(accent)
                                 .border(
                                     width = if (saveFocused) 2.5.dp else 0.dp,
-                                    color = if (saveFocused) Color.White else Color.Transparent,
+                                    color = if (saveFocused) theme.textStrong else Color.Transparent,
                                     shape = ConsolePlateShapes.Control
                                 )
                                 .consoleClickable {
@@ -883,12 +881,12 @@ fun RommAuthSplitPage(
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = LauncherColors.TextPrimary
+                        color = Color.White
                     )
                     Text(
                         text = "Sign in with your RomM account or use an optional read-only API token.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = LauncherColors.TextSecondary
+                        color = Color.White.copy(alpha = 0.86f)
                     )
                 }
             }
@@ -910,10 +908,7 @@ fun RommAuthSplitPage(
                         .widthIn(max = 500.dp)
                         .align(if (isRommImeVisible) Alignment.TopCenter else Alignment.Center)
                         .verticalScroll(formScrollState)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(cardBg)
-                        .border(1.dp, theme.glassBorder, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 22.dp, vertical = 18.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -924,7 +919,7 @@ fun RommAuthSplitPage(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 19.sp
                             ),
-                            color = LauncherColors.TextPrimary
+                            color = theme.textStrong
                         )
                         Text(
                             text = if (authMode == com.kvn92.arcds.data.model.RommAuthMode.ACCOUNT) {
@@ -933,70 +928,35 @@ fun RommAuthSplitPage(
                                 "Optional: authenticate with a read-only client API token."
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = LauncherColors.TextSecondary
+                            color = theme.textSecondary
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        com.kvn92.arcds.ui.components.ControllerGlyph(
-                            button = "LB",
-                            tint = accent
-                        )
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(
-                                com.kvn92.arcds.data.model.RommAuthMode.ACCOUNT to
-                                    com.kvn92.arcds.viewmodel.RommLoginSlot.TAB_ACCOUNT,
-                                com.kvn92.arcds.data.model.RommAuthMode.API_TOKEN to
-                                    com.kvn92.arcds.viewmodel.RommLoginSlot.TAB_TOKEN
-                            ).forEach { (mode, slot) ->
-                                val selected = authMode == mode
-                                val tabFocused = focusedSlot == slot
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .clip(ConsolePlateShapes.Control)
-                                        .background(if (selected) accent.copy(alpha = 0.24f) else theme.backgroundElevated)
-                                        .border(
-                                            width = if (tabFocused || selected) 1.5.dp else 1.dp,
-                                            color = when {
-                                                tabFocused -> Color.White.copy(alpha = 0.92f)
-                                                selected -> accent.copy(alpha = 0.85f)
-                                                else -> theme.glassBorder
-                                            },
-                                            shape = ConsolePlateShapes.Control
-                                        )
-                                        .consoleClickable {
-                                            setFocusSlot(slot)
-                                            setAuthMode(mode)
-                                            onHapticConfirm()
-                                        }
-                                        .testTag("${testTagPrefix}_tab_${mode.name.lowercase()}"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = mode.label,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-                                        maxLines = 1
-                                    )
-                                }
+                    com.kvn92.arcds.ui.components.ConsoleUnderlineTabStrip(
+                        tabs = listOf(
+                            com.kvn92.arcds.data.model.RommAuthMode.ACCOUNT.label,
+                            com.kvn92.arcds.data.model.RommAuthMode.API_TOKEN.label
+                        ),
+                        selectedIndex = if (authMode == com.kvn92.arcds.data.model.RommAuthMode.ACCOUNT) 0 else 1,
+                        accentColor = accent,
+                        onSelect = { idx ->
+                            val mode = if (idx == 0) {
+                                com.kvn92.arcds.data.model.RommAuthMode.ACCOUNT
+                            } else {
+                                com.kvn92.arcds.data.model.RommAuthMode.API_TOKEN
                             }
-                        }
-                        com.kvn92.arcds.ui.components.ControllerGlyph(
-                            button = "RB",
-                            tint = accent
-                        )
-                    }
+                            val slot = if (idx == 0) {
+                                com.kvn92.arcds.viewmodel.RommLoginSlot.TAB_ACCOUNT
+                            } else {
+                                com.kvn92.arcds.viewmodel.RommLoginSlot.TAB_TOKEN
+                            }
+                            setFocusSlot(slot)
+                            setAuthMode(mode)
+                            onHapticConfirm()
+                        },
+                        prevGlyph = "LB",
+                        nextGlyph = "RB"
+                    )
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
@@ -1333,7 +1293,7 @@ fun RommAuthSplitPage(
                                 .background(if (isBusy) accent.copy(alpha = 0.45f) else accent)
                                 .border(
                                     width = if (saveFocused) 2.dp else 1.dp,
-                                    color = if (saveFocused) Color.White else accent,
+                                    color = if (saveFocused) theme.textStrong else accent,
                                     shape = ConsolePlateShapes.Control
                                 )
                                 .consoleClickable(enabled = !isBusy) {

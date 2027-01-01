@@ -64,6 +64,7 @@ import com.kvn92.arcds.data.local.LauncherPreferences
 import com.kvn92.arcds.data.model.ButtonGlyphStyle
 import com.kvn92.arcds.data.model.ConsoleThemePack
 import com.kvn92.arcds.ui.components.ConsoleActionPillButton
+import com.kvn92.arcds.ui.components.ConsoleHairlineDivider
 import com.kvn92.arcds.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.arcds.ui.components.ConsoleMechanicalSwitch
 import com.kvn92.arcds.ui.components.ConsolePlateShapes
@@ -362,16 +363,12 @@ fun ShizukuGuideFullScreenPage(
                 .fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Left Chapter Rail
+            // Open Left Chapter Rail
             Column(
                 modifier = Modifier
-                    .width(210.dp)
+                    .width(214.dp)
                     .fillMaxHeight()
-                    .clip(ConsolePlateShapes.Banner)
-                    .background(cardFill)
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), ConsolePlateShapes.Banner)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(vertical = 4.dp)
             ) {
                 Text(
                     text = "CHAPTERS",
@@ -381,43 +378,58 @@ fun ShizukuGuideFullScreenPage(
                         letterSpacing = 1.2.sp
                     ),
                     color = LauncherColors.TextMuted,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
-                ShizukuGuideChapter.entries.forEach { chapter ->
+                ConsoleHairlineDivider()
+                ShizukuGuideChapter.entries.forEachIndexed { idx, chapter ->
                     val selected = chapter == activeChapter
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(ConsolePlateShapes.Control)
-                            .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
-                            .border(
-                                width = if (selected) 1.2.dp else 0.dp,
-                                color = if (selected) accent.copy(alpha = 0.8f) else Color.Transparent,
-                                shape = ConsolePlateShapes.Control
+                            .heightIn(min = 50.dp)
+                            .background(
+                                if (selected) {
+                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                        listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.04f))
+                                    )
+                                } else {
+                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                        listOf(Color.Transparent, Color.Transparent)
+                                    )
+                                }
                             )
                             .consoleClickable {
                                 onHapticTick()
                                 actions.onSelectChapter(chapter)
                             }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                            .padding(end = 10.dp)
                             .testTag("shizuku_chapter_${chapter.name.lowercase()}"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(36.dp)
+                                .background(if (selected) accent else Color.Transparent)
+                        )
                         Icon(
                             imageVector = chapterIcon(chapter),
                             contentDescription = null,
                             tint = if (selected) accent else LauncherColors.TextSecondary,
                             modifier = Modifier.size(16.dp)
                         )
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 8.dp)
+                        ) {
                             Text(
                                 text = chapter.label,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                 ),
-                                color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+                                color = if (selected) theme.textStrong else LauncherColors.TextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -430,8 +442,17 @@ fun ShizukuGuideFullScreenPage(
                             )
                         }
                     }
+                    if (idx < ShizukuGuideChapter.entries.lastIndex) {
+                        ConsoleHairlineDivider()
+                    }
                 }
             }
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(theme.hairlineBorder)
+            )
 
             // Right Content Pane
             Box(
@@ -846,13 +867,11 @@ fun ShizukuGuideFullScreenPage(
         }
 
         // Persistent Controller Legend Footer
+        ConsoleHairlineDivider()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(ConsolePlateShapes.Control)
-                .background(cardFill)
-                .border(1.dp, Color.White.copy(alpha = 0.08f), ConsolePlateShapes.Control)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1065,58 +1084,74 @@ private fun FeatureToggleRowCard(
     testTag: String,
     onToggle: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(ConsolePlateShapes.Banner)
-            .background(if (focused) accentColor.copy(alpha = 0.10f) else cardFill)
-            .border(
-                width = if (focused) 1.5.dp else 1.dp,
-                color = if (focused) accentColor else Color.White.copy(alpha = 0.08f),
-                shape = ConsolePlateShapes.Banner
-            )
-            .consoleClickable(enabled = enabled, onClick = onToggle)
-            .padding(horizontal = 14.dp, vertical = 11.dp)
-            .testTag(testTag),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (enabled) LauncherColors.TextPrimary else LauncherColors.TextMuted
+    val theme = LocalConsoleTheme.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .background(
+                    if (focused) {
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(accentColor.copy(alpha = 0.22f), accentColor.copy(alpha = 0.04f))
+                        )
+                    } else {
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(Color.Transparent, Color.Transparent)
+                        )
+                    }
                 )
-                if (!badgeText.isNullOrBlank()) {
+                .consoleClickable(enabled = enabled, onClick = onToggle)
+                .padding(end = 12.dp)
+                .testTag(testTag),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(40.dp)
+                    .background(if (focused) accentColor else Color.Transparent)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = if (checked) accentColor else LauncherColors.TextMuted
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (enabled) theme.textStrong else LauncherColors.TextMuted
                     )
+                    if (!badgeText.isNullOrBlank()) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (checked) accentColor else LauncherColors.TextMuted
+                        )
+                    }
                 }
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp, fontSize = 11.5.sp),
+                    color = if (enabled) LauncherColors.TextSecondary else LauncherColors.TextMuted
+                )
             }
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp, fontSize = 11.5.sp),
-                color = if (enabled) LauncherColors.TextSecondary else LauncherColors.TextMuted
+            ConsoleMechanicalSwitch(
+                checked = checked,
+                accentColor = accentColor
             )
         }
-        ConsoleMechanicalSwitch(
-            checked = checked,
-            accentColor = accentColor
-        )
+        ConsoleHairlineDivider()
     }
 }
 
@@ -1127,6 +1162,7 @@ private fun ComparisonCard(
     cardFill: Color,
     focused: Boolean
 ) {
+    val theme = LocalConsoleTheme.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1134,7 +1170,7 @@ private fun ComparisonCard(
             .background(if (focused) accentColor.copy(alpha = 0.08f) else cardFill)
             .border(
                 width = if (focused) 1.5.dp else 1.dp,
-                color = if (focused) accentColor else Color.White.copy(alpha = 0.08f),
+                color = if (focused) accentColor else theme.hairlineBorder,
                 shape = ConsolePlateShapes.Banner
             )
             .padding(12.dp),
@@ -1146,7 +1182,7 @@ private fun ComparisonCard(
                 fontFamily = CollectorDisplayFontFamily,
                 fontWeight = FontWeight.Bold
             ),
-            color = LauncherColors.TextPrimary
+            color = theme.textStrong
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1156,7 +1192,7 @@ private fun ComparisonCard(
                 modifier = Modifier
                     .weight(1f)
                     .clip(ConsolePlateShapes.Control)
-                    .background(Color.White.copy(alpha = 0.03f))
+                    .background(theme.subtleFillColor())
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
@@ -1196,7 +1232,7 @@ private fun ComparisonCard(
                 Text(
                     text = row.withShizuku,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
-                    color = LauncherColors.TextPrimary
+                    color = theme.textStrong
                 )
             }
         }
@@ -1210,6 +1246,7 @@ private fun SetupReadinessStrip(
     cardFill: Color,
     focused: Boolean
 ) {
+    val theme = LocalConsoleTheme.current
     val installed = status.installState != ShizukuInstallState.NOT_INSTALLED
     val running = status.installState == ShizukuInstallState.RUNNING_NO_PERMISSION || status.isReady
     val authorized = status.isReady
@@ -1221,7 +1258,7 @@ private fun SetupReadinessStrip(
             .background(cardFill)
             .border(
                 width = if (focused) 1.5.dp else 1.dp,
-                color = if (focused) accentColor else Color.White.copy(alpha = 0.08f),
+                color = if (focused) accentColor else theme.hairlineBorder,
                 shape = ConsolePlateShapes.Banner
             )
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1271,6 +1308,7 @@ private fun TutorialStepCard(
     testTag: String,
     onAction: () -> Unit
 ) {
+    val theme = LocalConsoleTheme.current
     val stepColor = if (completed) LauncherColors.StatusGreen else accentColor
     Column(
         modifier = Modifier
@@ -1279,7 +1317,7 @@ private fun TutorialStepCard(
             .background(if (focused) stepColor.copy(alpha = 0.09f) else cardFill)
             .border(
                 width = if (focused) 1.5.dp else 1.dp,
-                color = if (focused) stepColor else Color.White.copy(alpha = 0.08f),
+                color = if (focused) stepColor else theme.hairlineBorder,
                 shape = ConsolePlateShapes.Banner
             )
             .padding(14.dp),

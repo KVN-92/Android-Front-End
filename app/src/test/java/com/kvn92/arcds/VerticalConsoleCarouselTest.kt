@@ -292,13 +292,24 @@ class VerticalConsoleCarouselTest {
         assertFalse(ConsoleBundledArtwork.needsDarkInkPixelLift("gb", ConsoleLogoVariant.BLACK))
 
         assertEquals(Color(0xFF2A2E39), ConsoleBundledArtwork.STEALTH_GRAPHITE_LOGO_TINT)
-        assertNotNull(
+        assertEquals(
+            null,
             ConsoleBundledArtwork.resolveLogoColorFilter(
                 variant = ConsoleLogoVariant.BLACK,
                 isFolderWordmark = false,
                 hasCustomLogo = false,
                 accent = Color.Cyan,
                 consoleId = "nes"
+            )
+        )
+        assertNotNull(
+            ConsoleBundledArtwork.resolveLogoColorFilter(
+                variant = ConsoleLogoVariant.BLACK,
+                isFolderWordmark = false,
+                hasCustomLogo = false,
+                accent = Color.Cyan,
+                consoleId = "nes",
+                onLightSurface = true
             )
         )
 

@@ -39,6 +39,10 @@ object SettingsSearchEngine {
             keywords = listOf("3d box", "2d", "box art", "cover style", "flat", "3dboxes", "spine", "box style"),
             hint = "Prefer Transparent 3D Boxes or Flat 2D Covers"
         ),
+        SettingsRow.CONSOLE_LOGO_STYLE to AliasEntry(
+            keywords = listOf("logo", "console logo", "console logos", "white logo", "black logo", "colored logo", "auto logo", "border", "outline"),
+            hint = "Auto (Match Theme), Colored, White, or Black with smart contrast outlines"
+        ),
         SettingsRow.IMMERSIVE_MODE to AliasEntry(
             keywords = listOf("immersive", "fullscreen", "full screen", "status bar", "navigation bar", "hide bars"),
             hint = "Hide Android Status & Navigation Bars"
@@ -48,16 +52,16 @@ object SettingsSearchEngine {
             hint = "Switch Consoles between Cover Flow Carousel, Grid & List"
         ),
         SettingsRow.CONSOLE_DENSITY to AliasEntry(
-            keywords = listOf("console density", "grid density", "list density", "xlarge", "large", "medium", "small", "cylinder", "drum", "columns", "rows"),
-            hint = "Grid (XLarge–Small) & List (XLarge–Medium / Cylinder)"
+            keywords = listOf("console density", "grid density", "list density", "large", "medium", "small", "cylinder", "drum", "columns", "rows"),
+            hint = "Grid (Large–Small) & List (Large–Medium / Cylinder)"
         ),
         SettingsRow.GAMES_VIEW_MODE to AliasEntry(
             keywords = listOf("game view", "game library view", "carousel", "cover flow", "coverflow", "grid", "list", "cylinder", "rom view"),
             hint = "Switch Games between Cover Flow Carousel, Grid & List"
         ),
         SettingsRow.GAMES_DENSITY to AliasEntry(
-            keywords = listOf("game density", "grid density", "list density", "xlarge", "large", "medium", "small", "cylinder", "drum", "columns", "rows"),
-            hint = "Grid (XLarge–Small) & List (XLarge–Medium / Cylinder)"
+            keywords = listOf("game density", "grid density", "list density", "large", "medium", "small", "cylinder", "drum", "columns", "rows"),
+            hint = "Grid (Large–Small) & List (Large–Medium / Cylinder)"
         ),
         SettingsRow.SCREEN_LAUNCH_ROUTING to AliasEntry(
             keywords = listOf("default app screen", "default game screen", "default emulator screen", "top screen", "bottom screen", "dual screen routing"),

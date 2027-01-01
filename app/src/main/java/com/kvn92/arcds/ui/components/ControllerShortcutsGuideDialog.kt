@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -165,177 +166,133 @@ fun ControllerShortcutsGuideDialog(
         }
     }
 
-    val shape = RoundedCornerShape(22.dp)
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.68f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
-            )
-            .padding(18.dp)
-            .testTag("controller_shortcuts_guide_scrim"),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp)
-                .clip(shape)
-                .background(
-                    Brush.verticalGradient(
-                        if (isOled) {
-                            listOf(Color(0xFF050810), Color(0xFF0B1220))
-                        } else {
-                            listOf(
-                                theme.glassSurfaceStrong.copy(alpha = 0.98f),
-                                theme.glassSurface.copy(alpha = 0.96f)
-                            )
-                        }
-                    )
-                )
-                .border(1.2.dp, accent.copy(alpha = 0.45f), shape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
-                .padding(horizontal = 18.dp, vertical = 14.dp)
-                .testTag("controller_shortcuts_guide_dialog")
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+    ConsoleModalFrame(
+        title = "Controller Shortcuts",
+        subtitle = "Customize L3 & R3 in Settings → Controls",
+        accentColor = accent,
+        onDismiss = onDismiss,
+        maxWidth = 680.dp,
+        maxHeight = 460.dp,
+        modifier = modifier.testTag("controller_shortcuts_guide_scrim"),
+        headerTrailing = {
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("controller_shortcuts_guide_close")
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ArcDsWordmark(
-                        showTagline = true,
-                        emblemSize = 30.dp,
-                        titleSize = 18.sp
-                    )
-                    Text(
-                        text = "•  Controller Shortcuts",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = accent
-                    )
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("controller_shortcuts_guide_close")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close shortcuts guide",
-                        tint = LauncherColors.TextSecondary
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close shortcuts guide",
+                    tint = theme.textSecondary
+                )
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                itemsIndexed(rows) { index, row ->
-                    val isFocused = index == focusedIndex
-                    val rowShape = RoundedCornerShape(14.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(rowShape)
-                            .background(
-                                if (isFocused) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f)
-                            )
-                            .border(
-                                width = if (isFocused) 1.4.dp else 1.dp,
-                                color = if (isFocused) accent else Color.White.copy(alpha = 0.08f),
-                                shape = rowShape
-                            )
-                            .clickable { focusedIndex = index }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                            .testTag("shortcut_guide_row_$index"),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .widthIn(min = 64.dp)
-                                .padding(top = 2.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            if (row.buttonToken == "R-STICK") {
-                                Text(
-                                    text = "R-STICK",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.6.sp
-                                    ),
-                                    color = accent,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(accent.copy(alpha = 0.18f))
-                                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                                )
-                            } else {
-                                ControllerGlyph(
-                                    button = row.buttonToken,
-                                    tint = accent,
-                                    scale = 0.90f
-                                )
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = row.title,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFamily = CollectorDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = LauncherColors.TextPrimary
-                            )
-                            Text(
-                                text = row.detail,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = LauncherColors.TextSecondary,
-                                lineHeight = 16.sp
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
+        },
+        footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Customize L3 & R3 in Settings → Controls",
+                    text = "LB / RB jumps 3 rows",
                     style = MaterialTheme.typography.labelSmall,
-                    color = LauncherColors.TextMuted
+                    color = theme.textMuted
                 )
                 ControllerGlyph(button = "B", actionLabel = "Close", tint = accent, scale = 0.84f)
+            }
+        }
+    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .testTag("controller_shortcuts_guide_dialog"),
+            contentPadding = PaddingValues(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            itemsIndexed(rows) { index, row ->
+                val isFocused = index == focusedIndex
+                val washAlpha = if (isFocused) (if (theme.isLight) 0.11f else 0.16f) else 0f
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shortcut_guide_row_$index")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (washAlpha > 0f) {
+                                    Modifier.background(
+                                        Brush.horizontalGradient(
+                                            0.0f to accent.copy(alpha = washAlpha),
+                                            0.80f to accent.copy(alpha = washAlpha * 0.2f),
+                                            1.0f to Color.Transparent
+                                        )
+                                    )
+                                } else Modifier
+                            )
+                            .clickable { focusedIndex = index },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 3.dp, height = if (isFocused) 44.dp else 0.dp)
+                                .background(if (isFocused) accent else Color.Transparent)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(min = 64.dp)
+                                    .padding(top = 2.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (row.buttonToken == "R-STICK") {
+                                    Text(
+                                        text = "R-STICK",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.6.sp
+                                        ),
+                                        color = accent
+                                    )
+                                } else {
+                                    ControllerGlyph(
+                                        button = row.buttonToken,
+                                        tint = accent,
+                                        scale = 0.90f
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = row.title,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = CollectorDisplayFontFamily,
+                                        fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold
+                                    ),
+                                    color = if (isFocused) theme.textStrong else theme.textPrimary
+                                )
+                                Text(
+                                    text = row.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = theme.textSecondary,
+                                    lineHeight = 16.sp
+                                )
+                            }
+                        }
+                    }
+                    ConsoleHairlineDivider(insetStart = 15.dp)
+                }
             }
         }
     }

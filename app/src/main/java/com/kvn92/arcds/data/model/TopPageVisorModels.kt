@@ -40,19 +40,19 @@ data class LeftPagesMenuState(
  * Pure-Kotlin state math, timing constants, and Neon Cyber accent palette for the Left-Side 5-Page Menu.
  */
 object LeftPagesMenuLogic {
-    const val ITEM_STAGGER_MS: Long = 100L
+    const val ITEM_STAGGER_MS: Long = 0L
     const val ITEM_SLIDE_MS: Long = 220L
-    const val INTRO_TOTAL_MS: Long = 620L
-    const val EXIT_TOTAL_MS: Long = 620L
+    const val INTRO_TOTAL_MS: Long = 220L
+    const val EXIT_TOTAL_MS: Long = 220L
 
-    /** Fast 260ms neon comet perimeter lap around the selected page bar. */
-    const val CONFIRM_BORDER_CHASE_MS: Long = 260L
-    /** Crisp 120ms bright end flash after the border light completes its lap. */
-    const val CONFIRM_END_FLASH_MS: Long = 120L
-    /** Total confirmation choreography duration before the 1-by-1 left exit cascade starts. */
+    /** Crisp 60ms neon rim pulse sweep on confirm. */
+    const val CONFIRM_BORDER_CHASE_MS: Long = 60L
+    /** Brief 50ms end flash before immediate 220ms single-piece blade slide close. */
+    const val CONFIRM_END_FLASH_MS: Long = 50L
+    /** Total confirmation choreography duration before blade closes. */
     const val CONFIRM_GLOW_MS: Long = CONFIRM_BORDER_CHASE_MS + CONFIRM_END_FLASH_MS
 
-    /** Normalized split point (`~0.6842f`) where the 260ms border chase hands off to the 120ms end flash. */
+    /** Normalized split point where rim sweep hands off to end flash. */
     val CONFIRM_CHASE_SPLIT: Float = CONFIRM_BORDER_CHASE_MS.toFloat() / CONFIRM_GLOW_MS.toFloat()
 
     val ORDERED_HUBS: List<LauncherHub> = listOf(

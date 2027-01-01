@@ -35,7 +35,6 @@ data class BackdropThemePalette(
 
     companion object {
         private val LIGHT_INK_ANCHOR = Color(0xFF0F172A)
-        private val LIGHT_HIGHLIGHT_ANCHOR = Color(0xFF334155)
         private val OLED_HIGHLIGHT = Color(0xFFE2E8F0)
 
         fun resolve(
@@ -60,17 +59,27 @@ data class BackdropThemePalette(
                 elementIntensity = 1.05f
             )
             ConsoleThemePack.LIGHT -> {
-                val primaryInk = lerp(primaryAccent, LIGHT_INK_ANCHOR, 0.24f)
-                val secondaryInk = lerp(secondaryAccent, LIGHT_INK_ANCHOR, 0.24f)
+                val primaryInk = deepenForLightCanvas(primaryAccent)
+                val secondaryInk = deepenForLightCanvas(secondaryAccent)
                 BackdropThemePalette(
                     themePack = themePack,
                     primaryDrawColor = primaryInk,
                     secondaryDrawColor = secondaryInk,
-                    highlightColor = lerp(primaryInk, LIGHT_HIGHLIGHT_ANCHOR, 0.45f),
-                    washMultiplier = 0.52f,
-                    elementIntensity = 0.95f
+                    highlightColor = LIGHT_INK_ANCHOR,
+                    washMultiplier = 0.58f,
+                    elementIntensity = 1.24f
                 )
             }
+        }
+
+        private fun deepenForLightCanvas(color: Color): Color {
+            val lum = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue
+            val factor = when {
+                lum > 0.72f -> 0.56f
+                lum > 0.45f -> 0.42f
+                else -> 0.24f
+            }
+            return lerp(color, LIGHT_INK_ANCHOR, factor)
         }
     }
 }
@@ -111,7 +120,7 @@ internal fun DrawScope.drawMonolithTowers(
     val h = size.height
     val twoPi = (2.0 * PI).toFloat()
     val count = 14
-    val baseFillAlpha = (if (isLight) 0.14f else 0.12f) * safeScale
+    val baseFillAlpha = (if (isLight) 0.22f else 0.12f) * safeScale
     val strokeW = 1.dp.toPx()
 
     for (i in 0 until count) {
@@ -127,7 +136,7 @@ internal fun DrawScope.drawMonolithTowers(
         val baseY = h * (0.96f - (1f - depth) * 0.10f)
         val topY = baseY - pillarH
         val baseColor = if (i % 3 == 0) secondaryColor else primaryColor
-        val alpha = (baseFillAlpha * (0.55f + depth * 0.55f)).coerceIn(0.03f, 0.26f)
+        val alpha = (baseFillAlpha * (0.55f + depth * 0.55f)).coerceIn(0.05f, if (isLight) 0.38f else 0.26f)
 
         // Left shaded wall
         reusablePath.reset()
@@ -150,7 +159,7 @@ internal fun DrawScope.drawMonolithTowers(
         reusablePath.close()
         drawPath(
             path = reusablePath,
-            color = baseColor.copy(alpha = alpha * (if (isLight) 0.72f else 0.42f))
+            color = baseColor.copy(alpha = alpha * (if (isLight) 0.78f else 0.42f))
         )
 
         // Illuminated top diamond face
@@ -162,13 +171,13 @@ internal fun DrawScope.drawMonolithTowers(
         reusablePath.close()
         drawPath(
             path = reusablePath,
-            color = lerp(baseColor, highlightColor, if (isLight) 0.18f else 0.42f).copy(
-                alpha = (alpha * 1.45f).coerceAtMost(0.32f)
+            color = lerp(baseColor, highlightColor, if (isLight) 0.28f else 0.42f).copy(
+                alpha = (alpha * 1.45f).coerceAtMost(if (isLight) 0.42f else 0.32f)
             )
         )
         drawPath(
             path = reusablePath,
-            color = highlightColor.copy(alpha = (alpha * 1.15f).coerceAtMost(0.28f)),
+            color = highlightColor.copy(alpha = (alpha * 1.25f).coerceAtMost(if (isLight) 0.40f else 0.28f)),
             style = Stroke(width = strokeW, join = StrokeJoin.Round)
         )
     }
@@ -193,7 +202,7 @@ internal fun DrawScope.drawLiquidMesh(
     val minDim = minOf(w, h)
 
     // 3 counter-drifting unit radial plasma swells (zero per-frame Brush allocations)
-    val swellAlpha = (if (isLight) 0.18f else 0.22f) * safeScale
+    val swellAlpha = (if (isLight) 0.32f else 0.22f) * safeScale
     for (i in 0 until 3) {
         val ang = phase * twoPi * (0.7f + i * 0.2f) + i * 2.09f
         val cx = w * (0.28f + i * 0.22f + cos(ang) * 0.12f)
@@ -207,7 +216,7 @@ internal fun DrawScope.drawLiquidMesh(
                 brush = if (i % 2 == 0) orbPrimaryUnitBrush else orbSecondaryUnitBrush,
                 radius = 1f,
                 center = Offset.Zero,
-                alpha = swellAlpha.coerceAtMost(0.32f)
+                alpha = swellAlpha.coerceAtMost(if (isLight) 0.44f else 0.32f)
             )
         }
     }
@@ -240,7 +249,7 @@ internal fun DrawScope.drawLiquidMesh(
         val bandColor = lerp(primaryColor, secondaryColor, mix)
         drawPath(
             path = reusablePath,
-            color = bandColor.copy(alpha = ((if (isLight) 0.11f else 0.10f) * safeScale).coerceAtMost(0.20f))
+            color = bandColor.copy(alpha = ((if (isLight) 0.19f else 0.10f) * safeScale).coerceAtMost(if (isLight) 0.30f else 0.20f))
         )
     }
 }
@@ -535,14 +544,14 @@ internal fun DrawScope.drawDualSpotlights(
     val r2 = maxDim * (0.40f + 0.03f * (1f - breath))
     val alpha1 = (when {
         isOled -> 0.17f
-        isLight -> 0.18f
+        isLight -> 0.34f
         else -> 0.22f
-    } * safeScale).coerceIn(0.08f, 0.27f)
+    } * safeScale).coerceIn(0.08f, if (isLight) 0.44f else 0.27f)
     val alpha2 = (when {
         isOled -> 0.14f
-        isLight -> 0.15f
+        isLight -> 0.28f
         else -> 0.18f
-    } * safeScale).coerceIn(0.06f, 0.23f)
+    } * safeScale).coerceIn(0.06f, if (isLight) 0.38f else 0.23f)
 
     withTransform({
         translate(left = w * pos.x1, top = h * pos.y1)

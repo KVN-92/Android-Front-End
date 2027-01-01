@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -139,6 +140,9 @@ fun DeveloperLogsDialog(
     val perfScrollState = rememberScrollState()
     var activeTabIndex by remember { mutableIntStateOf(0) }
     var selectedCategory by remember { mutableStateOf(DeveloperLogFilterCategory.ALL) }
+    var isToolbarFocused by remember { mutableStateOf(false) }
+    var toolbarIndex by remember { mutableIntStateOf(0) }
+    val toolbarCount = 5 // Copy All/Perf, Bundle, Write File, Clear, Close
 
     val filteredEntries = remember(entries, selectedCategory) {
         DeveloperLogsFilterEngine.filterEntries(entries, selectedCategory)
@@ -159,21 +163,24 @@ fun DeveloperLogsDialog(
         detailScrollState.scrollTo(0)
     }
 
-    LaunchedEffect(subPageCommands, filteredEntries, activeTab, selectedCategory) {
+    LaunchedEffect(subPageCommands, filteredEntries, activeTab, selectedCategory, isToolbarFocused, toolbarIndex) {
         subPageCommands?.collect { cmd ->
             when (cmd) {
                 ControllerCommand.PREV_HUB -> {
                     activeTabIndex = (activeTabIndex - 1 + DeveloperDiagnosticsTab.entries.size) % DeveloperDiagnosticsTab.entries.size
+                    isToolbarFocused = false
                     onHapticTick()
                 }
                 ControllerCommand.NEXT_HUB -> {
                     activeTabIndex = (activeTabIndex + 1) % DeveloperDiagnosticsTab.entries.size
+                    isToolbarFocused = false
                     onHapticTick()
                 }
                 ControllerCommand.TRIGGER_L2 -> {
                     if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
                         selectedCategory = DeveloperLogsFilterEngine.cycleCategory(selectedCategory, -1)
                         focusedIndex = 0
+                        isToolbarFocused = false
                         onHapticTick()
                     }
                 }
@@ -181,24 +188,34 @@ fun DeveloperLogsDialog(
                     if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
                         selectedCategory = DeveloperLogsFilterEngine.cycleCategory(selectedCategory, 1)
                         focusedIndex = 0
+                        isToolbarFocused = false
                         onHapticTick()
                     }
                 }
                 ControllerCommand.MOVE_UP -> {
-                    if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
+                    if (isToolbarFocused) {
+                        onHapticBoundary()
+                    } else if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
                         if (filteredEntries.isEmpty() || safeIndex <= 0) {
-                            onHapticBoundary()
+                            isToolbarFocused = true
+                            onHapticTick()
                         } else {
                             focusedIndex = safeIndex - 1
                             onHapticTick()
                         }
+                    } else if (perfScrollState.value <= 0) {
+                        isToolbarFocused = true
+                        onHapticTick()
                     } else {
                         perfScrollState.scrollTo((perfScrollState.value - 180).coerceAtLeast(0))
                         onHapticTick()
                     }
                 }
                 ControllerCommand.MOVE_DOWN -> {
-                    if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
+                    if (isToolbarFocused) {
+                        isToolbarFocused = false
+                        onHapticTick()
+                    } else if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
                         if (filteredEntries.isEmpty() || safeIndex >= filteredEntries.lastIndex) {
                             onHapticBoundary()
                         } else {
@@ -211,19 +228,40 @@ fun DeveloperLogsDialog(
                     }
                 }
                 ControllerCommand.MOVE_LEFT -> {
-                    if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
+                    if (isToolbarFocused) {
+                        val next = (toolbarIndex - 1).coerceAtLeast(0)
+                        if (next == toolbarIndex) onHapticBoundary() else {
+                            toolbarIndex = next
+                            onHapticTick()
+                        }
+                    } else if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
                         detailScrollState.scrollTo((detailScrollState.value - 180).coerceAtLeast(0))
                         onHapticTick()
                     }
                 }
                 ControllerCommand.MOVE_RIGHT -> {
-                    if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
+                    if (isToolbarFocused) {
+                        val next = (toolbarIndex + 1).coerceAtMost(toolbarCount - 1)
+                        if (next == toolbarIndex) onHapticBoundary() else {
+                            toolbarIndex = next
+                            onHapticTick()
+                        }
+                    } else if (activeTab == DeveloperDiagnosticsTab.ISSUES) {
                         detailScrollState.scrollTo((detailScrollState.value + 180).coerceAtMost(detailScrollState.maxValue))
                         onHapticTick()
                     }
                 }
                 ControllerCommand.CONFIRM -> {
-                    if (activeTab == DeveloperDiagnosticsTab.PERFORMANCE) {
+                    if (isToolbarFocused) {
+                        onHapticConfirm()
+                        when (toolbarIndex) {
+                            0 -> if (activeTab == DeveloperDiagnosticsTab.PERFORMANCE) onCopyPerformanceReport() else onCopyAll()
+                            1 -> onExportFullDiagnosticBundle()
+                            2 -> onExportLogs()
+                            3 -> onClearLogs()
+                            else -> onDismiss()
+                        }
+                    } else if (activeTab == DeveloperDiagnosticsTab.PERFORMANCE) {
                         onHapticConfirm()
                         onCopyPerformanceReport()
                     } else {
@@ -232,6 +270,14 @@ fun DeveloperLogsDialog(
                             onCopyEntry(entry)
                         } ?: onHapticBoundary()
                     }
+                }
+                ControllerCommand.LEFT_STICK_CLICK -> {
+                    onHapticConfirm()
+                    onExportFullDiagnosticBundle()
+                }
+                ControllerCommand.RIGHT_STICK_CLICK -> {
+                    onHapticConfirm()
+                    onExportLogs()
                 }
                 ControllerCommand.ACTION_Y -> {
                     onHapticConfirm()
@@ -245,7 +291,14 @@ fun DeveloperLogsDialog(
                     onHapticConfirm()
                     onClearLogs()
                 }
-                ControllerCommand.BACK -> onDismiss()
+                ControllerCommand.BACK -> {
+                    if (isToolbarFocused) {
+                        isToolbarFocused = false
+                        onHapticTick()
+                    } else {
+                        onDismiss()
+                    }
+                }
                 else -> Unit
             }
         }
@@ -259,7 +312,7 @@ fun DeveloperLogsDialog(
             .testTag("developer_logs_dialog"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Header + actions
+        // Header + focusable toolbar actions
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -283,7 +336,7 @@ fun DeveloperLogsDialog(
                             fontFamily = CollectorDisplayFontFamily,
                             fontWeight = FontWeight.ExtraBold
                         ),
-                        color = LauncherColors.TextPrimary,
+                        color = theme.textStrong,
                         maxLines = 1
                     )
                     Text(
@@ -299,7 +352,7 @@ fun DeveloperLogsDialog(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (activeTab == DeveloperDiagnosticsTab.PERFORMANCE) {
                     DevLogActionButton(
                         label = "Copy Perf",
@@ -307,6 +360,7 @@ fun DeveloperLogsDialog(
                         icon = Icons.Rounded.ContentCopy,
                         accent = accent,
                         enabled = true,
+                        focused = isToolbarFocused && toolbarIndex == 0,
                         onClick = onCopyPerformanceReport
                     )
                 } else {
@@ -316,24 +370,27 @@ fun DeveloperLogsDialog(
                         icon = Icons.Rounded.ContentCopy,
                         accent = accent,
                         enabled = entries.isNotEmpty() || performanceSnapshot.latest != null,
+                        focused = isToolbarFocused && toolbarIndex == 0,
                         onClick = onCopyAll
                     )
                 }
                 DevLogActionButton(
                     label = "Bundle",
-                    buttonHint = null,
+                    buttonHint = "L3",
                     icon = Icons.Rounded.FolderZip,
                     accent = LauncherColors.FocusCyan,
                     enabled = true,
+                    focused = isToolbarFocused && toolbarIndex == 1,
                     onClick = onExportFullDiagnosticBundle,
                     testTagName = "dev_logs_export_bundle_button"
                 )
                 DevLogActionButton(
                     label = "Write File",
-                    buttonHint = null,
+                    buttonHint = "R3",
                     icon = Icons.Rounded.SaveAlt,
                     accent = LauncherColors.FocusCyan,
                     enabled = true,
+                    focused = isToolbarFocused && toolbarIndex == 2,
                     onClick = onExportLogs
                 )
                 DevLogActionButton(
@@ -342,6 +399,7 @@ fun DeveloperLogsDialog(
                     icon = Icons.Rounded.DeleteSweep,
                     accent = LauncherColors.AccentAmber,
                     enabled = entries.isNotEmpty() || performanceSnapshot.history.isNotEmpty(),
+                    focused = isToolbarFocused && toolbarIndex == 3,
                     onClick = onClearLogs
                 )
                 DevLogActionButton(
@@ -350,86 +408,37 @@ fun DeveloperLogsDialog(
                     icon = null,
                     accent = LauncherColors.TextSecondary,
                     enabled = true,
+                    focused = isToolbarFocused && toolbarIndex == 4,
                     onClick = onDismiss
                 )
             }
         }
 
-        // Clean tab strip
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ControllerGlyph(button = "LB/RB")
-            DeveloperDiagnosticsTab.entries.forEachIndexed { idx, tab ->
-                val selected = idx == activeTabIndex
-                val healthColor = performanceSnapshot.latest?.let { healthColor(it.health) } ?: LauncherColors.TextMuted
-                val tabLabel = if (tab == DeveloperDiagnosticsTab.ISSUES) {
-                    "${tab.label} (${entries.size})"
-                } else {
-                    val statusTag = performanceSnapshot.latest?.health?.label ?: "Sampling"
-                    "${tab.label} • $statusTag"
-                }
-                Row(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(ConsolePlateShapes.Control)
-                        .background(if (selected) accent.copy(alpha = 0.20f) else panelBg)
-                        .border(
-                            width = if (selected) 1.5.dp else 0.75.dp,
-                            color = if (selected) accent else theme.glassBorder,
-                            shape = ConsolePlateShapes.Control
-                        )
-                        .consoleClickable {
-                            activeTabIndex = idx
-                            onHapticTick()
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (tab == DeveloperDiagnosticsTab.ISSUES) Icons.Rounded.BugReport else Icons.Rounded.Speed,
-                        contentDescription = null,
-                        tint = when {
-                            selected -> accent
-                            tab == DeveloperDiagnosticsTab.PERFORMANCE -> healthColor
-                            else -> LauncherColors.TextSecondary
-                        },
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = tabLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
-                        ),
-                        color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-                        maxLines = 1
-                    )
-                }
+        // Open underline tab strip
+        val statusTag = performanceSnapshot.latest?.health?.label ?: "Sampling"
+        ConsoleUnderlineTabStrip(
+            tabs = listOf(
+                "${DeveloperDiagnosticsTab.ISSUES.label} (${entries.size})",
+                "${DeveloperDiagnosticsTab.PERFORMANCE.label} • $statusTag"
+            ),
+            selectedIndex = activeTabIndex,
+            accentColor = accent,
+            prevGlyph = "LB",
+            nextGlyph = "RB",
+            onSelect = { idx ->
+                activeTabIndex = idx
+                isToolbarFocused = false
+                onHapticTick()
             }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.5.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(accent.copy(alpha = 0.85f), accent.copy(alpha = 0.25f), Color.Transparent)
-                    )
-                )
         )
+
+        ConsoleHairlineDivider()
 
         if (statusMessage.isNotBlank()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(ConsolePlateShapes.Control)
-                    .background(accent.copy(alpha = 0.14f))
-                    .border(1.dp, accent.copy(alpha = 0.55f), ConsolePlateShapes.Control)
+                    .background(accent.copy(alpha = 0.12f))
                     .padding(horizontal = 12.dp, vertical = 5.dp)
             ) {
                 Text(
@@ -438,9 +447,9 @@ fun DeveloperLogsDialog(
                         fontFamily = CollectorHudMonoFontFamily,
                         fontWeight = FontWeight.SemiBold
                     ),
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = theme.textStrong,
+                    maxLines = 2,
+                    overflow = TextOverflow.Clip
                 )
             }
         }
@@ -454,16 +463,18 @@ fun DeveloperLogsDialog(
                 onSelectCategory = { cat ->
                     selectedCategory = cat
                     focusedIndex = 0
+                    isToolbarFocused = false
                     onHapticTick()
                 },
                 selectedEntry = selectedEntry,
-                safeIndex = safeIndex,
+                safeIndex = if (isToolbarFocused) -1 else safeIndex,
                 accent = accent,
                 panelBg = panelBg,
                 logFolderDisplay = logFolderDisplay,
                 listState = listState,
                 detailScrollState = detailScrollState,
                 onSelectIndex = { idx ->
+                    isToolbarFocused = false
                     focusedIndex = idx
                     onHapticTick()
                 },
@@ -491,10 +502,20 @@ fun DeveloperLogsDialog(
             horizontalArrangement = Arrangement.End
         ) {
             ControllerLegendBar(
-                items = if (activeTab == DeveloperDiagnosticsTab.PERFORMANCE) {
+                items = if (isToolbarFocused) {
+                    listOf(
+                        "◄►" to "Toolbar",
+                        "A" to "Activate",
+                        "▼" to "Back to List",
+                        "B" to "Close"
+                    )
+                } else if (activeTab == DeveloperDiagnosticsTab.PERFORMANCE) {
                     listOf(
                         "LB/RB" to "Tab",
+                        "▲" to "Toolbar",
                         "A" to "Copy Report",
+                        "L3" to "Bundle",
+                        "R3" to "Write",
                         "X" to "Clear",
                         "B" to "Close"
                     )
@@ -504,6 +525,8 @@ fun DeveloperLogsDialog(
                         "LT/RT" to "Filter",
                         "A" to "Copy Issue",
                         "Y" to "Copy All",
+                        "L3" to "Bundle",
+                        "R3" to "Write",
                         "X" to "Clear",
                         "B" to "Close"
                     )
@@ -636,91 +659,99 @@ private fun IssuesLogTabContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
                     .weight(0.42f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(panelBg)
-                    .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))
             ) {
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp, horizontal = 2.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(entries, key = { _, e -> e.id }) { idx, entry ->
                         val isFocused = idx == safeIndex
                         val sevColor = severityColor(entry.severity)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(ConsolePlateShapes.Control)
-                                .background(if (isFocused) accent.copy(alpha = 0.16f) else Color.Transparent)
-                                .border(
-                                    width = if (isFocused) 1.5.dp else 0.75.dp,
-                                    color = if (isFocused) accent else theme.glassBorder.copy(alpha = 0.55f),
-                                    shape = ConsolePlateShapes.Control
-                                )
-                                .consoleClickable {
-                                    if (isFocused) onCopyEntry(entry) else onSelectIndex(idx)
-                                }
-                                .padding(horizontal = 9.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .background(
+                                        if (isFocused) {
+                                            Brush.horizontalGradient(
+                                                listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.04f))
+                                            )
+                                        } else {
+                                            Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                        }
+                                    )
+                                    .consoleClickable {
+                                        if (isFocused) onCopyEntry(entry) else onSelectIndex(idx)
+                                    }
+                                    .padding(end = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(ConsolePlateShapes.Badge)
-                                        .background(sevColor.copy(alpha = 0.18f))
-                                        .border(0.75.dp, sevColor.copy(alpha = 0.72f), ConsolePlateShapes.Badge)
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        .size(width = 3.dp, height = 40.dp)
+                                        .background(if (isFocused) accent else sevColor.copy(alpha = 0.45f))
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = entry.severity.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = CollectorHudMonoFontFamily,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            ),
+                                            color = sevColor
+                                        )
+                                        Text(
+                                            text = entry.formattedTime,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = CollectorHudMonoFontFamily,
+                                                fontSize = 8.5.sp
+                                            ),
+                                            color = LauncherColors.TextMuted,
+                                            maxLines = 1
+                                        )
+                                    }
                                     Text(
-                                        text = entry.severity.label,
+                                        text = entry.source,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = CollectorHudMonoFontFamily,
-                                            fontSize = 8.5.sp,
-                                            fontWeight = FontWeight.ExtraBold
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp
                                         ),
-                                        color = sevColor
+                                        color = if (isFocused) theme.textStrong else LauncherColors.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = entry.summary,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp, lineHeight = 13.5.sp),
+                                        color = LauncherColors.TextSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = entry.formattedTime,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = CollectorHudMonoFontFamily,
-                                        fontSize = 8.5.sp
-                                    ),
-                                    color = LauncherColors.TextMuted,
-                                    maxLines = 1
-                                )
                             }
-                            Text(
-                                text = entry.source,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp
-                                ),
-                                color = if (isFocused) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = entry.summary,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp, lineHeight = 13.5.sp),
-                                color = LauncherColors.TextSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (idx < entries.lastIndex) {
+                                ConsoleHairlineDivider()
+                            }
                         }
                     }
                 }
@@ -731,16 +762,20 @@ private fun IssuesLogTabContent(
                 )
             }
 
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(theme.hairlineBorder)
+            )
+
             selectedEntry?.let { entry ->
                 val sevColor = severityColor(entry.severity)
                 Column(
                     modifier = Modifier
                         .weight(0.58f)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(panelBg)
-                        .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))
-                        .padding(12.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
@@ -783,7 +818,7 @@ private fun IssuesLogTabContent(
                     Text(
                         text = entry.summary,
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = LauncherColors.TextPrimary
+                        color = theme.textStrong
                     )
 
                     Box(
@@ -791,8 +826,8 @@ private fun IssuesLogTabContent(
                             .fillMaxWidth()
                             .weight(1f)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Black.copy(alpha = 0.50f))
-                            .border(0.75.dp, theme.glassBorder, RoundedCornerShape(6.dp))
+                            .background(theme.subtleFillColor())
+                            .border(0.75.dp, theme.hairlineBorder, RoundedCornerShape(6.dp))
                             .padding(8.dp)
                     ) {
                         Text(
@@ -802,7 +837,7 @@ private fun IssuesLogTabContent(
                                 fontSize = 10.sp,
                                 lineHeight = 14.sp
                             ),
-                            color = LauncherColors.TextSecondary,
+                            color = theme.textSecondary,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(detailScrollState)
@@ -1197,23 +1232,29 @@ private fun DevLogActionButton(
     accent: Color,
     enabled: Boolean,
     onClick: () -> Unit,
+    focused: Boolean = false,
     testTagName: String? = null
 ) {
+    val theme = LocalConsoleTheme.current
     val effAlpha = if (enabled) 1f else 0.42f
     Row(
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .then(if (testTagName != null) Modifier.testTag(testTagName) else Modifier)
             .clip(ConsolePlateShapes.Control)
-            .background(accent.copy(alpha = 0.14f * effAlpha))
-            .border(1.dp, accent.copy(alpha = 0.58f * effAlpha), ConsolePlateShapes.Control)
+            .background(accent.copy(alpha = (if (focused) 0.28f else 0.12f) * effAlpha))
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = (if (focused) accent else accent.copy(alpha = 0.48f)).copy(alpha = effAlpha),
+                shape = ConsolePlateShapes.Control
+            )
             .consoleClickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (buttonHint != null) {
-            ControllerGlyph(button = buttonHint)
+            ControllerGlyph(button = buttonHint, tint = accent, scale = 0.78f)
         } else if (icon != null) {
             Icon(
                 imageVector = icon,
@@ -1224,8 +1265,10 @@ private fun DevLogActionButton(
         }
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = LauncherColors.TextPrimary.copy(alpha = effAlpha),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (focused) FontWeight.ExtraBold else FontWeight.Bold
+            ),
+            color = theme.textStrong.copy(alpha = effAlpha),
             maxLines = 1
         )
     }

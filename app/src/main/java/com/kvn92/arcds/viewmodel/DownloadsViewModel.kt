@@ -37,6 +37,12 @@ enum class DownloadsPaneFocus {
     CONTENT
 }
 
+enum class DownloadsBulkAction {
+    PAUSE_ALL,
+    RESUME_ALL,
+    CLEAR_DONE
+}
+
 /**
  * Pure Kotlin helper keeping active downloading transfers pinned at index 0 for display
  * followed by queued, paused, failed, and finished items in stable relative order.
@@ -71,8 +77,17 @@ data class DownloadsUiState(
     val cloudGamesCount: Int = 0,
     val currentVersionName: String = "",
     val gameArtByGameId: Map<String, String> = emptyMap(),
-    val focusedIndex: Int = 0
-)
+    val focusedIndex: Int = 0,
+    val isBulkToolbarFocused: Boolean = false,
+    val bulkActionIndex: Int = 0
+) {
+    val availableBulkActions: List<DownloadsBulkAction>
+        get() = buildList {
+            if (activeCount > 0) add(DownloadsBulkAction.PAUSE_ALL)
+            if (pausedCount > 0) add(DownloadsBulkAction.RESUME_ALL)
+            if (completedCount > 0) add(DownloadsBulkAction.CLEAR_DONE)
+        }
+}
 
 class DownloadsViewModel(
     private val coordinator: LauncherSessionCoordinator,
@@ -147,6 +162,14 @@ class DownloadsViewModel(
                             isArtworkRunning = snap.artworkQueueState.isRunning
                         )
                         val safeFocus = current.focusedIndex.coerceIn(0, (maxRowCount - 1).coerceAtLeast(0))
+                        val nextBulkActions = buildList {
+                            if (snap.activeCount > 0) add(DownloadsBulkAction.PAUSE_ALL)
+                            if (snap.pausedCount > 0) add(DownloadsBulkAction.RESUME_ALL)
+                            if (snap.completedCount > 0) add(DownloadsBulkAction.CLEAR_DONE)
+                        }
+                        val keepBulkFocus = current.isBulkToolbarFocused &&
+                            current.selectedCategory == DownloadsCategory.QUEUE &&
+                            nextBulkActions.isNotEmpty()
                         current.copy(
                             queueItems = snap.queueItems,
                             activeCount = snap.activeCount,
@@ -159,7 +182,9 @@ class DownloadsViewModel(
                             cloudGamesCount = snap.cloudGamesCount,
                             currentVersionName = currentVersionName,
                             gameArtByGameId = snap.gameArtByGameId,
-                            focusedIndex = safeFocus
+                            focusedIndex = safeFocus,
+                            isBulkToolbarFocused = keepBulkFocus,
+                            bulkActionIndex = if (keepBulkFocus) current.bulkActionIndex.coerceIn(0, nextBulkActions.lastIndex) else 0
                         )
                     }
                     if (coordinator.activeHub.value == LauncherHub.DOWNLOADS) {
@@ -175,6 +200,11 @@ class DownloadsViewModel(
 
     override fun onBack(): Boolean {
         val state = _uiState.value
+        if (state.isBulkToolbarFocused) {
+            _uiState.update { it.copy(isBulkToolbarFocused = false, focusedIndex = 0) }
+            haptics.tick()
+            return true
+        }
         if (state.paneFocus == DownloadsPaneFocus.CONTENT) {
             _uiState.update { it.copy(paneFocus = DownloadsPaneFocus.RAIL) }
             haptics.tick()
@@ -190,6 +220,11 @@ class DownloadsViewModel(
             return
         }
 
+        if (state.isBulkToolbarFocused && state.selectedCategory == DownloadsCategory.QUEUE) {
+            handleBulkToolbarInput(state, command)
+            return
+        }
+
         val maxRowCount = rowCountForCategory(
             category = state.selectedCategory,
             queueSize = state.queueItems.size,
@@ -201,7 +236,14 @@ class DownloadsViewModel(
         when (command) {
             ControllerCommand.MOVE_UP,
             ControllerCommand.RIGHT_STICK_UP -> {
-                if (idx <= 0) haptics.boundaryThud() else {
+                if (idx <= 0) {
+                    if (state.selectedCategory == DownloadsCategory.QUEUE && state.availableBulkActions.isNotEmpty()) {
+                        _uiState.update { it.copy(isBulkToolbarFocused = true, bulkActionIndex = 0) }
+                        haptics.tick()
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                } else {
                     _uiState.update { it.copy(focusedIndex = idx - 1) }
                     haptics.tick()
                     publishCurrentFocus()
@@ -217,10 +259,55 @@ class DownloadsViewModel(
             }
             ControllerCommand.MOVE_LEFT,
             ControllerCommand.RIGHT_STICK_LEFT -> {
-                _uiState.update { it.copy(paneFocus = DownloadsPaneFocus.RAIL) }
+                _uiState.update { it.copy(paneFocus = DownloadsPaneFocus.RAIL, isBulkToolbarFocused = false) }
                 haptics.tick()
             }
             ControllerCommand.CONFIRM -> activateContentRow(state, idx)
+            else -> Unit
+        }
+    }
+
+    private fun handleBulkToolbarInput(state: DownloadsUiState, command: ControllerCommand) {
+        val actions = state.availableBulkActions
+        if (actions.isEmpty()) {
+            _uiState.update { it.copy(isBulkToolbarFocused = false, focusedIndex = 0) }
+            return
+        }
+        val idx = state.bulkActionIndex.coerceIn(0, actions.lastIndex)
+        when (command) {
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.RIGHT_STICK_LEFT -> {
+                if (idx <= 0) {
+                    _uiState.update { it.copy(paneFocus = DownloadsPaneFocus.RAIL, isBulkToolbarFocused = false) }
+                } else {
+                    _uiState.update { it.copy(bulkActionIndex = idx - 1) }
+                }
+                haptics.tick()
+            }
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.RIGHT_STICK_RIGHT -> {
+                if (idx >= actions.lastIndex) {
+                    haptics.boundaryThud()
+                } else {
+                    _uiState.update { it.copy(bulkActionIndex = idx + 1) }
+                    haptics.tick()
+                }
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.RIGHT_STICK_DOWN -> {
+                _uiState.update { it.copy(isBulkToolbarFocused = false, focusedIndex = 0) }
+                haptics.tick()
+                publishCurrentFocus()
+            }
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.RIGHT_STICK_UP -> haptics.boundaryThud()
+            ControllerCommand.CONFIRM -> {
+                when (actions[idx]) {
+                    DownloadsBulkAction.PAUSE_ALL -> pauseAll()
+                    DownloadsBulkAction.RESUME_ALL -> resumeAll()
+                    DownloadsBulkAction.CLEAR_DONE -> clearFinished()
+                }
+            }
             else -> Unit
         }
     }
@@ -245,7 +332,7 @@ class DownloadsViewModel(
             ControllerCommand.RIGHT_STICK_RIGHT,
             ControllerCommand.CONFIRM -> {
                 haptics.confirm()
-                _uiState.update { it.copy(paneFocus = DownloadsPaneFocus.CONTENT, focusedIndex = 0) }
+                _uiState.update { it.copy(paneFocus = DownloadsPaneFocus.CONTENT, focusedIndex = 0, isBulkToolbarFocused = false) }
                 publishCurrentFocus()
             }
             ControllerCommand.MOVE_LEFT,
@@ -333,6 +420,7 @@ class DownloadsViewModel(
         when (command) {
             ControllerCommand.PREV_HUB -> cycleCategory(forward = false)
             ControllerCommand.NEXT_HUB -> cycleCategory(forward = true)
+            ControllerCommand.ACTION_Y -> runActiveTabPrimaryAction()
             ControllerCommand.ACTION_X,
             ControllerCommand.HOLD_ACTION_X -> {
                 if (state.paneFocus == DownloadsPaneFocus.CONTENT &&
@@ -360,7 +448,7 @@ class DownloadsViewModel(
         val entries = DownloadsCategory.entries
         val cur = entries.indexOf(_uiState.value.selectedCategory).coerceAtLeast(0)
         val next = entries[(cur + if (forward) 1 else -1 + entries.size) % entries.size]
-        _uiState.update { it.copy(selectedCategory = next, focusedIndex = 0) }
+        _uiState.update { it.copy(selectedCategory = next, focusedIndex = 0, isBulkToolbarFocused = false) }
         haptics.tick()
         publishCurrentFocus()
     }
@@ -371,7 +459,8 @@ class DownloadsViewModel(
             it.copy(
                 selectedCategory = category,
                 paneFocus = if (enterContent) DownloadsPaneFocus.CONTENT else DownloadsPaneFocus.RAIL,
-                focusedIndex = 0
+                focusedIndex = 0,
+                isBulkToolbarFocused = false
             )
         }
         publishCurrentFocus()

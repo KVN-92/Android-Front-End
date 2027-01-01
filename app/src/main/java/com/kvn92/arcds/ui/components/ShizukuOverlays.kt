@@ -243,12 +243,13 @@ fun ShizukuReturnGraceBanner(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
     Column(
         modifier = modifier
             .widthIn(max = 540.dp)
             .fillMaxWidth()
             .clip(ConsolePlateShapes.Banner)
-            .background(LauncherColors.BackgroundElevated.copy(alpha = 0.96f))
+            .background(theme.cardSurfaceStrong)
             .border(1.5.dp, LauncherColors.AccentAmber.copy(alpha = 0.85f), ConsolePlateShapes.Banner)
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .testTag("shizuku_return_grace_banner"),
@@ -310,12 +311,13 @@ fun ShizukuRebootReminderBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
     Row(
         modifier = modifier
             .widthIn(max = 580.dp)
             .fillMaxWidth()
             .clip(ConsolePlateShapes.Banner)
-            .background(LauncherColors.BackgroundElevated.copy(alpha = 0.95f))
+            .background(theme.cardSurfaceStrong)
             .border(1.dp, LauncherColors.FocusCyan.copy(alpha = 0.65f), ConsolePlateShapes.Banner)
             .padding(horizontal = 14.dp, vertical = 9.dp)
             .testTag("shizuku_reboot_reminder_banner"),
@@ -348,7 +350,7 @@ fun ShizukuRebootReminderBanner(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .clip(ConsolePlateShapes.Chip)
-                .background(Color.White.copy(alpha = 0.06f))
+                .background(theme.subtleFillColor())
                 .consoleClickable(onClick = onDismiss)
                 .padding(8.dp)
                 .testTag("shizuku_reboot_dismiss_button"),

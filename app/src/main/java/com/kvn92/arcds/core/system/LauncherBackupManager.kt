@@ -58,7 +58,7 @@ data class BackupPreferencesSnapshot(
     val themePack: String = ConsoleThemePack.DARK.name,
     val animatedBackground: String = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS.name,
     val backgroundMotionMode: String = BackgroundMotionMode.ANIMATED.name,
-    val consoleLogoVariant: String = ConsoleLogoVariant.COLORED.name,
+    val consoleLogoVariant: String = ConsoleLogoVariant.AUTO.name,
     val uiSoundPack: String = UiSoundPack.OBSIDIAN_TACTILE.name,
     val uiSfxVolume: Float = 0.80f,
     val ambientBgmEnabled: Boolean = false,
@@ -359,8 +359,7 @@ object LauncherBackupCodec {
             themePack = ConsoleThemePack.fromStored(prefsObj.str("themePack")).name,
             animatedBackground = AnimatedBackgroundStyle.fromStored(prefsObj.str("animatedBackground")).name,
             backgroundMotionMode = BackgroundMotionMode.fromStored(prefsObj.str("backgroundMotionMode")).name,
-            consoleLogoVariant = ConsoleLogoVariant.entries.firstOrNull { it.name == prefsObj.str("consoleLogoVariant") }?.name
-                ?: ConsoleLogoVariant.COLORED.name,
+            consoleLogoVariant = ConsoleLogoVariant.fromStored(prefsObj.str("consoleLogoVariant")).name,
             uiSoundPack = prefsObj.str("uiSoundPack") ?: UiSoundPack.OBSIDIAN_TACTILE.name,
             uiSfxVolume = (prefsObj.doubleVal("uiSfxVolume")?.toFloat() ?: 0.80f).coerceIn(0f, 1f),
             ambientBgmEnabled = prefsObj.boolVal("ambientBgmEnabled") ?: false,
@@ -605,9 +604,7 @@ class LauncherBackupManager(
                 preferencesDataSource.setAnimatedBackground(restoredBg)
                 val restoredMotion = BackgroundMotionMode.fromStored(payload.preferences.backgroundMotionMode)
                 preferencesDataSource.setBackgroundMotionMode(restoredMotion)
-                val restoredLogoVariant = ConsoleLogoVariant.entries.firstOrNull {
-                    it.name == payload.preferences.consoleLogoVariant
-                } ?: existingPrefs.consoleLogoVariant
+                val restoredLogoVariant = ConsoleLogoVariant.fromStored(payload.preferences.consoleLogoVariant)
                 preferencesDataSource.setConsoleLogoVariant(restoredLogoVariant)
                 val restoredSingleCarousel = payload.preferences.singleScreenCarouselConfigJson
                     ?.let { CarouselCustomizationConfig.fromJson(it) }

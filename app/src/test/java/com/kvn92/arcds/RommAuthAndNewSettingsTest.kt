@@ -144,14 +144,14 @@ class RommAuthAndNewSettingsTest {
         assertEquals(2, com.kvn92.arcds.data.model.BackgroundMotionMode.entries.size)
         assertEquals(AnimatedBackgroundStyle.DUAL_SPOTLIGHTS, AnimatedBackgroundStyle.fromStored("THEME_DEFAULT"))
 
-        assertEquals(3, com.kvn92.arcds.data.model.ConsoleLogoVariant.entries.size)
+        assertEquals(4, com.kvn92.arcds.data.model.ConsoleLogoVariant.entries.size)
 
         val defaults = com.kvn92.arcds.data.local.LauncherPreferences()
         assertEquals(com.kvn92.arcds.data.model.ConsoleThemePack.DARK, defaults.themePack)
         assertEquals(AnimatedBackgroundStyle.DUAL_SPOTLIGHTS, defaults.animatedBackground)
         assertEquals(com.kvn92.arcds.data.model.BackgroundMotionMode.ANIMATED, defaults.backgroundMotionMode)
         assertEquals(
-            com.kvn92.arcds.data.model.ConsoleLogoVariant.COLORED,
+            com.kvn92.arcds.data.model.ConsoleLogoVariant.AUTO,
             defaults.consoleLogoVariant
         )
 
@@ -195,16 +195,57 @@ class RommAuthAndNewSettingsTest {
         )
         assertTrue(lightPal.isLight)
         assertTrue(lightPal.washMultiplier in 0.1f..0.9f)
-        assertTrue(lightPal.highlightColor != androidx.compose.ui.graphics.Color.White)
-        assertTrue(
-            com.kvn92.arcds.ui.components.ConsoleBundledArtwork.resolveLogoColorFilter(
-                variant = com.kvn92.arcds.data.model.ConsoleLogoVariant.WHITE,
-                isFolderWordmark = false,
-                hasCustomLogo = false,
-                accent = androidx.compose.ui.graphics.Color(0xFF38BDF8),
-                onLightSurface = true
-            ) != null
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF0F172A), lightPal.highlightColor)
+
+        // AUTO resolves White on OLED, Colored on Dark, Black on Light with smart contrast outlines only when paired low-contrast
+        val autoOled = com.kvn92.arcds.ui.components.ConsoleBundledArtwork.resolveLogoRenderSpec(
+            variant = com.kvn92.arcds.data.model.ConsoleLogoVariant.AUTO,
+            themePack = com.kvn92.arcds.data.model.ConsoleThemePack.OLED,
+            consoleId = "snes"
         )
+        assertEquals(com.kvn92.arcds.data.model.ConsoleLogoVariant.WHITE, autoOled.effectiveVariant)
+        assertEquals(com.kvn92.arcds.ui.components.ConsoleBundledArtwork.LogoContrastOutline.NONE, autoOled.outline)
+
+        val autoDark = com.kvn92.arcds.ui.components.ConsoleBundledArtwork.resolveLogoRenderSpec(
+            variant = com.kvn92.arcds.data.model.ConsoleLogoVariant.AUTO,
+            themePack = com.kvn92.arcds.data.model.ConsoleThemePack.DARK,
+            consoleId = "nes"
+        )
+        assertEquals(com.kvn92.arcds.data.model.ConsoleLogoVariant.COLORED, autoDark.effectiveVariant)
+        assertEquals(com.kvn92.arcds.ui.components.ConsoleBundledArtwork.LogoContrastOutline.NONE, autoDark.outline)
+
+        val autoDarkInk = com.kvn92.arcds.ui.components.ConsoleBundledArtwork.resolveLogoRenderSpec(
+            variant = com.kvn92.arcds.data.model.ConsoleLogoVariant.AUTO,
+            themePack = com.kvn92.arcds.data.model.ConsoleThemePack.DARK,
+            consoleId = "snes"
+        )
+        assertEquals(com.kvn92.arcds.data.model.ConsoleLogoVariant.COLORED, autoDarkInk.effectiveVariant)
+        assertEquals(com.kvn92.arcds.ui.components.ConsoleBundledArtwork.LogoContrastOutline.THIN_WHITE, autoDarkInk.outline)
+
+        val autoLight = com.kvn92.arcds.ui.components.ConsoleBundledArtwork.resolveLogoRenderSpec(
+            variant = com.kvn92.arcds.data.model.ConsoleLogoVariant.AUTO,
+            themePack = com.kvn92.arcds.data.model.ConsoleThemePack.LIGHT,
+            consoleId = "snes"
+        )
+        assertEquals(com.kvn92.arcds.data.model.ConsoleLogoVariant.BLACK, autoLight.effectiveVariant)
+        assertEquals(com.kvn92.arcds.ui.components.ConsoleBundledArtwork.LogoContrastOutline.NONE, autoLight.outline)
+
+        val whiteOnLight = com.kvn92.arcds.ui.components.ConsoleBundledArtwork.resolveLogoRenderSpec(
+            variant = com.kvn92.arcds.data.model.ConsoleLogoVariant.WHITE,
+            themePack = com.kvn92.arcds.data.model.ConsoleThemePack.LIGHT,
+            consoleId = "snes"
+        )
+        assertEquals(com.kvn92.arcds.ui.components.ConsoleBundledArtwork.LogoContrastOutline.THIN_BLACK, whiteOnLight.outline)
+        assertEquals(null, whiteOnLight.colorFilter)
+
+        val blackOnDark = com.kvn92.arcds.ui.components.ConsoleBundledArtwork.resolveLogoRenderSpec(
+            variant = com.kvn92.arcds.data.model.ConsoleLogoVariant.BLACK,
+            themePack = com.kvn92.arcds.data.model.ConsoleThemePack.DARK,
+            consoleId = "snes"
+        )
+        assertEquals(com.kvn92.arcds.ui.components.ConsoleBundledArtwork.LogoContrastOutline.THIN_WHITE, blackOnDark.outline)
+        assertEquals(null, blackOnDark.colorFilter)
+
         assertEquals(
             null,
             com.kvn92.arcds.ui.components.ConsoleBundledArtwork.resolveLogoColorFilter(

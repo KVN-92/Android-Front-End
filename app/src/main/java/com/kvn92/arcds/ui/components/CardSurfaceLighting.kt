@@ -83,8 +83,8 @@ object CardSurfaceLightingMath {
         // Overhead spotlight acts as a crisp grazing top-edge shoulder wash (zero center white dot).
         val centerRaw = (1f - (absOffset / 0.82f)).coerceIn(0f, 1f)
         val centerFocus = centerRaw * centerRaw * (3f - 2f * centerRaw)
-        val spotPower = focusSpotlightIntensity.coerceIn(0f, 1f)
-        val peakSpot = if (isLightTheme) 0.11f else 0.16f
+        val spotPower = if (isLightTheme) 0f else focusSpotlightIntensity.coerceIn(0f, 1f)
+        val peakSpot = if (isLightTheme) 0f else 0.16f
         val spotlightAlpha = (peakSpot * centerFocus * spotPower).coerceIn(0f, 0.18f)
 
         val spotCenterX: Float
@@ -867,7 +867,7 @@ class CardSurfaceLightingRenderer internal constructor(
         val lit = fp * (0.65f + 0.35f * rb)
         val themeScale = if (isLightTheme) 0.56f else 1.0f
 
-        if (lit > 0.01f) {
+        if (!isLightTheme && lit > 0.01f) {
             // Dramatic overhead spotlight cone/halo above & behind the focused tile
             scope.withTransform({
                 translate(left = w * 0.5f, top = -h * 0.04f)
@@ -877,7 +877,7 @@ class CardSurfaceLightingRenderer internal constructor(
                     brush = unitSpotlightBrush,
                     radius = 1f,
                     center = Offset.Zero,
-                    alpha = (if (isLightTheme) 0.22f else 0.40f) * lit
+                    alpha = 0.40f * lit
                 )
             }
             // Bright lit elliptical shelf pool beneath the bottom edge
@@ -889,7 +889,7 @@ class CardSurfaceLightingRenderer internal constructor(
                     brush = unitSpotlightBrush,
                     radius = 1f,
                     center = Offset.Zero,
-                    alpha = (if (isLightTheme) 0.26f else 0.46f) * lit
+                    alpha = 0.46f * lit
                 )
             }
         }
@@ -948,17 +948,19 @@ class CardSurfaceLightingRenderer internal constructor(
         val lit = focusProgress.coerceIn(0f, 1f) * (0.65f + 0.35f * restBoost.coerceIn(0f, 1f))
         if (w < 2f || h < 2f || lit <= 0.01f) return
 
-        // Subtle grazing top-crest wash along upper shoulders (zero center white blotch)
-        scope.withTransform({
-            translate(left = w * 0.5f, top = h * 0.04f)
-            scale(scaleX = w * 0.95f, scaleY = h * 0.36f, pivot = Offset.Zero)
-        }) {
-            drawCircle(
-                brush = unitSpotlightBrush,
-                radius = 1f,
-                center = Offset.Zero,
-                alpha = (if (isLightTheme) 0.09f else 0.14f) * lit
-            )
+        // Subtle grazing top-crest wash along upper shoulders (disabled in Light mode)
+        if (!isLightTheme) {
+            scope.withTransform({
+                translate(left = w * 0.5f, top = h * 0.04f)
+                scale(scaleX = w * 0.95f, scaleY = h * 0.36f, pivot = Offset.Zero)
+            }) {
+                drawCircle(
+                    brush = unitSpotlightBrush,
+                    radius = 1f,
+                    center = Offset.Zero,
+                    alpha = 0.14f * lit
+                )
+            }
         }
 
         // Diagonal glass reflection ribbon

@@ -1042,64 +1042,59 @@ private fun SettingsSubPageActionCard(
     badge: String? = null
 ) {
     val theme = LocalConsoleTheme.current
-    val shape = RoundedCornerShape(12.dp)
-    val baseFill = if (isOled) Color(0xFF080A0F) else theme.backgroundElevated.copy(alpha = 0.86f)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 62.dp)
-            .clip(shape)
-            .background(if (focused) accent.copy(alpha = 0.16f) else baseFill)
-            .border(
-                width = if (focused) 2.dp else 1.dp,
-                color = if (focused) accent else theme.glassBorder,
-                shape = shape
-            )
-            .consoleClickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(accent.copy(alpha = if (focused) 0.26f else 0.14f)),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .heightIn(min = 60.dp)
+                .background(
+                    if (focused) {
+                        Brush.horizontalGradient(
+                            listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.04f))
+                        )
+                    } else {
+                        Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                    }
+                )
+                .consoleClickable(onClick = onClick)
+                .padding(end = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(44.dp)
+                    .background(if (focused) accent else Color.Transparent)
+            )
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (focused) Color.White else accent,
-                modifier = Modifier.size(19.dp)
+                tint = if (focused) accent else theme.textSecondary,
+                modifier = Modifier.size(21.dp)
             )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = CollectorDisplayFontFamily,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!badge.isNullOrBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(accent.copy(alpha = 0.18f))
-                            .padding(horizontal = 6.dp, vertical = 1.dp)
-                    ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = theme.textStrong,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip
+                    )
+                    if (!badge.isNullOrBlank()) {
                         Text(
                             text = badge,
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -1111,14 +1106,15 @@ private fun SettingsSubPageActionCard(
                         )
                     }
                 }
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                    color = if (focused) theme.textStrong.copy(alpha = 0.85f) else LauncherColors.TextSecondary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Clip
+                )
             }
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
-                color = if (focused) LauncherColors.TextPrimary.copy(alpha = 0.85f) else LauncherColors.TextSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
         }
+        ConsoleHairlineDivider()
     }
 }

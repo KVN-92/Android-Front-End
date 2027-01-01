@@ -71,6 +71,9 @@ data class ConsoleThemeTokens(
     val isLight: Boolean
         get() = pack == ConsoleThemePack.LIGHT
 
+    val themePack: ConsoleThemePack
+        get() = pack
+
     fun railDurationMs(reduceMotion: Boolean): Int =
         if (reduceMotion) 0 else railTransitionDurationMs
 
@@ -210,7 +213,7 @@ val LocalReduceMotion = staticCompositionLocalOf { false }
 
 val LocalBatterySaver = staticCompositionLocalOf { false }
 
-val LocalConsoleLogoVariant = staticCompositionLocalOf { ConsoleLogoVariant.COLORED }
+val LocalConsoleLogoVariant = staticCompositionLocalOf { ConsoleLogoVariant.AUTO }
 
 val LocalPerformanceConfig = staticCompositionLocalOf { EffectiveOptimizationConfig() }
 
@@ -221,7 +224,7 @@ fun ArcDsTheme(
     reduceMotion: Boolean = false,
     buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
     batterySaverMode: Boolean = false,
-    consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
+    consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.AUTO,
     performanceConfig: EffectiveOptimizationConfig = EffectiveOptimizationConfig(),
     content: @Composable () -> Unit
 ) {

@@ -119,28 +119,42 @@ fun DiscPickerDialog(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(top = 2.dp, bottom = 14.dp, end = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                contentPadding = PaddingValues(top = 2.dp, bottom = 14.dp, end = 14.dp)
             ) {
                 itemsIndexed(discs) { index, disc ->
                     val focused = index == safeFocus
-                    FocusFrame(
-                        focused = focused,
-                        onClick = { onSelectDisc(disc) },
-                        modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 8.dp,
-                        accentColor = style.primaryAccent,
-                        surfaceColor = theme.glassSurface,
-                        focusedScale = 1.012f,
-                        unfocusedAlpha = 0.92f
-                    ) {
+                    androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .background(
+                                    if (focused) {
+                                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                            listOf(
+                                                style.primaryAccent.copy(alpha = 0.22f),
+                                                style.primaryAccent.copy(alpha = 0.04f)
+                                            )
+                                        )
+                                    } else {
+                                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                            listOf(
+                                                androidx.compose.ui.graphics.Color.Transparent,
+                                                androidx.compose.ui.graphics.Color.Transparent
+                                            )
+                                        )
+                                    }
+                                )
+                                .consoleClickable { onSelectDisc(disc) }
+                                .padding(end = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(42.dp)
+                                    .background(if (focused) style.primaryAccent else androidx.compose.ui.graphics.Color.Transparent)
+                            )
                             Icon(
                                 imageVector = Icons.Rounded.Album,
                                 contentDescription = null,
@@ -156,14 +170,19 @@ fun DiscPickerDialog(
                             Text(
                                 text = disc.label,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = LauncherColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                color = theme.textStrong,
+                                maxLines = 2,
+                                overflow = TextOverflow.Clip,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 10.dp)
                             )
                             if (focused) {
                                 ControllerGlyph(button = "A", tint = style.primaryAccent, scale = 0.80f)
                             }
+                        }
+                        if (index < discs.lastIndex) {
+                            ConsoleHairlineDivider()
                         }
                     }
                 }

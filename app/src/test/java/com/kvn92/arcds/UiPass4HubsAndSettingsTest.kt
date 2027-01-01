@@ -60,7 +60,7 @@ class UiPass4HubsAndSettingsTest {
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(48, SettingsRow.entries.size)
+        assertEquals(49, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -79,7 +79,8 @@ class UiPass4HubsAndSettingsTest {
                 SettingsRow.ANIMATED_BACKGROUND,
                 SettingsRow.BACKGROUND_MOTION,
                 SettingsRow.REDUCE_MOTION,
-                SettingsRow.BOX_ART_STYLE
+                SettingsRow.BOX_ART_STYLE,
+                SettingsRow.CONSOLE_LOGO_STYLE
             ),
             SettingsCategory.APPEARANCE.rows
         )

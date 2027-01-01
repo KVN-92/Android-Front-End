@@ -18,6 +18,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -197,62 +198,73 @@ fun RommScreen(
     val activeStyle = ConsolePlatformPalette.forHub(LauncherHub.ROMM)
     val reduceMotion = LocalReduceMotion.current
 
+    val isRommBladeOpen = uiState.actionMenuGame != null
+    val canBlurRommStage = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+        !reduceMotion && !com.kvn92.arcds.ui.theme.LocalBatterySaver.current
+    val rommStageBlurModifier = if (isRommBladeOpen && canBlurRommStage) {
+        Modifier.blur(16.dp)
+    } else {
+        Modifier
+    }
+
     CompositionLocalProvider(LocalPlatformStyle provides activeStyle) {
         Box(modifier = modifier.fillMaxSize()) {
-            LibraryFolderDepthTransition(
-                isInDetailView = uiState.isInDetailView,
-                reduceMotion = reduceMotion,
-                isSingleScreenMode = isSingleScreenMode,
-                label = "rommFolderDepthZoom"
-            ) { inDetail ->
-                if (!inDetail) {
-                    RommLandingContent(
-                        uiState = uiState,
-                        activeAccent = activeStyle.primaryAccent,
-                        reduceMotion = reduceMotion,
-                        isSingleScreenMode = isSingleScreenMode,
-                        showFloatingPrompts = isSingleScreenMode && !isTouchOnlyMode && showFloatingPrompts,
-                        consoleScreenConfig = consoleScreenConfig,
-                        visualDeckIndex = visualDeckIndex,
-                        onVisualDeckIndexChange = { idx ->
-                            visualDeckIndex = idx
-                            onVisualDeckIndexChange(idx)
-                        },
-                        onDeckItemFocus = onDeckItemFocus,
-                        onDeckItemClick = onDeckItemClick,
-                        onSyncClick = onSyncClick,
-                        onConsoleGridColumnsChange = onConsoleGridColumnsChange
-                    )
-                } else {
-                    RommDetailContent(
-                        uiState = uiState,
-                        activeAccent = activeStyle.primaryAccent,
-                        activeSecondaryAccent = activeStyle.secondaryAccent,
-                        reduceMotion = reduceMotion,
-                        isSingleScreenMode = isSingleScreenMode,
-                        isTouchOnlyMode = isTouchOnlyMode,
-                        showFloatingPrompts = showFloatingPrompts,
-                        gamesScreenConfig = gamesScreenConfig,
-                        onBackToConsoles = onBackToConsoles,
-                        onCycleSort = onCycleSort,
-                        onCycleFilter = onCycleFilter,
-                        onOpenQuickSortFilter = onOpenQuickSortFilter,
-                        onToggleBatchMode = onToggleBatchMode,
-                        onToggleSelectAll = onToggleSelectAll,
-                        onDownloadSelectedBatch = onDownloadSelectedBatch,
-                        onSyncClick = onSyncClick,
-                        onOpenDownloads = onOpenDownloads,
-                        onGameClick = onGameClick,
-                        onSelectDetailIndex = onSelectDetailIndex,
-                        onActivateDetailIndex = onActivateDetailIndex,
-                        onDetailItemLongPress = onDetailItemLongPress,
-                        onTouchScrollVisibleIndexChanged = onTouchScrollVisibleIndexChanged,
-                        onSelectAlphabetBucket = onSelectAlphabetBucket,
-                        onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
-                        onCheckHighResCached = onCheckHighResCached,
-                        descriptionScrollEvents = descriptionScrollEvents,
-                        onGamesGridColumnsChange = onGamesGridColumnsChange
-                    )
+            Box(modifier = Modifier.fillMaxSize().then(rommStageBlurModifier)) {
+                LibraryFolderDepthTransition(
+                    isInDetailView = uiState.isInDetailView,
+                    reduceMotion = reduceMotion,
+                    isSingleScreenMode = isSingleScreenMode,
+                    label = "rommFolderDepthZoom"
+                ) { inDetail ->
+                    if (!inDetail) {
+                        RommLandingContent(
+                            uiState = uiState,
+                            activeAccent = activeStyle.primaryAccent,
+                            reduceMotion = reduceMotion,
+                            isSingleScreenMode = isSingleScreenMode,
+                            showFloatingPrompts = isSingleScreenMode && !isTouchOnlyMode && showFloatingPrompts,
+                            consoleScreenConfig = consoleScreenConfig,
+                            visualDeckIndex = visualDeckIndex,
+                            onVisualDeckIndexChange = { idx ->
+                                visualDeckIndex = idx
+                                onVisualDeckIndexChange(idx)
+                            },
+                            onDeckItemFocus = onDeckItemFocus,
+                            onDeckItemClick = onDeckItemClick,
+                            onSyncClick = onSyncClick,
+                            onConsoleGridColumnsChange = onConsoleGridColumnsChange
+                        )
+                    } else {
+                        RommDetailContent(
+                            uiState = uiState,
+                            activeAccent = activeStyle.primaryAccent,
+                            activeSecondaryAccent = activeStyle.secondaryAccent,
+                            reduceMotion = reduceMotion,
+                            isSingleScreenMode = isSingleScreenMode,
+                            isTouchOnlyMode = isTouchOnlyMode,
+                            showFloatingPrompts = showFloatingPrompts,
+                            gamesScreenConfig = gamesScreenConfig,
+                            onBackToConsoles = onBackToConsoles,
+                            onCycleSort = onCycleSort,
+                            onCycleFilter = onCycleFilter,
+                            onOpenQuickSortFilter = onOpenQuickSortFilter,
+                            onToggleBatchMode = onToggleBatchMode,
+                            onToggleSelectAll = onToggleSelectAll,
+                            onDownloadSelectedBatch = onDownloadSelectedBatch,
+                            onSyncClick = onSyncClick,
+                            onOpenDownloads = onOpenDownloads,
+                            onGameClick = onGameClick,
+                            onSelectDetailIndex = onSelectDetailIndex,
+                            onActivateDetailIndex = onActivateDetailIndex,
+                            onDetailItemLongPress = onDetailItemLongPress,
+                            onTouchScrollVisibleIndexChanged = onTouchScrollVisibleIndexChanged,
+                            onSelectAlphabetBucket = onSelectAlphabetBucket,
+                            onPrioritizeVisibleCovers = onPrioritizeVisibleCovers,
+                            onCheckHighResCached = onCheckHighResCached,
+                            descriptionScrollEvents = descriptionScrollEvents,
+                            onGamesGridColumnsChange = onGamesGridColumnsChange
+                        )
+                    }
                 }
             }
 

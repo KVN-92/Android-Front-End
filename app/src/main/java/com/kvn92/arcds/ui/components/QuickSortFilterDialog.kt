@@ -72,86 +72,45 @@ fun QuickSortFilterDialog(
 
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
-    val isOled = theme.isOled
-    val shape = RoundedCornerShape(22.dp)
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
-            )
-            .padding(20.dp)
-            .testTag("quick_sort_filter_dialog_scrim"),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .clip(shape)
-                .background(
-                    Brush.verticalGradient(
-                        if (isOled) {
-                            listOf(Color(0xFF060A12), Color(0xFF0C1322))
-                        } else {
-                            listOf(
-                                theme.glassSurfaceStrong.copy(alpha = 0.97f),
-                                theme.glassSurface.copy(alpha = 0.95f)
-                            )
-                        }
-                    )
+    ConsoleModalFrame(
+        title = "Sort & Filter",
+        subtitle = title,
+        accentColor = accent,
+        onDismiss = onDismiss,
+        maxWidth = 520.dp,
+        maxHeight = 460.dp,
+        modifier = modifier.testTag("quick_sort_filter_dialog_scrim"),
+        headerTrailing = {
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("quick_sort_filter_close_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close sort and filter",
+                    tint = theme.textSecondary
                 )
-                .border(1.2.dp, accent.copy(alpha = 0.45f), shape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
-                )
-                .padding(horizontal = 18.dp, vertical = 14.dp)
-                .testTag("quick_sort_filter_dialog_card"),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+            }
+        },
+        footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = title.uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.4.sp
-                        ),
-                        color = accent
-                    )
-                    Text(
-                        text = "Sort & Filter",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = LauncherColors.TextPrimary
-                    )
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("quick_sort_filter_close_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close sort and filter",
-                        tint = LauncherColors.TextSecondary
-                    )
-                }
+                ControllerGlyph(button = "A", actionLabel = "Cycle / Select", tint = accent, scale = 0.82f)
+                ControllerGlyph(button = "B", actionLabel = "Done", tint = accent, scale = 0.82f)
             }
-
-            // Row 0: Sort pills
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("quick_sort_filter_dialog_card"),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            // Row 0: Sort options
             SortFilterPillGroup(
                 icon = Icons.Rounded.SwapVert,
                 label = "Sort Order",
@@ -162,8 +121,9 @@ fun QuickSortFilterDialog(
                 onSelect = onSelectSortIndex,
                 tagPrefix = "quick_sort_option"
             )
+            ConsoleHairlineDivider()
 
-            // Row 1: Filter pills
+            // Row 1: Filter options
             SortFilterPillGroup(
                 icon = Icons.Rounded.FilterList,
                 label = "Filter",
@@ -174,6 +134,7 @@ fun QuickSortFilterDialog(
                 onSelect = onSelectFilterIndex,
                 tagPrefix = "quick_filter_option"
             )
+            ConsoleHairlineDivider()
 
             // Row 2: Quick Jump to Unified Search
             QuickSortActionRow(
@@ -185,6 +146,7 @@ fun QuickSortFilterDialog(
                 onClick = onOpenSearch,
                 testTag = "quick_sort_search_button"
             )
+            ConsoleHairlineDivider()
 
             // Row 3: Reset to Default
             QuickSortActionRow(
@@ -196,15 +158,6 @@ fun QuickSortFilterDialog(
                 onClick = onResetDefault,
                 testTag = "quick_sort_reset_button"
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ControllerGlyph(button = "A", actionLabel = "Cycle / Select", tint = accent, scale = 0.82f)
-                ControllerGlyph(button = "B", actionLabel = "Done", tint = accent, scale = 0.82f)
-            }
         }
     }
 }
@@ -221,76 +174,87 @@ private fun SortFilterPillGroup(
     onSelect: (Int) -> Unit,
     tagPrefix: String
 ) {
-    val containerShape = RoundedCornerShape(14.dp)
-    Column(
+    val theme = LocalConsoleTheme.current
+    val washAlpha = if (focused) (if (theme.isLight) 0.10f else 0.15f) else 0f
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(containerShape)
-            .background(if (focused) accent.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f))
-            .border(
-                width = if (focused) 1.5.dp else 1.dp,
-                color = if (focused) accent else Color.White.copy(alpha = 0.09f),
-                shape = containerShape
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (focused) Color.White else accent,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = LauncherColors.TextPrimary
-            )
-            if (focused) {
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = "◄ ► Step",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accent
-                )
-            }
-        }
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            options.forEachIndexed { idx, optLabel ->
-                val isSelected = idx == selectedIndex
-                val pillShape = RoundedCornerShape(10.dp)
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(pillShape)
-                        .background(
-                            if (isSelected) accent.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.06f)
+            .then(
+                if (washAlpha > 0f) {
+                    Modifier.background(
+                        Brush.horizontalGradient(
+                            0.0f to accent.copy(alpha = washAlpha),
+                            0.85f to accent.copy(alpha = washAlpha * 0.2f),
+                            1.0f to Color.Transparent
                         )
-                        .border(
-                            width = if (isSelected) 1.2.dp else 0.8.dp,
-                            color = if (isSelected) accent else Color.White.copy(alpha = 0.12f),
-                            shape = pillShape
-                        )
-                        .clickable { onSelect(idx) }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                        .testTag("${tagPrefix}_$idx"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = optLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = if (isSelected) Color.White else LauncherColors.TextSecondary
                     )
+                } else Modifier
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 3.dp, height = if (focused) 56.dp else 0.dp)
+                .background(if (focused) accent else Color.Transparent)
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (focused) theme.textStrong else accent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = if (focused) theme.textStrong else theme.textPrimary
+                )
+                if (focused) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = "◄ ► Step",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent
+                    )
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                options.forEachIndexed { idx, optLabel ->
+                    val isSelected = idx == selectedIndex
+                    Column(
+                        modifier = Modifier
+                            .clickable { onSelect(idx) }
+                            .padding(vertical = 4.dp)
+                            .testTag("${tagPrefix}_$idx"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = optLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) theme.textStrong else theme.textSecondary
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(width = if (isSelected) 24.dp else 0.dp, height = 2.dp)
+                                .background(if (isSelected) accent else Color.Transparent)
+                        )
+                    }
                 }
             }
         }
@@ -307,42 +271,16 @@ private fun QuickSortActionRow(
     onClick: () -> Unit,
     testTag: String
 ) {
-    val rowShape = RoundedCornerShape(12.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(rowShape)
-            .background(if (focused) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f))
-            .border(
-                width = if (focused) 1.5.dp else 1.dp,
-                color = if (focused) accent else Color.White.copy(alpha = 0.08f),
-                shape = rowShape
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = if (focused) Color.White else accent,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = LauncherColors.TextPrimary
-            )
-        }
-        if (trailingGlyph != null) {
-            ControllerGlyph(button = trailingGlyph, tint = accent, scale = 0.84f)
-        }
-    }
+    ConsoleOpenOptionRow(
+        title = title,
+        icon = icon,
+        accentColor = accent,
+        isFocused = focused,
+        showDivider = false,
+        onClick = onClick,
+        trailing = if (trailingGlyph != null) {
+            { ControllerGlyph(button = trailingGlyph, tint = accent, scale = 0.84f) }
+        } else null,
+        modifier = Modifier.testTag(testTag)
+    )
 }

@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -383,10 +385,7 @@ fun AppActionMenuDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(theme.glassSurface)
-                                .border(0.8.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             val typeLabel = if (app.shortcut.isGame) "Android Game" else "Android App"
@@ -402,8 +401,8 @@ fun AppActionMenuDialog(
                                 text = "$typeLabel • $effectiveCategoryLabel • $timeLabel",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = accent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 2,
+                                overflow = TextOverflow.Clip
                             )
                             if (hasDualScreen) {
                                 val ruleLabel = when (preferred) {
@@ -413,11 +412,13 @@ fun AppActionMenuDialog(
                                 }
                                 Text(
                                     text = ruleLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                    color = LauncherColors.TextSecondary,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = theme.textSecondary,
                                     maxLines = 2
                                 )
                             }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            ConsoleHairlineDivider()
                         }
                     }
                     if (hasDualScreen) {

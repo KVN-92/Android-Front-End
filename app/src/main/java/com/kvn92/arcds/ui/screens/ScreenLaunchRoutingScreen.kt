@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
@@ -61,7 +63,9 @@ import com.kvn92.arcds.data.model.EmulatorProfile
 import com.kvn92.arcds.data.model.PreferredAppScreen
 import com.kvn92.arcds.ui.components.ConsoleActionPillButton
 import com.kvn92.arcds.ui.components.ConsoleDarkTextField
+import com.kvn92.arcds.ui.components.ConsoleHairlineDivider
 import com.kvn92.arcds.ui.components.ConsoleLazyColumnScrollbar
+import com.kvn92.arcds.ui.components.ConsoleUnderlineTabStrip
 import com.kvn92.arcds.ui.components.ControllerGlyph
 import com.kvn92.arcds.ui.components.KeepListItemVisible
 import com.kvn92.arcds.ui.components.StylizedPageTitle
@@ -393,19 +397,33 @@ fun ScreenLaunchRoutingFullScreenPage(
             }
         )
 
-        // Side-by-side Global Default Screen Cards (folded in from top-level Display settings)
+        // Unboxed Row 1: ConsoleUnderlineTabStrip (LB/RB) + Default screen steppers + Back
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(modifier = Modifier.weight(1f)) {
+                ConsoleUnderlineTabStrip(
+                    tabs = ScreenRoutingTab.entries.map { it.label },
+                    selectedIndex = ScreenRoutingTab.entries.indexOf(activeTab),
+                    accentColor = accent,
+                    onSelect = { idx ->
+                        activeTab = ScreenRoutingTab.entries[idx]
+                        focusedIndex = 0
+                        onHapticTick()
+                    },
+                    prevGlyph = "LB",
+                    nextGlyph = "RB"
+                )
+            }
             GlobalDefaultScreenCard(
-                label = "DEFAULT ANDROID APP SCREEN",
+                label = "APPS DEFAULT",
                 glyphHint = "L3",
                 icon = Icons.Rounded.Apps,
                 activeScreen = defaultAppLaunchScreen,
                 accent = accent,
-                cardFill = cardFill,
+                cardFill = Color.Transparent,
                 isHighlighted = activeTab == ScreenRoutingTab.APPS,
                 onToggle = {
                     val next = if (defaultAppLaunchScreen == AppLaunchScreen.TOP_PRIMARY) {
@@ -416,16 +434,15 @@ fun ScreenLaunchRoutingFullScreenPage(
                     onHapticConfirm()
                     actions.onSetDefaultAppScreen(next)
                 },
-                testTag = "screen_routing_default_app_toggle",
-                modifier = Modifier.weight(1f)
+                testTag = "screen_routing_default_app_toggle"
             )
             GlobalDefaultScreenCard(
-                label = "DEFAULT GAME / EMULATOR SCREEN",
+                label = "EMULATORS DEFAULT",
                 glyphHint = "R3",
                 icon = Icons.Rounded.SportsEsports,
                 activeScreen = defaultEmulatorLaunchScreen,
                 accent = accent,
-                cardFill = cardFill,
+                cardFill = Color.Transparent,
                 isHighlighted = activeTab == ScreenRoutingTab.EMULATORS,
                 onToggle = {
                     val next = if (defaultEmulatorLaunchScreen == AppLaunchScreen.TOP_PRIMARY) {
@@ -436,127 +453,30 @@ fun ScreenLaunchRoutingFullScreenPage(
                     onHapticConfirm()
                     actions.onSetDefaultEmulatorScreen(next)
                 },
-                testTag = "screen_routing_default_emulator_toggle",
-                modifier = Modifier.weight(1f)
+                testTag = "screen_routing_default_emulator_toggle"
             )
         }
 
-        // Tabs + Filter Chips + Search Bar
+        // Unboxed Row 2: LT/RT filter underline strip + ConsoleDarkTextField ([Y] search)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ControllerGlyph(
-                    button = "LB",
-                    tint = accent,
-                    scale = 0.78f
-                )
-                ScreenRoutingTab.entries.forEach { tab ->
-                    val selected = activeTab == tab
-                    val shape = RoundedCornerShape(8.dp)
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .heightIn(min = 48.dp)
-                            .clip(shape)
-                            .background(if (selected) accent.copy(alpha = 0.22f) else cardFill)
-                            .border(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) accent else theme.glassBorder,
-                                shape = shape
-                            )
-                            .consoleClickable {
-                                activeTab = tab
-                                focusedIndex = 0
-                                onHapticTick()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                            .testTag("screen_routing_tab_${tab.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = CollectorDisplayFontFamily,
-                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                fontSize = 12.sp
-                            ),
-                            color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-                            maxLines = 1
-                        )
-                    }
-                }
-                ControllerGlyph(
-                    button = "RB",
-                    tint = accent,
-                    scale = 0.78f
+            Box(modifier = Modifier.weight(0.54f)) {
+                ConsoleUnderlineTabStrip(
+                    tabs = ScreenRoutingFilter.entries.map { it.label },
+                    selectedIndex = ScreenRoutingFilter.entries.indexOf(activeFilter),
+                    accentColor = accent,
+                    onSelect = { idx ->
+                        activeFilter = ScreenRoutingFilter.entries[idx]
+                        focusedIndex = 0
+                        onHapticTick()
+                    },
+                    prevGlyph = "LT",
+                    nextGlyph = "RT"
                 )
             }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ControllerGlyph(
-                    button = "LT",
-                    tint = LauncherColors.TextSecondary,
-                    scale = 0.72f
-                )
-                ScreenRoutingFilter.entries.forEach { filter ->
-                    val selected = activeFilter == filter
-                    val shape = RoundedCornerShape(7.dp)
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .heightIn(min = 48.dp)
-                            .clip(shape)
-                            .background(if (selected) accent.copy(alpha = 0.18f) else cardFill)
-                            .border(
-                                width = 1.dp,
-                                color = if (selected) accent else theme.glassBorder,
-                                shape = shape
-                            )
-                            .consoleClickable {
-                                activeFilter = filter
-                                focusedIndex = 0
-                                onHapticTick()
-                            }
-                            .padding(horizontal = 9.dp, vertical = 5.dp)
-                            .testTag("screen_routing_filter_${filter.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = filter.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                fontSize = 10.5.sp
-                            ),
-                            color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextMuted,
-                            maxLines = 1
-                        )
-                    }
-                }
-                ControllerGlyph(
-                    button = "RT",
-                    tint = LauncherColors.TextSecondary,
-                    scale = 0.72f
-                )
-            }
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(18.dp)
-            )
             ConsoleDarkTextField(
                 value = query,
                 onValueChange = {
@@ -570,18 +490,32 @@ fun ScreenLaunchRoutingFullScreenPage(
                 clearable = true,
                 controllerFocused = false,
                 openKeyboardPulse = searchKeyboardPulse,
+                leading = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ControllerGlyph(button = "Y", tint = accent, scale = 0.60f)
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
                     focusManager.clearFocus()
                     keyboardController?.hide()
                 }),
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.46f)
                     .testTag("screen_routing_search_input")
             )
         }
 
-        // Scrollable Routing List
+        // Scrollable Open Hairline-Divided Routing List
         if (itemCount == 0) {
             Box(
                 modifier = Modifier
@@ -611,7 +545,7 @@ fun ScreenLaunchRoutingFullScreenPage(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 2.dp, bottom = 14.dp, end = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     if (activeTab == ScreenRoutingTab.APPS) {
                         itemsIndexed(
@@ -631,8 +565,7 @@ fun ScreenLaunchRoutingFullScreenPage(
                                     Box(
                                         modifier = Modifier
                                             .size(34.dp)
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .background(LauncherColors.TextPrimary.copy(alpha = 0.08f)),
+                                            .clip(RoundedCornerShape(7.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (app.icon != null) {
@@ -647,7 +580,7 @@ fun ScreenLaunchRoutingFullScreenPage(
                                             Icon(
                                                 imageVector = Icons.Rounded.Apps,
                                                 contentDescription = null,
-                                                tint = LauncherColors.TextSecondary,
+                                                tint = theme.textSecondary,
                                                 modifier = Modifier.size(19.dp)
                                             )
                                         }
@@ -681,21 +614,12 @@ fun ScreenLaunchRoutingFullScreenPage(
                                 accent = accent,
                                 cardFill = cardFill,
                                 leading = {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .background(platformColor.copy(alpha = 0.16f))
-                                            .border(1.dp, platformColor.copy(alpha = 0.45f), RoundedCornerShape(7.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.SportsEsports,
-                                            contentDescription = null,
-                                            tint = platformColor,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.SportsEsports,
+                                        contentDescription = null,
+                                        tint = platformColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 },
                                 onClick = {
                                     focusedIndex = idx
@@ -744,69 +668,86 @@ private fun ScreenRoutingRowCard(
     onClick: () -> Unit,
     testTag: String
 ) {
-    val shape = RoundedCornerShape(9.dp)
-    Row(
+    val theme = LocalConsoleTheme.current
+    val washAlpha = if (isFocused) (if (theme.isLight) 0.11f else 0.17f) else 0f
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
-            .clip(shape)
-            .background(if (isFocused) accent.copy(alpha = 0.16f) else cardFill)
-            .border(
-                width = if (isFocused) 1.75.dp else 1.dp,
-                color = if (isFocused) accent else LauncherColors.TextPrimary.copy(alpha = 0.13f),
-                shape = shape
-            )
-            .consoleClickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-            .testTag(testTag),
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .testTag(testTag)
     ) {
-        leading()
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = CollectorDisplayFontFamily,
-                    fontSize = 13.5.sp,
-                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold
-                ),
-                color = LauncherColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = CollectorHudMonoFontFamily,
-                    fontSize = 10.sp
-                ),
-                color = LauncherColors.TextMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Box(
+        Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(7.dp))
-                .background(badgeColor.copy(alpha = 0.18f))
-                .border(1.dp, badgeColor.copy(alpha = 0.65f), RoundedCornerShape(7.dp))
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .then(
+                    if (washAlpha > 0f) {
+                        Modifier.background(
+                            Brush.horizontalGradient(
+                                0.0f to accent.copy(alpha = washAlpha),
+                                0.80f to accent.copy(alpha = washAlpha * 0.25f),
+                                1.0f to Color.Transparent
+                            )
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .consoleClickable(onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = badgeLabel,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = CollectorHudMonoFontFamily,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.ExtraBold
-                ),
-                color = badgeColor,
-                maxLines = 1
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(if (isFocused) 34.dp else 0.dp)
+                    .background(if (isFocused) accent else Color.Transparent)
             )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                leading()
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontSize = 13.5.sp,
+                            fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.SemiBold
+                        ),
+                        color = if (isFocused) theme.textStrong else theme.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = 10.sp
+                        ),
+                        color = theme.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = if (isFocused) "◄ $badgeLabel ►" else badgeLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = badgeColor,
+                    maxLines = 1
+                )
+            }
         }
+        ConsoleHairlineDivider(insetStart = 58.dp)
     }
 }
 
@@ -885,71 +826,51 @@ private fun GlobalDefaultScreenCard(
     Row(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .heightIn(min = 52.dp)
-            .clip(shape)
-            .background(if (isHighlighted) accent.copy(alpha = 0.14f) else cardFill)
-            .border(
-                width = if (isHighlighted) 1.5.dp else 1.dp,
-                color = if (isHighlighted) accent.copy(alpha = 0.72f) else theme.glassBorder,
-                shape = shape
-            )
+            .heightIn(min = 42.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isHighlighted) accent.copy(alpha = if (theme.isLight) 0.10f else 0.14f) else cardFill)
             .consoleClickable(onClick = onToggle)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag(testTag),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(accent.copy(alpha = 0.16f))
-                .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(8.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(16.dp)
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = CollectorHudMonoFontFamily,
-                    fontSize = 9.5.sp,
+                    fontSize = 8.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.4.sp
                 ),
-                color = LauncherColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = theme.textMuted,
+                maxLines = 1
             )
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = screenLabel,
-                    style = MaterialTheme.typography.titleSmall.copy(
+                    text = "◄ $screenLabel ►",
+                    style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = CollectorDisplayFontFamily,
-                        fontSize = 13.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.ExtraBold
                     ),
                     color = badgeColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 1
                 )
                 ControllerGlyph(
                     button = glyphHint,
-                    tint = LauncherColors.TextSecondary,
-                    scale = 0.72f
+                    tint = theme.textSecondary,
+                    scale = 0.68f
                 )
             }
         }

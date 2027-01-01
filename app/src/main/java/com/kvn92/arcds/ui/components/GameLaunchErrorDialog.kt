@@ -134,14 +134,15 @@ fun GameLaunchErrorDialog(
         )
 
         if (!state.technicalDetail.isNullOrBlank()) {
+            val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
             val detailScroll = rememberScrollState()
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 96.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color.Black.copy(alpha = 0.48f))
-                    .border(1.dp, LauncherColors.TextPrimary.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
+                    .background(theme.subtleFillColor())
+                    .border(1.dp, theme.hairlineBorder, RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
                 Text(

@@ -51,8 +51,6 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,14 +72,15 @@ import androidx.compose.ui.unit.sp
 import com.kvn92.arcds.core.system.InstalledAppInfo
 import com.kvn92.arcds.data.model.AppLaunchScreen
 import com.kvn92.arcds.data.model.AppsGridLayoutMath
-import com.kvn92.arcds.data.model.ConsoleThemePack
 import com.kvn92.arcds.data.model.PreferredAppScreen
 import com.kvn92.arcds.ui.components.AlphabetFastScrollBar
 import com.kvn92.arcds.ui.components.AppShortcutCard
+import com.kvn92.arcds.ui.components.ConsoleDarkTextField
+import com.kvn92.arcds.ui.components.ConsoleHairlineDivider
 import com.kvn92.arcds.ui.components.ConsolePulsingLoader
+import com.kvn92.arcds.ui.components.ControllerGlyph
 import com.kvn92.arcds.ui.components.KeepGridItemVisible
 import com.kvn92.arcds.ui.components.SlidingCenterRailRowLayout
-import com.kvn92.arcds.ui.components.StylizedPageTitle
 import com.kvn92.arcds.ui.components.XboxCurvedBladeShape
 import com.kvn92.arcds.ui.components.consoleClickable
 import com.kvn92.arcds.ui.components.drawRightCurvedHighlight
@@ -150,178 +149,89 @@ fun AppsScreen(
         isTouchOnlyMode = isTouchOnlyMode
     )
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)
-        ) {
-            StylizedPageTitle(
-                title = "Apps",
-                accentColor = accent,
-                trailing = if (!uiState.isLoading) {
-                    {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val count = uiState.filteredApps.size
+        val expandedRailWidth = maxWidth * 0.28f
+        val collapsedRailWidth = maxOf(maxWidth * 0.088f, 52.dp)
+        val railWidth by animateDpAsState(
+            targetValue = if (isRailExpanded) expandedRailWidth else collapsedRailWidth,
+            animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+            label = "appsRailWidth"
+        )
+        val railCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
+        val railEdgeFocus by animateFloatAsState(
+            targetValue = if (isRailExpanded) 1f else 0f,
+            animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+            label = "appsRailEdgeFocus"
+        )
+        val railSurfaceBrush = remember(theme) { theme.railSurfaceBrush() }
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Full-height top-to-bottom 14dp curved left rail matching SettingsScreen
+            Box(
+                modifier = Modifier
+                    .width(railWidth)
+                    .fillMaxHeight()
+                    .clip(railCurveShape)
+                    .background(railSurfaceBrush)
+                    .drawWithContent {
+                        drawContent()
+                        drawRightCurvedHighlight(
+                            curveDepthPx = 14.dp.toPx(),
+                            color = accent.copy(alpha = 0.42f + 0.46f * railEdgeFocus),
+                            strokeWidthPx = (1.1.dp + 0.75.dp * railEdgeFocus).toPx()
+                        )
+                    }
+                    .testTag("apps_rail_divider")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            top = 12.dp,
+                            bottom = if (showFloatingPrompts) 36.dp else 12.dp
+                        )
+                        .testTag("apps_category_rail")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 16.dp, bottom = 8.dp),
+                        contentAlignment = if (isRailExpanded) Alignment.CenterStart else Alignment.Center
+                    ) {
+                        if (expandedContentAlpha > 0.08f) {
                             Text(
-                                text = "${uiState.activeFilter.label} • $count",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontFeatureSettings = "tnum"
+                                text = "APPS",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.6.sp
                                 ),
-                                color = LauncherColors.TextSecondary,
-                                modifier = Modifier.padding(end = 4.dp)
+                                color = theme.textStrong,
+                                maxLines = 1,
+                                modifier = Modifier.graphicsLayer { alpha = expandedContentAlpha }
                             )
-                            if (showDrawerControls) {
-                                IconButton(
-                                    onClick = onToggleInlineSearch,
-                                    modifier = Modifier.testTag("app_drawer_search_toggle_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = "Filter apps",
-                                        tint = if (uiState.isInlineSearchActive || uiState.inlineSearchQuery.isNotBlank()) accent else LauncherColors.TextSecondary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            if (isTouchOnlyMode) {
-                                IconButton(
-                                    onClick = onRefreshClick,
-                                    modifier = Modifier.testTag("apps_touch_refresh_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = "Refresh apps",
-                                        tint = accent,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            if (showDrawerControls) {
-                                IconButton(
-                                    onClick = onCloseDrawer,
-                                    modifier = Modifier.testTag("app_drawer_close_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Close app drawer",
-                                        tint = LauncherColors.TextSecondary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
+                        } else {
+                            Text(
+                                text = "A",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = accent
+                            )
                         }
                     }
-                } else {
-                    null
-                }
-            )
+                    ConsoleHairlineDivider(insetStart = 10.dp, insetEnd = 16.dp)
 
-            if (uiState.isInlineSearchActive || uiState.inlineSearchQuery.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = uiState.inlineSearchQuery,
-                    onValueChange = onInlineSearchQueryChange,
-                    singleLine = true,
-                    placeholder = {
-                        Text(
-                            text = "Filter apps by name or package...",
-                            color = LauncherColors.TextMuted
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search apps",
-                            tint = accent
-                        )
-                    },
-                    trailingIcon = {
-                        if (uiState.inlineSearchQuery.isNotBlank()) {
-                            IconButton(
-                                onClick = { onInlineSearchQueryChange("") },
-                                modifier = Modifier.testTag("app_drawer_clear_search_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear app search",
-                                    tint = LauncherColors.TextSecondary
-                                )
-                            }
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = accent,
-                        unfocusedBorderColor = accent.copy(alpha = 0.42f),
-                        focusedTextColor = LauncherColors.TextPrimary,
-                        unfocusedTextColor = LauncherColors.TextPrimary,
-                        focusedContainerColor = Color.White.copy(alpha = 0.06f),
-                        unfocusedContainerColor = Color.White.copy(alpha = 0.04f),
-                        cursorColor = accent
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("app_drawer_inline_search_input")
-                )
-            }
-        }
-
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            val expandedRailWidth = maxWidth * 0.30f
-            val collapsedRailWidth = maxOf(maxWidth * 0.10f, 48.dp)
-            val railWidth by animateDpAsState(
-                targetValue = if (isRailExpanded) expandedRailWidth else collapsedRailWidth,
-                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
-                label = "appsRailWidth"
-            )
-            val railCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
-            val railEdgeFocus by animateFloatAsState(
-                targetValue = if (isRailExpanded) 1f else 0f,
-                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
-                label = "appsRailEdgeFocus"
-            )
-            val railSurfaceBrush = remember(theme) { theme.railSurfaceBrush() }
-
-            Row(modifier = Modifier.fillMaxSize()) {
-                // Curved Left Blade Category Rail matching SettingsScreen
-                Box(
-                    modifier = Modifier
-                        .width(railWidth)
-                        .fillMaxHeight()
-                        .clip(railCurveShape)
-                        .background(railSurfaceBrush)
-                        .drawWithContent {
-                            drawContent()
-                            drawRightCurvedHighlight(
-                                curveDepthPx = 14.dp.toPx(),
-                                color = accent.copy(alpha = 0.42f + 0.46f * railEdgeFocus),
-                                strokeWidthPx = (1.1.dp + 0.75.dp * railEdgeFocus).toPx()
-                            )
-                        }
-                        .testTag("apps_rail_divider")
-                ) {
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(
-                                top = 4.dp,
-                                bottom = if (showFloatingPrompts) 36.dp else 12.dp
-                            )
-                            .testTag("apps_category_rail"),
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(
                             space = 4.dp,
                             alignment = Alignment.CenterVertically
@@ -462,13 +372,129 @@ fun AppsScreen(
                         }
                     }
                 }
+            }
 
-                // Right Content Pane: Smooth 60 FPS Continuous Touch-Scrollable 5-Column Apps Grid
+            // Right Content Pane: Unboxed header + ConsoleDarkTextField + 5-Column Apps Grid
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .graphicsLayer { alpha = rightPaneAlpha }
+            ) {
+                if (!uiState.isLoading || showDrawerControls || isTouchOnlyMode) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${uiState.activeFilter.label} • ${uiState.filteredApps.size}",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = theme.textStrong,
+                            maxLines = 1
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (showDrawerControls) {
+                                IconButton(
+                                    onClick = onToggleInlineSearch,
+                                    modifier = Modifier.testTag("app_drawer_search_toggle_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "Filter apps",
+                                        tint = if (uiState.isInlineSearchActive || uiState.inlineSearchQuery.isNotBlank()) accent else LauncherColors.TextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            if (isTouchOnlyMode) {
+                                IconButton(
+                                    onClick = onRefreshClick,
+                                    modifier = Modifier.testTag("apps_touch_refresh_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Refresh apps",
+                                        tint = accent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            if (showDrawerControls) {
+                                IconButton(
+                                    onClick = onCloseDrawer,
+                                    modifier = Modifier.testTag("app_drawer_close_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Close app drawer",
+                                        tint = LauncherColors.TextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    ConsoleHairlineDivider(insetStart = 14.dp, insetEnd = 14.dp)
+                }
+
+                if (uiState.isInlineSearchActive || uiState.inlineSearchQuery.isNotBlank()) {
+                    ConsoleDarkTextField(
+                        value = uiState.inlineSearchQuery,
+                        onValueChange = onInlineSearchQueryChange,
+                        placeholder = "Filter apps by name or package...",
+                        keyboardTitle = "Filter Apps",
+                        accentColor = accent,
+                        singleLine = true,
+                        leading = {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (!isTouchOnlyMode) {
+                                    ControllerGlyph(button = "Y", tint = accent, scale = 0.62f)
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Search apps",
+                                    tint = accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        },
+                        trailing = {
+                            if (uiState.inlineSearchQuery.isNotBlank()) {
+                                IconButton(
+                                    onClick = { onInlineSearchQueryChange("") },
+                                    modifier = Modifier.testTag("app_drawer_clear_search_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Clear app search",
+                                        tint = LauncherColors.TextSecondary
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp)
+                            .testTag("app_drawer_inline_search_input")
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
-                        .graphicsLayer { alpha = rightPaneAlpha }
+                        .fillMaxWidth()
                         .padding(
                             start = 8.dp,
                             end = if (uiState.alphabetBar.visible) 4.dp else 12.dp,

@@ -548,14 +548,7 @@ private fun CompanionRaExpansion(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(theme.glassSurfaceStrong.copy(alpha = 0.80f))
-                .border(
-                    width = if (isDpadActiveHere) 1.6.dp else 1.dp,
-                    color = if (isDpadActiveHere) LauncherColors.FocusCyan else accent.copy(alpha = 0.35f),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 2.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -569,9 +562,9 @@ private fun CompanionRaExpansion(
                 Text(
                     text = activeGame.title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = theme.textStrong,
+                    maxLines = 2,
+                    overflow = TextOverflow.Clip
                 )
                 Text(
                     text = "${activeGame.consoleName} • ${activeGame.hardcoreUnlockedCount}/${activeGame.totalCount} HC",
@@ -584,8 +577,7 @@ private fun CompanionRaExpansion(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .clip(ConsolePlateShapes.Chip)
-                    .background(accent.copy(alpha = 0.18f))
-                    .border(1.dp, accent.copy(alpha = 0.65f), ConsolePlateShapes.Chip)
+                    .background(accent.copy(alpha = 0.14f))
                     .consoleClickable(onClick = onRefresh)
                     .padding(horizontal = 10.dp, vertical = 8.dp)
                     .testTag("companion_ra_refresh_button"),
@@ -599,32 +591,42 @@ private fun CompanionRaExpansion(
                 )
             }
         }
+        com.kvn92.arcds.ui.components.ConsoleHairlineDivider()
 
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(CompanionTrophyFilter.TROPHY_ROOM_FILTERS, key = { it.name }) { filter ->
-                val selected = filter == raState.checklistFilter
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(ConsolePlateShapes.Chip)
-                        .background(if (selected) accent else theme.glassSurface)
-                        .border(1.dp, if (selected) accent else theme.glassBorder, ConsolePlateShapes.Chip)
-                        .consoleClickable { onSelectFilter(filter) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .testTag("companion_ra_filter_${filter.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = filter.label,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (selected) Color(0xFF0A0D12) else LauncherColors.TextSecondary,
-                        maxLines = 1
-                    )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(CompanionTrophyFilter.TROPHY_ROOM_FILTERS, key = { it.name }) { filter ->
+                    val selected = filter == raState.checklistFilter
+                    Column(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .consoleClickable { onSelectFilter(filter) }
+                            .padding(top = 4.dp)
+                            .testTag("companion_ra_filter_${filter.name.lowercase()}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = filter.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+                            ),
+                            color = if (selected) theme.textStrong else theme.textMuted,
+                            maxLines = 1
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(if (selected) 28.dp else 0.dp)
+                                .height(2.5.dp)
+                                .background(if (selected) accent else Color.Transparent)
+                        )
+                    }
                 }
             }
+            com.kvn92.arcds.ui.components.ConsoleHairlineDivider()
         }
 
         if ((raState.isChecklistLoading || raState.isPreviewChecklistLoading) && checklist == null) {
@@ -643,7 +645,7 @@ private fun CompanionRaExpansion(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
                 contentPadding = PaddingValues(bottom = 8.dp)
             ) {
                 itemsIndexed(filteredItems, key = { _, item -> item.id }) { idx, ach ->
@@ -652,60 +654,81 @@ private fun CompanionRaExpansion(
                     val rowColor = when {
                         ach.isHardcore -> LauncherColors.AccentAmber
                         ach.isSoftcoreOnly -> LauncherColors.FocusCyan
-                        else -> LauncherColors.TextMuted
+                        else -> theme.textMuted
                     }
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isFocused) accent.copy(alpha = 0.22f)
-                                else theme.glassSurface.copy(alpha = 0.72f)
-                            )
-                            .border(
-                                width = if (isFocused) 1.5.dp else 1.dp,
-                                color = if (isFocused) LauncherColors.FocusCyan else theme.glassBorder,
-                                shape = RoundedCornerShape(10.dp)
-                            )
-                            .consoleClickable { onTogglePin(activeGame.gameId, ach.id) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                            .testTag("companion_ra_ach_${ach.id}"),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .testTag("companion_ra_ach_${ach.id}")
                     ) {
-                        Icon(
-                            imageVector = if (isPinned) Icons.Rounded.PushPin else Icons.Rounded.EmojiEvents,
-                            contentDescription = if (isPinned) "Pinned" else "Achievement",
-                            tint = if (isPinned) LauncherColors.FocusCyan else rowColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = ach.title,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = LauncherColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .then(
+                                    if (isFocused) {
+                                        Modifier.background(
+                                            Brush.horizontalGradient(
+                                                0.0f to accent.copy(alpha = if (theme.isLight) 0.12f else 0.20f),
+                                                0.80f to accent.copy(alpha = 0.04f),
+                                                1.0f to Color.Transparent
+                                            )
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .consoleClickable { onTogglePin(activeGame.gameId, ach.id) },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(if (isFocused) 34.dp else 0.dp)
+                                    .background(if (isFocused) LauncherColors.FocusCyan else Color.Transparent)
                             )
-                            if (ach.description.isNotBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isPinned) Icons.Rounded.PushPin else Icons.Rounded.EmojiEvents,
+                                    contentDescription = if (isPinned) "Pinned" else "Achievement",
+                                    tint = if (isPinned) LauncherColors.FocusCyan else rowColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = ach.title,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isFocused) theme.textStrong else theme.textPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Clip
+                                    )
+                                    if (ach.description.isNotBlank()) {
+                                        Text(
+                                            text = ach.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = theme.textSecondary,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Clip
+                                        )
+                                    }
+                                }
                                 Text(
-                                    text = ach.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = LauncherColors.TextSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "${ach.points}p",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = CollectorHudMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = rowColor
                                 )
                             }
                         }
-                        Text(
-                            text = "${ach.points}p",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = rowColor
-                        )
+                        com.kvn92.arcds.ui.components.ConsoleHairlineDivider(insetStart = 41.dp)
                     }
                 }
             }

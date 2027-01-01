@@ -51,7 +51,7 @@ internal data class RootThemePreferences(
     val reduceMotion: Boolean = false,
     val buttonGlyphStyle: ButtonGlyphStyle = ButtonGlyphStyle.AYN,
     val batterySaverMode: Boolean = false,
-    val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED,
+    val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.AUTO,
     val performanceConfig: com.kvn92.arcds.core.system.EffectiveOptimizationConfig =
         com.kvn92.arcds.core.system.EffectiveOptimizationConfig()
 )

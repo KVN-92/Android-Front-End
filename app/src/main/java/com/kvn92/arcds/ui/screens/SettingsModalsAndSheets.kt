@@ -97,10 +97,12 @@ import com.kvn92.arcds.core.system.ReleaseSummaryDigest
 import com.kvn92.arcds.ui.components.ArcDsWordmark
 import com.kvn92.arcds.ui.components.ConsoleActionPillButton
 import com.kvn92.arcds.ui.components.ConsoleDarkTextField
+import com.kvn92.arcds.ui.components.ConsoleHairlineDivider
 import com.kvn92.arcds.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.arcds.ui.components.ConsoleModalActionButton
 import com.kvn92.arcds.ui.components.ConsoleModalFrame
 import com.kvn92.arcds.ui.components.ConsolePlateShapes
+import com.kvn92.arcds.ui.components.ConsoleUnderlineTabStrip
 import com.kvn92.arcds.ui.components.ControllerGlyph
 import com.kvn92.arcds.ui.components.ControllerLegendBar
 import com.kvn92.arcds.ui.components.KeepListItemVisible
@@ -234,21 +236,12 @@ internal fun SettingsQuickSearchModal(
         maxWidth = 640.dp,
         modifier = Modifier.testTag("settings_quick_search_modal"),
         headerThumbnail = {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(accent.copy(alpha = 0.16f))
-                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(22.dp)
+            )
         },
         footer = {
             Row(
@@ -316,9 +309,6 @@ internal fun SettingsQuickSearchModal(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 160.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(theme.cardSurface)
-                        .border(1.dp, theme.glassBorder, RoundedCornerShape(12.dp))
                         .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
@@ -335,7 +325,7 @@ internal fun SettingsQuickSearchModal(
                             fontFamily = CollectorDisplayFontFamily,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = LauncherColors.TextPrimary
+                        color = theme.textStrong
                     )
                     Text(
                         text = "Try terms like theme, carousel, audio, controller, backup, RomM, or Shizuku.",
@@ -354,110 +344,97 @@ internal fun SettingsQuickSearchModal(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(end = 10.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        contentPadding = PaddingValues(vertical = 2.dp)
                     ) {
                         itemsIndexed(
                             items = results,
                             key = { _, item -> "search_${item.row.name}" }
                         ) { idx, item ->
                             val isFocused = idx == safeFocus
-                            val rowShape = RoundedCornerShape(11.dp)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 54.dp)
-                                    .clip(rowShape)
-                                    .background(
-                                        if (isFocused) accent.copy(alpha = 0.16f) else theme.cardSurface
-                                    )
-                                    .border(
-                                        width = if (isFocused) 1.75.dp else 1.dp,
-                                        color = if (isFocused) accent else theme.glassBorder,
-                                        shape = rowShape
-                                    )
-                                    .consoleClickable {
-                                        onFocusResult(idx)
-                                        onSelectResult(item.row)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    .testTag("settings_search_result_${item.row.name.lowercase()}"),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
                                     modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(accent.copy(alpha = if (isFocused) 0.24f else 0.12f))
-                                        .border(
-                                            width = 1.dp,
-                                            color = accent.copy(alpha = if (isFocused) 0.65f else 0.28f),
-                                            shape = RoundedCornerShape(9.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .background(
+                                            if (isFocused) {
+                                                Brush.horizontalGradient(
+                                                    listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.04f))
+                                                )
+                                            } else {
+                                                Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                            }
+                                        )
+                                        .consoleClickable {
+                                            onFocusResult(idx)
+                                            onSelectResult(item.row)
+                                        }
+                                        .padding(end = 12.dp)
+                                        .testTag("settings_search_result_${item.row.name.lowercase()}"),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .height(40.dp)
+                                            .background(if (isFocused) accent else Color.Transparent)
+                                    )
                                     Icon(
                                         imageVector = resolveSettingsRowIcon(item.iconKey),
                                         contentDescription = null,
-                                        tint = if (isFocused) Color.White else accent,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = if (isFocused) accent else theme.textSecondary,
+                                        modifier = Modifier.size(19.dp)
                                     )
-                                }
 
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontFamily = CollectorDisplayFontFamily,
-                                                fontSize = 13.5.sp,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = LauncherColors.TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${item.category.label} • ${item.sectionTitle}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = CollectorHudMonoFontFamily,
-                                                fontSize = 9.5.sp
-                                            ),
-                                            color = accent.copy(alpha = 0.90f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = item.title,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontFamily = CollectorDisplayFontFamily,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = theme.textStrong,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Clip
+                                            )
+                                            Text(
+                                                text = "${item.category.label} • ${item.sectionTitle}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = CollectorHudMonoFontFamily,
+                                                    fontSize = 9.5.sp
+                                                ),
+                                                color = accent.copy(alpha = 0.90f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        val subLine = item.matchedAliasHint ?: item.subtitle
+                                        if (!subLine.isNullOrBlank()) {
+                                            Text(
+                                                text = subLine,
+                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                                color = if (item.matchedAliasHint != null) {
+                                                    accent
+                                                } else {
+                                                    LauncherColors.TextSecondary
+                                                },
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Clip
+                                            )
+                                        }
                                     }
-                                    val subLine = item.matchedAliasHint ?: item.subtitle
-                                    if (!subLine.isNullOrBlank()) {
-                                        Text(
-                                            text = subLine,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                            color = if (item.matchedAliasHint != null) {
-                                                LauncherColors.FocusCyan
-                                            } else {
-                                                LauncherColors.TextSecondary
-                                            },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
 
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(theme.cardSurfaceStrong)
-                                        .border(1.dp, theme.glassBorder, RoundedCornerShape(7.dp))
-                                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                                ) {
                                     Text(
                                         text = item.valueLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
@@ -465,9 +442,12 @@ internal fun SettingsQuickSearchModal(
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold
                                         ),
-                                        color = LauncherColors.TextPrimary,
+                                        color = if (isFocused) accent else theme.textStrong,
                                         maxLines = 1
                                     )
+                                }
+                                if (idx < results.lastIndex) {
+                                    ConsoleHairlineDivider()
                                 }
                             }
                         }
@@ -514,21 +494,12 @@ internal fun DeveloperCondensedGroupSheet(
         maxWidth = 600.dp,
         modifier = Modifier.testTag("settings_developer_group_sheet_${sheet.name.lowercase()}"),
         headerThumbnail = {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(accent.copy(alpha = 0.16f))
-                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = sheetIcon,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Icon(
+                imageVector = sheetIcon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(22.dp)
+            )
         },
         footer = {
             Row(
@@ -555,41 +526,49 @@ internal fun DeveloperCondensedGroupSheet(
             }
         }
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = sheet.subtitle,
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
-                color = LauncherColors.TextSecondary
+                color = LauncherColors.TextSecondary,
+                modifier = Modifier.padding(bottom = 8.dp)
             )
+            ConsoleHairlineDivider()
 
             items.forEachIndexed { idx, item ->
                 val isFocused = idx == safeFocus
-                val rowShape = RoundedCornerShape(11.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 54.dp)
-                        .clip(rowShape)
-                        .background(if (isFocused) accent.copy(alpha = 0.15f) else theme.cardSurface)
-                        .border(
-                            width = if (isFocused) 1.75.dp else 1.dp,
-                            color = if (isFocused) accent else theme.glassBorder,
-                            shape = rowShape
+                        .heightIn(min = 52.dp)
+                        .background(
+                            if (isFocused) {
+                                Brush.horizontalGradient(
+                                    listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.04f))
+                                )
+                            } else {
+                                Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                            }
                         )
                         .consoleClickable {
                             onFocusItem(idx)
                             onActivateItem(idx)
                         }
-                        .padding(horizontal = 14.dp, vertical = 9.dp)
+                        .padding(end = 12.dp)
                         .testTag("settings_dev_sheet_item_${item.id}"),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(40.dp)
+                            .background(if (isFocused) accent else Color.Transparent)
+                    )
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(vertical = 9.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
@@ -599,9 +578,9 @@ internal fun DeveloperCondensedGroupSheet(
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = LauncherColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = theme.textStrong,
+                            maxLines = 2,
+                            overflow = TextOverflow.Clip
                         )
                         Text(
                             text = item.description,
@@ -610,8 +589,8 @@ internal fun DeveloperCondensedGroupSheet(
                                 lineHeight = 15.sp
                             ),
                             color = LauncherColors.TextSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 3,
+                            overflow = TextOverflow.Clip
                         )
                     }
 
@@ -622,10 +601,10 @@ internal fun DeveloperCondensedGroupSheet(
                                 .width(66.dp)
                                 .height(30.dp)
                                 .clip(RoundedCornerShape(15.dp))
-                                .background(if (item.checked) accent else theme.cardSurfaceStrong)
+                                .background(if (item.checked) accent else theme.subtleFillColor())
                                 .border(
                                     width = 1.dp,
-                                    color = if (item.checked) accent else theme.glassBorder,
+                                    color = if (item.checked) accent else theme.hairlineBorder,
                                     shape = RoundedCornerShape(15.dp)
                                 ),
                             contentAlignment = Alignment.Center
@@ -641,24 +620,19 @@ internal fun DeveloperCondensedGroupSheet(
                             )
                         }
                     } else {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(accent.copy(alpha = 0.16f))
-                                .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 11.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = item.actionBadge,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = accent
-                            )
-                        }
+                        Text(
+                            text = item.actionBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            color = accent
+                        )
                     }
+                }
+                if (idx < items.lastIndex) {
+                    ConsoleHairlineDivider()
                 }
             }
         }
@@ -678,7 +652,6 @@ internal fun ConfirmBackupRestoreDialog(
 ) {
     BackHandler(onBack = onDismiss)
 
-    val theme = LocalConsoleTheme.current
     val safeFocus = focusedIndex.coerceIn(0, 1)
 
     ConsoleModalFrame(
@@ -688,21 +661,12 @@ internal fun ConfirmBackupRestoreDialog(
         maxWidth = 520.dp,
         modifier = Modifier.testTag("settings_confirm_backup_restore_dialog"),
         headerThumbnail = {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(accent.copy(alpha = 0.16f))
-                    .border(1.dp, accent.copy(alpha = 0.58f), RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SettingsBackupRestore,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.SettingsBackupRestore,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(22.dp)
+            )
         },
         footer = {
             Row(
@@ -742,13 +706,11 @@ internal fun ConfirmBackupRestoreDialog(
                 color = LauncherColors.TextSecondary
             )
 
+            ConsoleHairlineDivider()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(theme.cardSurface)
-                    .border(1.dp, theme.glassBorder, RoundedCornerShape(11.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 BackupPreviewMetaLine("Backup Version", "ArcDS v${preview.appVersionName}", accent)
@@ -848,21 +810,12 @@ internal fun ConfirmFolderResetDialog(
         maxWidth = 490.dp,
         modifier = Modifier.testTag("settings_confirm_folder_reset_dialog"),
         headerThumbnail = {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(accent.copy(alpha = 0.16f))
-                    .border(1.dp, accent.copy(alpha = 0.58f), RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Restore,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.Restore,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(22.dp)
+            )
         },
         footer = {
             Row(
@@ -988,6 +941,7 @@ internal fun AboutArcDsFullScreenModal(
     val listState = rememberLazyListState()
     var historyIndex by remember { mutableIntStateOf(0) }
     var showFullNotes by remember { mutableStateOf(false) }
+    var focusedIndex by remember { mutableIntStateOf(0) }
 
     val historySections = changelogDigest?.historySections.orEmpty()
     val safeHistoryIdx = historyIndex.coerceIn(0, (historySections.size - 1).coerceAtLeast(0))
@@ -1004,27 +958,67 @@ internal fun AboutArcDsFullScreenModal(
         ?: changelogDigest?.currentVersionTag
         ?: "v$versionName"
 
+    val maxItemIdx = if (activeSection == AboutArcDsSection.WHATS_NEW) {
+        (activeChangelogEntries.size - 1).coerceAtLeast(0)
+    } else {
+        ABOUT_ARCDS_CREDITS.lastIndex
+    }
+    val safeFocusIdx = focusedIndex.coerceIn(0, maxItemIdx)
+
     LaunchedEffect(activeSection, safeHistoryIdx, showFullNotes) {
+        focusedIndex = 0
         listState.scrollToItem(0)
     }
 
-    LaunchedEffect(subPageCommands, activeSection, activeChangelogEntries.size) {
+    KeepListItemVisible(
+        state = listState,
+        focusedIndex = safeFocusIdx
+    )
+
+    LaunchedEffect(subPageCommands, activeSection, activeChangelogEntries.size, safeHistoryIdx, historySections.size) {
         subPageCommands.collect { cmd ->
             when (cmd) {
-                ControllerCommand.MOVE_UP -> {
-                    val target = (listState.firstVisibleItemIndex - 1).coerceAtLeast(0)
+                ControllerCommand.PREV_HUB -> {
+                    onSelectSection(AboutArcDsSection.WHATS_NEW)
                     onHapticTick()
-                    listState.animateScrollToItem(target)
                 }
-                ControllerCommand.MOVE_DOWN -> {
-                    val maxIdx = if (activeSection == AboutArcDsSection.WHATS_NEW) {
+                ControllerCommand.NEXT_HUB -> {
+                    onSelectSection(AboutArcDsSection.CREDITS)
+                    onHapticTick()
+                }
+                ControllerCommand.TRIGGER_L2,
+                ControllerCommand.MOVE_LEFT -> {
+                    if (activeSection == AboutArcDsSection.WHATS_NEW && historySections.size > 1 && safeHistoryIdx > 0) {
+                        historyIndex = (safeHistoryIdx - 1).coerceAtLeast(0)
+                        onHapticTick()
+                    }
+                }
+                ControllerCommand.TRIGGER_R2,
+                ControllerCommand.MOVE_RIGHT -> {
+                    if (activeSection == AboutArcDsSection.WHATS_NEW && historySections.size > 1 && safeHistoryIdx < historySections.lastIndex) {
+                        historyIndex = (safeHistoryIdx + 1).coerceAtMost(historySections.lastIndex)
+                        onHapticTick()
+                    }
+                }
+                ControllerCommand.MOVE_UP -> {
+                    val curMax = if (activeSection == AboutArcDsSection.WHATS_NEW) {
                         (activeChangelogEntries.size - 1).coerceAtLeast(0)
                     } else {
                         ABOUT_ARCDS_CREDITS.lastIndex
                     }
-                    val target = (listState.firstVisibleItemIndex + 1).coerceAtMost(maxIdx)
+                    val target = (focusedIndex.coerceIn(0, curMax) - 1).coerceAtLeast(0)
+                    focusedIndex = target
                     onHapticTick()
-                    listState.animateScrollToItem(target)
+                }
+                ControllerCommand.MOVE_DOWN -> {
+                    val curMax = if (activeSection == AboutArcDsSection.WHATS_NEW) {
+                        (activeChangelogEntries.size - 1).coerceAtLeast(0)
+                    } else {
+                        ABOUT_ARCDS_CREDITS.lastIndex
+                    }
+                    val target = (focusedIndex.coerceIn(0, curMax) + 1).coerceAtMost(curMax)
+                    focusedIndex = target
+                    onHapticTick()
                 }
                 ControllerCommand.CONFIRM -> {
                     if (activeSection == AboutArcDsSection.WHATS_NEW && changelogDigest != null) {
@@ -1033,6 +1027,12 @@ internal fun AboutArcDsFullScreenModal(
                     } else {
                         onHapticConfirm()
                         onDismiss()
+                    }
+                }
+                ControllerCommand.ACTION_Y -> {
+                    if (activeSection == AboutArcDsSection.WHATS_NEW && changelogDigest != null) {
+                        showFullNotes = !showFullNotes
+                        onHapticConfirm()
                     }
                 }
                 else -> Unit
@@ -1066,14 +1066,11 @@ internal fun AboutArcDsFullScreenModal(
             }
         )
 
-        // Brand Summary + Segmented Tab Strip
+        // Open Brand Summary + Underline Tab Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(theme.cardSurface)
-                .border(1.dp, theme.glassBorder, RoundedCornerShape(14.dp))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1105,44 +1102,19 @@ internal fun AboutArcDsFullScreenModal(
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ControllerGlyph(button = "LB", tint = accent, scale = 0.80f)
-                AboutArcDsSection.entries.forEach { section ->
-                    val selected = section == activeSection
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .heightIn(min = 38.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(if (selected) accent.copy(alpha = 0.22f) else theme.cardSurfaceStrong)
-                            .border(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) accent else theme.glassBorder,
-                                shape = RoundedCornerShape(9.dp)
-                            )
-                            .consoleClickable {
-                                onSelectSection(section)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                            .testTag("about_arcds_tab_${section.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = section.label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = CollectorDisplayFontFamily,
-                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
-                            ),
-                            color = if (selected) Color.White else LauncherColors.TextSecondary
-                        )
-                    }
+            ConsoleUnderlineTabStrip(
+                tabs = AboutArcDsSection.entries.map { it.label },
+                selectedIndex = AboutArcDsSection.entries.indexOf(activeSection).coerceAtLeast(0),
+                accentColor = accent,
+                prevGlyph = "LB",
+                nextGlyph = "RB",
+                onSelect = { idx ->
+                    AboutArcDsSection.entries.getOrNull(idx)?.let(onSelectSection)
                 }
-                ControllerGlyph(button = "RB", tint = accent, scale = 0.80f)
-            }
+            )
         }
+
+        ConsoleHairlineDivider()
 
         if (activeSection == AboutArcDsSection.WHATS_NEW && changelogDigest != null) {
             Row(
@@ -1165,56 +1137,51 @@ internal fun AboutArcDsFullScreenModal(
                     )
                     if (historySections.size > 1) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
+                            ControllerGlyph(button = "LT", tint = accent, scale = 0.72f)
+                            Text(
+                                text = "◄ Newer",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (safeHistoryIdx > 0) theme.textStrong else LauncherColors.TextMuted,
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(theme.cardSurface)
-                                    .border(1.dp, theme.glassBorder, RoundedCornerShape(7.dp))
                                     .consoleClickable(enabled = safeHistoryIdx > 0) {
                                         historyIndex = (safeHistoryIdx - 1).coerceAtLeast(0)
                                         onHapticTick()
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text("◄ Newer", style = MaterialTheme.typography.labelSmall, color = LauncherColors.TextPrimary)
-                            }
-                            Box(
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                            Text(
+                                text = "Older ►",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (safeHistoryIdx < historySections.lastIndex) theme.textStrong else LauncherColors.TextMuted,
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(theme.cardSurface)
-                                    .border(1.dp, theme.glassBorder, RoundedCornerShape(7.dp))
                                     .consoleClickable(enabled = safeHistoryIdx < historySections.lastIndex) {
                                         historyIndex = (safeHistoryIdx + 1).coerceAtMost(historySections.lastIndex)
                                         onHapticTick()
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Text("Older ►", style = MaterialTheme.typography.labelSmall, color = LauncherColors.TextPrimary)
-                            }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                            ControllerGlyph(button = "RT", tint = accent, scale = 0.72f)
                         }
                     }
                 }
 
-                Box(
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(accent.copy(alpha = 0.14f))
-                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                         .consoleClickable {
                             showFullNotes = !showFullNotes
                             onHapticConfirm()
                         }
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
                         .testTag("about_arcds_toggle_full_notes")
                 ) {
+                    ControllerGlyph(button = "Y", tint = accent, scale = 0.72f)
                     Text(
-                        text = if (showFullNotes) "Showing Full Notes" else "Showing Highlights (Tap for All)",
+                        text = if (showFullNotes) "Full Notes (Tap for Highlights)" else "Highlights (Tap for Full Notes)",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = CollectorHudMonoFontFamily,
                             fontWeight = FontWeight.Bold
@@ -1235,9 +1202,8 @@ internal fun AboutArcDsFullScreenModal(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 820.dp),
-                contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp, end = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .widthIn(max = 860.dp),
+                contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp, end = 14.dp)
             ) {
                 if (activeSection == AboutArcDsSection.WHATS_NEW) {
                     if (activeChangelogEntries.isEmpty()) {
@@ -1245,9 +1211,6 @@ internal fun AboutArcDsFullScreenModal(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(theme.cardSurface)
-                                    .border(1.dp, theme.glassBorder, RoundedCornerShape(12.dp))
                                     .padding(18.dp)
                             ) {
                                 Text(
@@ -1261,7 +1224,8 @@ internal fun AboutArcDsFullScreenModal(
                         itemsIndexed(
                             items = activeChangelogEntries,
                             key = { idx, entry -> "chg_${idx}_${entry.headline}" }
-                        ) { _, entry ->
+                        ) { idx, entry ->
+                            val isFocused = idx == safeFocusIdx
                             val badgeColor = when (entry.category) {
                                 ChangelogCategory.ADDED -> LauncherColors.StatusGreen
                                 ChangelogCategory.IMPROVED -> accent
@@ -1269,61 +1233,79 @@ internal fun AboutArcDsFullScreenModal(
                                 ChangelogCategory.REMOVED -> LauncherColors.AccentAmber
                                 ChangelogCategory.OTHER -> LauncherColors.TextSecondary
                             }
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(theme.cardSurface)
-                                    .border(1.dp, theme.glassBorder, RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isFocused) {
+                                                Brush.horizontalGradient(
+                                                    listOf(accent.copy(alpha = 0.20f), accent.copy(alpha = 0.03f))
+                                                )
+                                            } else {
+                                                Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                            }
+                                        )
+                                        .consoleClickable { focusedIndex = idx }
+                                        .padding(end = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(badgeColor.copy(alpha = 0.16f))
-                                            .border(1.dp, badgeColor.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                            .width(3.dp)
+                                            .height(44.dp)
+                                            .background(if (isFocused) accent else Color.Transparent)
+                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text(
-                                            text = entry.category.label.uppercase(),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = CollectorHudMonoFontFamily,
-                                                fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.ExtraBold
-                                            ),
-                                            color = badgeColor
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = entry.category.label.uppercase(),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = CollectorHudMonoFontFamily,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                ),
+                                                color = badgeColor
+                                            )
+                                            Text(
+                                                text = entry.headline,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontFamily = CollectorDisplayFontFamily,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = theme.textStrong,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Clip,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        val bodyText = if (showFullNotes) {
+                                            ChangelogParser.stripMarkdown(entry.detail)
+                                        } else {
+                                            entry.summary
+                                        }
+                                        if (bodyText.isNotBlank() && bodyText != entry.headline) {
+                                            Text(
+                                                text = bodyText,
+                                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                                color = LauncherColors.TextSecondary
+                                            )
+                                        }
                                     }
-                                    Text(
-                                        text = entry.headline,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontFamily = CollectorDisplayFontFamily,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = Color.White,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
                                 }
-                                val bodyText = if (showFullNotes) {
-                                    ChangelogParser.stripMarkdown(entry.detail)
-                                } else {
-                                    entry.summary
-                                }
-                                if (bodyText.isNotBlank() && bodyText != entry.headline) {
-                                    Text(
-                                        text = bodyText,
-                                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
-                                        color = LauncherColors.TextSecondary
-                                    )
+                                if (idx < activeChangelogEntries.lastIndex) {
+                                    ConsoleHairlineDivider()
                                 }
                             }
                         }
@@ -1333,6 +1315,7 @@ internal fun AboutArcDsFullScreenModal(
                         items = ABOUT_ARCDS_CREDITS,
                         key = { idx, item -> "credit_${idx}_${item.title}" }
                     ) { idx, entry ->
+                        val isFocused = idx == safeFocusIdx
                         val showHeader = idx == 0 || ABOUT_ARCDS_CREDITS[idx - 1].section != entry.section
                         val sectionAccent = when (entry.section) {
                             "CONSOLE ARTWORK & VECTOR LOGOS" -> accent
@@ -1342,13 +1325,13 @@ internal fun AboutArcDsFullScreenModal(
                         }
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             if (showHeader) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = if (idx == 0) 2.dp else 8.dp),
+                                        .padding(top = if (idx == 0) 2.dp else 12.dp, bottom = 2.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
@@ -1377,37 +1360,50 @@ internal fun AboutArcDsFullScreenModal(
                                     )
                                 }
                             }
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(ConsolePlateShapes.Control)
-                                    .background(theme.cardSurface)
-                                    .border(1.dp, theme.glassBorder, ConsolePlateShapes.Control)
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = entry.title,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontFamily = CollectorDisplayFontFamily,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = Color.White,
-                                        modifier = Modifier.weight(1f)
+                                    .background(
+                                        if (isFocused) {
+                                            Brush.horizontalGradient(
+                                                listOf(sectionAccent.copy(alpha = 0.20f), sectionAccent.copy(alpha = 0.03f))
+                                            )
+                                        } else {
+                                            Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                        }
                                     )
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(5.dp))
-                                            .background(sectionAccent.copy(alpha = 0.18f))
-                                            .border(1.dp, sectionAccent.copy(alpha = 0.60f), RoundedCornerShape(5.dp))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    .consoleClickable { focusedIndex = idx }
+                                    .padding(end = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height(54.dp)
+                                        .background(if (isFocused) sectionAccent else Color.Transparent)
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Text(
+                                            text = entry.title,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontFamily = CollectorDisplayFontFamily,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = theme.textStrong,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         Text(
                                             text = entry.license,
                                             style = MaterialTheme.typography.labelSmall.copy(
@@ -1418,27 +1414,30 @@ internal fun AboutArcDsFullScreenModal(
                                             color = sectionAccent
                                         )
                                     }
-                                }
-                                Text(
-                                    text = entry.creators,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = LauncherColors.TextPrimary.copy(alpha = 0.92f)
-                                )
-                                Text(
-                                    text = entry.details,
-                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
-                                    color = LauncherColors.TextSecondary
-                                )
-                                if (!entry.source.isNullOrBlank()) {
                                     Text(
-                                        text = entry.source,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = CollectorHudMonoFontFamily,
-                                            fontSize = 10.sp
-                                        ),
-                                        color = accent.copy(alpha = 0.85f)
+                                        text = entry.creators,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = theme.textStrong.copy(alpha = 0.90f)
                                     )
+                                    Text(
+                                        text = entry.details,
+                                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
+                                        color = LauncherColors.TextSecondary
+                                    )
+                                    if (!entry.source.isNullOrBlank()) {
+                                        Text(
+                                            text = entry.source,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = CollectorHudMonoFontFamily,
+                                                fontSize = 10.sp
+                                            ),
+                                            color = accent.copy(alpha = 0.85f)
+                                        )
+                                    }
                                 }
+                            }
+                            if (idx < ABOUT_ARCDS_CREDITS.lastIndex && ABOUT_ARCDS_CREDITS[idx + 1].section == entry.section) {
+                                ConsoleHairlineDivider()
                             }
                         }
                     }
@@ -1451,12 +1450,16 @@ internal fun AboutArcDsFullScreenModal(
             )
         }
 
+        ConsoleHairlineDivider()
         ControllerLegendBar(
             items = buildList {
                 add("LB/RB" to "Section")
-                add("▲▼" to "Scroll")
+                add("▲▼" to "Select")
+                if (activeSection == AboutArcDsSection.WHATS_NEW && historySections.size > 1) {
+                    add("LT/RT" to "Release")
+                }
                 if (activeSection == AboutArcDsSection.WHATS_NEW) {
-                    add("A" to if (showFullNotes) "Highlights" else "Full Notes")
+                    add("A/Y" to if (showFullNotes) "Highlights" else "Full Notes")
                 }
                 add("B" to "Close")
             }

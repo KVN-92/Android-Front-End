@@ -787,8 +787,9 @@ fun ConsoleCoverFlowDeck(
             ) { meta ->
                 if (meta != null) {
                     val logoVariant = LocalConsoleLogoVariant.current
-                    val bundledConsoleLogoRes = remember(meta.consoleId, logoVariant) {
-                        ConsoleBundledArtwork.logoRes(meta.consoleId, logoVariant)
+                    val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
+                    val bundledConsoleLogoRes = remember(meta.consoleId, logoVariant, theme.themePack) {
+                        ConsoleBundledArtwork.logoRes(meta.consoleId, logoVariant, theme.themePack)
                     }
                     val bundledFolderLogoRes = remember(meta.folderArtKey) {
                         ConsoleBundledArtwork.folderLogoRes(meta.folderArtKey)
@@ -805,22 +806,45 @@ fun ConsoleCoverFlowDeck(
                     var loadedAspectRatio by remember(customLogoUrl, bundledLogoRes) {
                         mutableStateOf<Float?>(null)
                     }
-                    val customLogoReq = remember(customLogoUrl, context) {
+                    val (logoTransformation, logoColorFilter) = remember(
+                        logoVariant,
+                        theme.themePack,
+                        isFolderWordmark,
+                        customLogoUrl,
+                        meta.style.primaryAccent,
+                        meta.consoleId,
+                        theme.isLight
+                    ) {
+                        resolveConsoleLogoTransformation(
+                            variant = logoVariant,
+                            isFolderWordmark = isFolderWordmark,
+                            hasCustomLogo = customLogoUrl != null,
+                            accent = theme.readableAccent(meta.style.primaryAccent),
+                            consoleId = meta.consoleId,
+                            onLightSurface = theme.isLight,
+                            themePack = theme.themePack
+                        )
+                    }
+                    val customLogoReq = remember(customLogoUrl, logoTransformation, context) {
                         customLogoUrl?.let { url ->
                             ImageRequest.Builder(context)
                                 .data(url)
                                 .size(640, 200)
                                 .precision(Precision.INEXACT)
+                                .allowHardware(false)
+                                .transformations(logoTransformation)
                                 .crossfade(false)
                                 .build()
                         }
                     }
-                    val bundledLogoReq = remember(bundledLogoRes, context) {
+                    val bundledLogoReq = remember(bundledLogoRes, logoTransformation, context) {
                         bundledLogoRes?.let { resId ->
                             ImageRequest.Builder(context)
                                 .data(resId)
                                 .size(640, 200)
                                 .precision(Precision.INEXACT)
+                                .allowHardware(false)
+                                .transformations(logoTransformation)
                                 .crossfade(false)
                                 .build()
                         }
@@ -831,21 +855,6 @@ fun ConsoleCoverFlowDeck(
                         aspectRatio = loadedAspectRatio ?: defaultAr,
                         isFolderWordmark = isFolderWordmark
                     )
-                    val logoColorFilter = remember(
-                        logoVariant,
-                        isFolderWordmark,
-                        customLogoUrl,
-                        meta.style.primaryAccent,
-                        meta.consoleId
-                    ) {
-                        ConsoleBundledArtwork.resolveLogoColorFilter(
-                            variant = logoVariant,
-                            isFolderWordmark = isFolderWordmark,
-                            hasCustomLogo = customLogoUrl != null,
-                            accent = meta.style.primaryAccent,
-                            consoleId = meta.consoleId
-                        )
-                    }
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,

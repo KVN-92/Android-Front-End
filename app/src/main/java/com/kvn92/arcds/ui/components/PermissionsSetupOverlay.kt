@@ -64,33 +64,35 @@ fun PermissionsSetupOverlay(
 
     val accent = LocalPlatformStyle.current.primaryAccent
     val theme = LocalConsoleTheme.current
-    val isOled = theme.isOled
-    val pageBg = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
+    val pageBg = theme.pageBackground
     val listState = rememberLazyListState()
     val essentialItems = snapshot.items.filter { it.tier == PermissionTier.ESSENTIAL }
     val enhancedItems = snapshot.items.filter { it.tier == PermissionTier.ENHANCED }
+    val canAutoGrant = showShizukuAutoGrant && !snapshot.allGranted
+    val autoGrantFocused = canAutoGrant && focusedIndex == -1
     val continueFocused = focusedIndex == snapshot.items.size
     val readyColor = if (snapshot.allGranted) LauncherColors.StatusGreen else accent
 
     val scrollTargetIndex = when {
+        focusedIndex < 0 -> 0
         focusedIndex < essentialItems.size -> 1 + focusedIndex
         focusedIndex < snapshot.items.size -> 2 + focusedIndex
         else -> 0
     }
     KeepListItemVisible(
         state = listState,
-        focusedIndex = if (focusedIndex < snapshot.items.size) scrollTargetIndex else -1
+        focusedIndex = if (focusedIndex in 0 until snapshot.items.size) scrollTargetIndex else -1
     )
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(pageBg)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 18.dp, vertical = 10.dp)
             .testTag("permissions_fullscreen_page"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Unified 26sp Page Title + Readiness Shield + Optional Shizuku Auto-Grant + Back/Skip Pill
+        // Unified 26sp Page Title + Readiness Status + Optional Shizuku Auto-Grant + Back/Skip Pill
         StylizedPageTitle(
             title = if (isFirstRun) "Console Setup & Permissions" else "Permissions & Readiness",
             accentColor = accent,
@@ -99,22 +101,38 @@ fun PermissionsSetupOverlay(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (showShizukuAutoGrant && !snapshot.allGranted) {
-                        ConsoleActionPillButton(
-                            label = "Auto-Grant (Shizuku)",
-                            accentColor = LauncherColors.StatusGreen,
-                            onClick = onShizukuAutoGrantAll,
+                    if (canAutoGrant) {
+                        Row(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .testTag("permissions_shizuku_auto_grant_button")
-                        )
+                                .clip(ConsolePlateShapes.Control)
+                                .background(
+                                    LauncherColors.StatusGreen.copy(alpha = if (autoGrantFocused) 0.24f else 0.12f)
+                                )
+                                .border(
+                                    width = if (autoGrantFocused) 2.dp else 1.dp,
+                                    color = if (autoGrantFocused) LauncherColors.StatusGreen else LauncherColors.StatusGreen.copy(alpha = 0.55f),
+                                    shape = ConsolePlateShapes.Control
+                                )
+                                .consoleClickable(onClick = onShizukuAutoGrantAll)
+                                .padding(horizontal = 11.dp, vertical = 7.dp)
+                                .testTag("permissions_shizuku_auto_grant_button"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ControllerGlyph(button = "Y", tint = LauncherColors.StatusGreen, scale = 0.78f)
+                            Text(
+                                text = "Auto-Grant (Shizuku)",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (autoGrantFocused) theme.textStrong else LauncherColors.StatusGreen,
+                                maxLines = 1
+                            )
+                        }
                     }
                     Row(
-                        modifier = Modifier
-                            .clip(ConsolePlateShapes.Chip)
-                            .background(readyColor.copy(alpha = 0.16f))
-                            .border(1.dp, readyColor.copy(alpha = 0.65f), ConsolePlateShapes.Chip)
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -154,8 +172,10 @@ fun PermissionsSetupOverlay(
             style = MaterialTheme.typography.bodySmall,
             color = LauncherColors.TextSecondary,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Clip
         )
+
+        ConsoleHairlineDivider()
 
         Box(
             modifier = Modifier
@@ -165,8 +185,7 @@ fun PermissionsSetupOverlay(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+                contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp, end = 14.dp)
             ) {
                 if (essentialItems.isNotEmpty()) {
                     item(key = "tier_essential") {
@@ -181,6 +200,7 @@ fun PermissionsSetupOverlay(
                                 item = perm,
                                 focused = focusedIndex == idx,
                                 accent = accent,
+                                showDivider = idx < essentialItems.lastIndex,
                                 onClick = { onActivatePermission(perm.id) }
                             )
                         }
@@ -191,7 +211,7 @@ fun PermissionsSetupOverlay(
                         TierSectionLabel(
                             text = PermissionTier.ENHANCED.label,
                             accent = accent,
-                            modifier = Modifier.padding(top = 6.dp)
+                            modifier = Modifier.padding(top = 12.dp)
                         )
                     }
                     val baseIdx = essentialItems.size
@@ -201,6 +221,7 @@ fun PermissionsSetupOverlay(
                                 item = perm,
                                 focused = focusedIndex == baseIdx + idx,
                                 accent = accent,
+                                showDivider = idx < enhancedItems.lastIndex,
                                 onClick = { onActivatePermission(perm.id) }
                             )
                         }
@@ -214,6 +235,8 @@ fun PermissionsSetupOverlay(
             )
         }
 
+        ConsoleHairlineDivider()
+
         // Clean Bottom Action Bar
         Row(
             modifier = Modifier
@@ -223,41 +246,44 @@ fun PermissionsSetupOverlay(
             verticalAlignment = Alignment.CenterVertically
         ) {
             ControllerLegendBar(
-                items = listOf(
-                    "A" to "Toggle",
-                    "B" to if (isFirstRun) "Skip" else "Back"
-                )
-            )
-            FocusFrame(
-                focused = continueFocused,
-                onClick = onDismiss,
-                chamferSize = 6.dp,
-                accentColor = if (snapshot.allEssentialGranted) LauncherColors.StatusGreen else accent,
-                surfaceColor = if (continueFocused) accent.copy(alpha = 0.24f) else theme.surface,
-                focusedScale = 1.03f,
-                unfocusedAlpha = 0.96f,
-                modifier = Modifier.testTag("permissions_continue_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isFirstRun) "Continue to Library" else "Done",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = LauncherColors.TextPrimary
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = if (continueFocused) accent else LauncherColors.TextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
+                items = buildList {
+                    add("▲▼" to "Select")
+                    add("A" to "Toggle")
+                    if (canAutoGrant) add("Y" to "Auto-Grant")
+                    add("B" to if (isFirstRun) "Skip" else "Back")
                 }
+            )
+            val continueAccent = if (snapshot.allEssentialGranted) LauncherColors.StatusGreen else accent
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(ConsolePlateShapes.Control)
+                    .background(continueAccent.copy(alpha = if (continueFocused) 0.24f else 0.10f))
+                    .border(
+                        width = if (continueFocused) 2.dp else 1.dp,
+                        color = if (continueFocused) continueAccent else theme.hairlineBorder,
+                        shape = ConsolePlateShapes.Control
+                    )
+                    .consoleClickable(onClick = onDismiss)
+                    .padding(horizontal = 18.dp, vertical = 9.dp)
+                    .testTag("permissions_continue_button"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isFirstRun) "Continue to Library" else "Done",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = theme.textStrong
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = if (continueFocused) continueAccent else LauncherColors.TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
@@ -269,17 +295,25 @@ private fun TierSectionLabel(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
-    Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall.copy(
-            fontFamily = CollectorHudMonoFontFamily,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.9.sp
-        ),
-        color = accent,
-        modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-    )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = text.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.9.sp
+            ),
+            color = accent,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        ConsoleHairlineDivider()
+    }
 }
 
 @Composable
@@ -287,33 +321,44 @@ private fun PermissionRowCard(
     item: LauncherPermissionItem,
     focused: Boolean,
     accent: Color,
+    showDivider: Boolean,
     onClick: () -> Unit
 ) {
     val theme = LocalConsoleTheme.current
     val statusColor = if (item.granted) LauncherColors.StatusGreen else LauncherColors.AccentAmber
-    FocusFrame(
-        focused = focused,
-        onClick = onClick,
-        cornerRadius = 11.dp,
-        accentColor = if (item.granted) LauncherColors.StatusGreen else accent,
-        surfaceColor = theme.surface.copy(alpha = 0.88f),
-        focusedScale = 1.01f,
-        unfocusedAlpha = 0.92f,
-        modifier = Modifier.testTag("permission_row_${item.id.name.lowercase()}")
-    ) {
+    val rowAccent = if (item.granted) LauncherColors.StatusGreen else accent
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .background(
+                    if (focused) {
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(rowAccent.copy(alpha = 0.22f), rowAccent.copy(alpha = 0.04f))
+                        )
+                    } else {
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(Color.Transparent, Color.Transparent)
+                        )
+                    }
+                )
+                .consoleClickable(onClick = onClick)
+                .padding(end = 12.dp)
+                .testTag("permission_row_${item.id.name.lowercase()}"),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(24.dp)
-                    .clip(ConsolePlateShapes.Badge)
-                    .background(statusColor.copy(alpha = if (item.granted) 0.22f else 0.12f))
-                    .border(1.dp, statusColor.copy(alpha = 0.72f), ConsolePlateShapes.Badge),
+                    .padding(vertical = 8.dp)
+                    .size(width = 3.dp, height = 38.dp)
+                    .background(if (focused) rowAccent else Color.Transparent)
+            )
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(statusColor.copy(alpha = if (item.granted) 0.20f else 0.10f)),
                 contentAlignment = Alignment.Center
             ) {
                 if (item.granted) {
@@ -333,7 +378,9 @@ private fun PermissionRowCard(
                 }
             }
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
@@ -342,16 +389,16 @@ private fun PermissionRowCard(
                         fontFamily = CollectorDisplayFontFamily,
                         fontWeight = FontWeight.Bold
                     ),
-                    color = LauncherColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = theme.textStrong,
+                    maxLines = 2,
+                    overflow = TextOverflow.Clip
                 )
                 Text(
                     text = if (item.granted) item.reason else "${item.reason} ${item.flipHint}",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (item.granted) LauncherColors.TextMuted else LauncherColors.TextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 3,
+                    overflow = TextOverflow.Clip
                 )
             }
             ConsoleMechanicalSwitch(
@@ -360,6 +407,9 @@ private fun PermissionRowCard(
                 onLabel = "READY",
                 offLabel = "ENABLE"
             )
+        }
+        if (showDivider) {
+            ConsoleHairlineDivider()
         }
     }
 }

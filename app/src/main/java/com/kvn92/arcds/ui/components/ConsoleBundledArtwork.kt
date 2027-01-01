@@ -54,6 +54,41 @@ object ConsoleBundledArtwork {
         "virtualboy"
     )
 
+    /**
+     * Authentic colored console wordmarks whose lettering is predominantly white/silver ink
+     * and therefore loses readability on bright Light theme canvases unless outlined thinly in black.
+     */
+    private val LIGHT_INK_COLORED_LOGO_IDS: Set<String> = setOf(
+        "3ds",
+        "dreamcast",
+        "nds",
+        "ngp",
+        "ngpc",
+        "ps2",
+        "ps3",
+        "psp",
+        "psvita",
+        "psx",
+        "saturn",
+        "wii",
+        "wonderswan",
+        "xbox360"
+    )
+
+    enum class LogoContrastOutline {
+        NONE,
+        THIN_BLACK,
+        THIN_WHITE
+    }
+
+    data class ConsoleLogoRenderSpec(
+        val effectiveVariant: ConsoleLogoVariant,
+        val outline: LogoContrastOutline,
+        val foregroundTintArgb: Int? = null,
+        val applyDarkInkLift: Boolean = false,
+        val colorFilter: ColorFilter? = null
+    )
+
     internal val DARK_INK_PIXEL_LIFT_MATRIX: androidx.compose.ui.graphics.ColorMatrix by lazy {
         val saturation = 1.22f
         val gain = 1.14f
@@ -69,10 +104,6 @@ object ConsoleBundledArtwork {
                 0f, 0f, 0f, 1f, 0f
             )
         )
-    }
-
-    private val DARK_INK_PIXEL_LIFT_FILTER: ColorFilter by lazy {
-        ColorFilter.colorMatrix(DARK_INK_PIXEL_LIFT_MATRIX)
     }
 
     fun normalizeConsoleId(consoleId: String?): String {
@@ -91,7 +122,7 @@ object ConsoleBundledArtwork {
     /**
      * All background lighting/halos behind console logos are permanently disabled across the UI.
      * Readability for dark-ink colored logos and stealth black logos is handled directly on logo
-     * pixels via [resolveLogoColorFilter].
+     * pixels via [resolveLogoRenderSpec].
      */
     fun needsDarkInkContrastHalo(
         consoleId: String?,
@@ -100,7 +131,7 @@ object ConsoleBundledArtwork {
 
     /**
      * Returns true when a bundled [ConsoleLogoVariant.COLORED] wordmark contains dark/black or
-     * deep-navy strokes that receive a subtle pixel-level brightness & saturation lift on OLED.
+     * deep-navy strokes that risk disappearing on dark/OLED surfaces.
      */
     fun needsDarkInkPixelLift(
         consoleId: String?,
@@ -110,16 +141,141 @@ object ConsoleBundledArtwork {
         normalizeConsoleId(consoleId) in DARK_INK_COLORED_LOGO_IDS
 
     /**
-     * Resolves the Compose [ColorFilter] for the active [ConsoleLogoVariant]:
-     * - On light surfaces ([onLightSurface] == true): monochrome `WHITE` and `BLACK` logos tint to
-     *   crisp dark-slate ink (`#0F172A`) so they never vanish, and `COLORED` logos skip the OLED
-     *   pixel lift to preserve authentic contrast.
-     * - [ConsoleLogoVariant.BLACK]: tints the monochrome logo in stealth dark graphite
-     *   ([STEALTH_GRAPHITE_LOGO_TINT]) on dark/OLED surfaces with zero halo.
-     * - [ConsoleLogoVariant.WHITE]: tints the monochrome logo crisp pure white (`ColorFilter.tint(Color.White)`).
-     * - [ConsoleLogoVariant.COLORED]: applies [DARK_INK_PIXEL_LIFT_FILTER] to dark-ink colored
-     *   wordmarks on dark/OLED, tints monochrome folder wordmarks (`ALL GAMES`, `FAVOURITES`, `RECENT`)
-     *   with [accent], and leaves bright multi-color logos untouched (`null`).
+     * Returns true when a bundled [ConsoleLogoVariant.COLORED] wordmark contains predominantly
+     * white/silver ink strokes that risk disappearing on light surfaces.
+     */
+    fun needsLightInkBlackOutline(
+        consoleId: String?,
+        variant: ConsoleLogoVariant
+    ): Boolean = variant == ConsoleLogoVariant.COLORED &&
+        coloredLogoRes(consoleId) != null &&
+        normalizeConsoleId(consoleId) in LIGHT_INK_COLORED_LOGO_IDS
+
+    /**
+     * Resolves the effective console/folder logo treatment and smart contrast outline strictly from
+     * the requested [variant] and active [themePack] (`AUTO` -> White on OLED, Colored on Dark,
+     * Black on Light):
+     * - High-contrast defaults (`White` on OLED/Dark, `Black` on Light, well-contrasted `Colored`)
+     *   draw with NO outline (`LogoContrastOutline.NONE`).
+     * - Low-contrast pairings receive a crisp thin perimeter contour:
+     *   - `White` on Light -> true white fill + `THIN_BLACK` border.
+     *   - White-ink `Colored` on Light -> `THIN_BLACK` border.
+     *   - `Black` on OLED/Dark -> true stealth black fill (`#080A0F`) + `THIN_WHITE` border.
+     *   - Dark-ink `Colored` on OLED/Dark -> `THIN_WHITE` border.
+     *
+     * Note: When an outline is drawn, [foregroundTintArgb] is baked inside the Coil transformation
+     * and [colorFilter] is left `null` so Compose never tints over the contrast outline itself.
+     */
+    fun resolveLogoRenderSpec(
+        variant: ConsoleLogoVariant,
+        themePack: com.kvn92.arcds.data.model.ConsoleThemePack = com.kvn92.arcds.data.model.ConsoleThemePack.DARK,
+        consoleId: String? = null,
+        isFolderWordmark: Boolean = false,
+        hasCustomLogo: Boolean = false,
+        accent: Color = Color.White,
+        onLightSurface: Boolean = themePack == com.kvn92.arcds.data.model.ConsoleThemePack.LIGHT
+    ): ConsoleLogoRenderSpec {
+        val effective = variant.resolveForTheme(themePack)
+        val normalizedId = normalizeConsoleId(consoleId)
+        val stealthBlackArgb = 0xFF080A0F.toInt()
+        val pureWhiteArgb = 0xFFFFFFFF.toInt()
+        val lightSurfaceBlackArgb = 0xFF0B0F19.toInt()
+
+        if (hasCustomLogo) {
+            return when {
+                effective == ConsoleLogoVariant.WHITE && onLightSurface -> ConsoleLogoRenderSpec(
+                    effectiveVariant = effective,
+                    outline = LogoContrastOutline.THIN_BLACK,
+                    foregroundTintArgb = pureWhiteArgb,
+                    colorFilter = null
+                )
+                effective == ConsoleLogoVariant.BLACK && !onLightSurface -> ConsoleLogoRenderSpec(
+                    effectiveVariant = effective,
+                    outline = LogoContrastOutline.THIN_WHITE,
+                    foregroundTintArgb = stealthBlackArgb,
+                    colorFilter = null
+                )
+                else -> ConsoleLogoRenderSpec(
+                    effectiveVariant = effective,
+                    outline = LogoContrastOutline.NONE,
+                    colorFilter = null
+                )
+            }
+        }
+
+        if (onLightSurface) {
+            return when (effective) {
+                ConsoleLogoVariant.BLACK -> ConsoleLogoRenderSpec(
+                    effectiveVariant = effective,
+                    outline = LogoContrastOutline.NONE,
+                    colorFilter = ColorFilter.tint(Color(lightSurfaceBlackArgb))
+                )
+                ConsoleLogoVariant.WHITE -> ConsoleLogoRenderSpec(
+                    effectiveVariant = effective,
+                    outline = LogoContrastOutline.THIN_BLACK,
+                    foregroundTintArgb = pureWhiteArgb,
+                    colorFilter = null
+                )
+                ConsoleLogoVariant.COLORED,
+                ConsoleLogoVariant.AUTO -> when {
+                    isFolderWordmark -> ConsoleLogoRenderSpec(
+                        effectiveVariant = ConsoleLogoVariant.COLORED,
+                        outline = LogoContrastOutline.NONE,
+                        colorFilter = ColorFilter.tint(accent, BlendMode.SrcIn)
+                    )
+                    normalizedId in LIGHT_INK_COLORED_LOGO_IDS -> ConsoleLogoRenderSpec(
+                        effectiveVariant = ConsoleLogoVariant.COLORED,
+                        outline = LogoContrastOutline.THIN_BLACK,
+                        foregroundTintArgb = null,
+                        colorFilter = null
+                    )
+                    else -> ConsoleLogoRenderSpec(
+                        effectiveVariant = ConsoleLogoVariant.COLORED,
+                        outline = LogoContrastOutline.NONE,
+                        colorFilter = null
+                    )
+                }
+            }
+        }
+
+        return when (effective) {
+            ConsoleLogoVariant.WHITE -> ConsoleLogoRenderSpec(
+                effectiveVariant = effective,
+                outline = LogoContrastOutline.NONE,
+                colorFilter = ColorFilter.tint(Color.White)
+            )
+            ConsoleLogoVariant.BLACK -> ConsoleLogoRenderSpec(
+                effectiveVariant = effective,
+                outline = LogoContrastOutline.THIN_WHITE,
+                foregroundTintArgb = stealthBlackArgb,
+                colorFilter = null
+            )
+            ConsoleLogoVariant.COLORED,
+            ConsoleLogoVariant.AUTO -> when {
+                isFolderWordmark -> ConsoleLogoRenderSpec(
+                    effectiveVariant = ConsoleLogoVariant.COLORED,
+                    outline = LogoContrastOutline.NONE,
+                    colorFilter = ColorFilter.tint(accent, BlendMode.SrcIn)
+                )
+                normalizedId in DARK_INK_COLORED_LOGO_IDS -> ConsoleLogoRenderSpec(
+                    effectiveVariant = ConsoleLogoVariant.COLORED,
+                    outline = LogoContrastOutline.THIN_WHITE,
+                    foregroundTintArgb = null,
+                    applyDarkInkLift = false,
+                    colorFilter = null
+                )
+                else -> ConsoleLogoRenderSpec(
+                    effectiveVariant = ConsoleLogoVariant.COLORED,
+                    outline = LogoContrastOutline.NONE,
+                    colorFilter = null
+                )
+            }
+        }
+    }
+
+    /**
+     * Resolves the Compose [ColorFilter] for the active [ConsoleLogoVariant], delegating directly
+     * to [resolveLogoRenderSpec] so outline-backed logos never get over-tinted by Compose.
      */
     fun resolveLogoColorFilter(
         variant: ConsoleLogoVariant,
@@ -127,29 +283,19 @@ object ConsoleBundledArtwork {
         hasCustomLogo: Boolean,
         accent: Color,
         consoleId: String? = null,
-        onLightSurface: Boolean = false
-    ): ColorFilter? {
-        if (hasCustomLogo) return null
-        if (onLightSurface) {
-            return when (variant) {
-                ConsoleLogoVariant.WHITE,
-                ConsoleLogoVariant.BLACK -> ColorFilter.tint(Color(0xFF0F172A))
-                ConsoleLogoVariant.COLORED -> when {
-                    isFolderWordmark -> ColorFilter.tint(accent, BlendMode.SrcIn)
-                    else -> null
-                }
-            }
-        }
-        return when (variant) {
-            ConsoleLogoVariant.BLACK -> ColorFilter.tint(STEALTH_GRAPHITE_LOGO_TINT)
-            ConsoleLogoVariant.WHITE -> ColorFilter.tint(Color.White)
-            ConsoleLogoVariant.COLORED -> when {
-                isFolderWordmark -> ColorFilter.tint(accent, BlendMode.SrcIn)
-                needsDarkInkPixelLift(consoleId, variant) -> DARK_INK_PIXEL_LIFT_FILTER
-                else -> null
-            }
-        }
-    }
+        onLightSurface: Boolean = false,
+        themePack: com.kvn92.arcds.data.model.ConsoleThemePack =
+            if (onLightSurface) com.kvn92.arcds.data.model.ConsoleThemePack.LIGHT
+            else com.kvn92.arcds.data.model.ConsoleThemePack.DARK
+    ): ColorFilter? = resolveLogoRenderSpec(
+        variant = variant,
+        themePack = themePack,
+        consoleId = consoleId,
+        isFolderWordmark = isFolderWordmark,
+        hasCustomLogo = hasCustomLogo,
+        accent = accent,
+        onLightSurface = onLightSurface
+    ).colorFilter
 
     @DrawableRes
     fun hardwareArtRes(consoleId: String?): Int? = when (normalizeConsoleId(consoleId)) {
@@ -214,9 +360,11 @@ object ConsoleBundledArtwork {
     @DrawableRes
     fun logoRes(
         consoleId: String?,
-        variant: ConsoleLogoVariant = ConsoleLogoVariant.COLORED
-    ): Int? = when (variant) {
-        ConsoleLogoVariant.COLORED -> coloredLogoRes(consoleId) ?: whiteLogoRes(consoleId)
+        variant: ConsoleLogoVariant = ConsoleLogoVariant.AUTO,
+        themePack: com.kvn92.arcds.data.model.ConsoleThemePack = com.kvn92.arcds.data.model.ConsoleThemePack.DARK
+    ): Int? = when (variant.resolveForTheme(themePack)) {
+        ConsoleLogoVariant.COLORED,
+        ConsoleLogoVariant.AUTO -> coloredLogoRes(consoleId) ?: whiteLogoRes(consoleId)
         ConsoleLogoVariant.WHITE,
         ConsoleLogoVariant.BLACK -> whiteLogoRes(consoleId)
     }

@@ -162,9 +162,30 @@ enum class AnimatedBackgroundStyle(val displayName: String, val description: Str
  * Console brand logo color treatment selectable under Settings -> Appearance.
  */
 enum class ConsoleLogoVariant(val displayName: String, val description: String) {
+    AUTO("Auto (Match Theme)", "White on OLED, Colored on Dark, and Black on Light"),
     COLORED("Colored", "Authentic multi-color official console brand logos"),
     WHITE("White", "Clean monochrome white wordmarks for high OLED contrast"),
-    BLACK("Black", "Matte-black stealth wordmarks backed by a subtle luminous OLED halo")
+    BLACK("Black", "Matte-black stealth wordmarks backed by smart contrast outlines");
+
+    val label: String get() = displayName
+    val subtitle: String get() = description
+
+    fun resolveForTheme(themePack: ConsoleThemePack): ConsoleLogoVariant = when (this) {
+        AUTO -> when (themePack) {
+            ConsoleThemePack.OLED -> WHITE
+            ConsoleThemePack.DARK -> COLORED
+            ConsoleThemePack.LIGHT -> BLACK
+        }
+        else -> this
+    }
+
+    companion object {
+        fun fromStored(raw: String?): ConsoleLogoVariant {
+            val normalized = raw?.trim()?.uppercase()
+            if (normalized.isNullOrEmpty()) return AUTO
+            return entries.firstOrNull { it.name.equals(normalized, ignoreCase = true) } ?: AUTO
+        }
+    }
 }
 
 /**

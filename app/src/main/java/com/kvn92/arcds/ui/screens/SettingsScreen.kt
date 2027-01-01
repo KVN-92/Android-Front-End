@@ -102,8 +102,6 @@ import com.kvn92.arcds.viewmodel.SettingsUiState
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 
-private val SETTINGS_CONTROL_CAPSULE_WIDTH = 160.dp
-
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
@@ -121,7 +119,6 @@ fun SettingsScreen(
     val visibleCategories = uiState.visibleCategories
     val visibleSections = uiState.visibleSections
     val rowPresentations = uiState.rowPresentations
-    val focusedPresentation = uiState.focusedRowPresentation
 
     val hasTopSummaryBanner = uiState.selectedCategory == SettingsCategory.EMULATORS
     val focusedSectionIndex = visibleSections.indexOfFirst { uiState.focusedRow in it.rows }.coerceAtLeast(0)
@@ -195,135 +192,102 @@ fun SettingsScreen(
     Box(
         modifier = modifier.fillMaxSize()
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
         ) {
-            // Header with Category Breadcrumb + Quick Settings Search (`Y`) Pill
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                StylizedPageTitle(
-                    title = "Settings",
-                    accentColor = accent,
-                    trailing = {
-                        Row(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .heightIn(min = 38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(theme.cardSurface)
-                                .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
-                                .consoleClickable { onEvent(SettingsUiEvent.OpenSearch) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                .testTag("settings_search_button"),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = "Search Settings",
-                                tint = accent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Search",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = CollectorDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = LauncherColors.TextPrimary
-                            )
-                            ControllerGlyph(
-                                button = "Y",
-                                tint = accent,
-                                scale = 0.76f
-                            )
-                        }
-                    }
-                )
-
-                uiState.displayState.readinessMessage?.let { message ->
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LauncherColors.AccentAmber,
-                        modifier = Modifier.padding(horizontal = 2.dp)
+            val expandedRailWidth = maxWidth * 0.27f
+            val collapsedRailWidth = maxOf(maxWidth * 0.088f, 52.dp)
+            val railWidth by animateDpAsState(
+                targetValue = if (isRailExpanded) expandedRailWidth else collapsedRailWidth,
+                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+                label = "settingsRailWidth"
+            )
+            val railCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
+            val railEdgeFocus by animateFloatAsState(
+                targetValue = if (isRailExpanded) 1f else 0f,
+                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+                label = "settingsRailEdgeFocus"
+            )
+            val railSurfaceBrush = remember(theme.cardSurfaceStrong, theme.isOled, theme.isLight) {
+                when {
+                    theme.isOled -> Brush.horizontalGradient(
+                        listOf(Color(0xFF000000).copy(alpha = 0.86f), Color(0xFF06090F).copy(alpha = 0.72f))
+                    )
+                    theme.isLight -> Brush.horizontalGradient(
+                        listOf(Color(0xF5F8FAFC), Color(0xEEF1F5F9))
+                    )
+                    else -> Brush.horizontalGradient(
+                        listOf(theme.glassSurfaceStrong.copy(alpha = 0.74f), theme.glassSurfaceStrong.copy(alpha = 0.44f))
                     )
                 }
             }
 
-            // Two-Pane Console System Menu: 8 (+1 Developer) Curved Left Rail + Grouped Jewel-Glass Right Cards
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                val expandedRailWidth = maxWidth * 0.29f
-                val collapsedRailWidth = maxOf(maxWidth * 0.095f, 52.dp)
-                val railWidth by animateDpAsState(
-                    targetValue = if (isRailExpanded) expandedRailWidth else collapsedRailWidth,
-                    animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
-                    label = "settingsRailWidth"
-                )
-                val railCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
-                val railEdgeFocus by animateFloatAsState(
-                    targetValue = if (isRailExpanded) 1f else 0f,
-                    animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
-                    label = "settingsRailEdgeFocus"
-                )
-                val railSurfaceBrush = remember(theme.cardSurfaceStrong, theme.isOled) {
-                    if (theme.isOled) {
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color(0xFF000000).copy(alpha = 0.80f),
-                                Color(0xFF06090F).copy(alpha = 0.62f)
-                            )
-                        )
-                    } else {
-                        Brush.horizontalGradient(
-                            listOf(
-                                theme.glassSurfaceStrong.copy(alpha = 0.66f),
-                                theme.glassSurfaceStrong.copy(alpha = 0.36f)
-                            )
-                        )
-                    }
-                }
+            val crashCount = uiState.developerLogs.count { it.severity == DeveloperLogSeverity.CRASH }
+            val highPerfAlert = uiState.performanceSnapshot.latest?.health == PerformanceHealthStatus.HIGH
 
-                val crashCount = uiState.developerLogs.count { it.severity == DeveloperLogSeverity.CRASH }
-                val highPerfAlert = uiState.performanceSnapshot.latest?.health == PerformanceHealthStatus.HIGH
-
-                Row(modifier = Modifier.fillMaxSize()) {
-                    // Left Categories Rail (8 focused tabs, +9 Developer when unlocked)
-                    Box(
+            Row(modifier = Modifier.fillMaxSize()) {
+                // Full-height top-to-bottom 14dp curved left rail with title integrated inside top
+                Box(
+                    modifier = Modifier
+                        .width(railWidth)
+                        .fillMaxHeight()
+                        .clip(railCurveShape)
+                        .background(railSurfaceBrush)
+                        .drawWithContent {
+                            drawContent()
+                            drawRightCurvedHighlight(
+                                curveDepthPx = 14.dp.toPx(),
+                                color = accent.copy(alpha = 0.42f + 0.46f * railEdgeFocus),
+                                strokeWidthPx = (1.1.dp + 0.75.dp * railEdgeFocus).toPx()
+                            )
+                        }
+                        .testTag("settings_rail_divider")
+                ) {
+                    Column(
                         modifier = Modifier
-                            .width(railWidth)
-                            .fillMaxHeight()
-                            .clip(railCurveShape)
-                            .background(railSurfaceBrush)
-                            .drawWithContent {
-                                drawContent()
-                                drawRightCurvedHighlight(
-                                    curveDepthPx = 14.dp.toPx(),
-                                    color = accent.copy(alpha = 0.42f + 0.46f * railEdgeFocus),
-                                    strokeWidthPx = (1.1.dp + 0.75.dp * railEdgeFocus).toPx()
+                            .fillMaxSize()
+                            .padding(top = 12.dp, bottom = 10.dp)
+                            .testTag("settings_category_rail")
+                    ) {
+                        // Title docked cleanly inside top of curved rail
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 16.dp, bottom = 8.dp),
+                            contentAlignment = if (isRailExpanded) Alignment.CenterStart else Alignment.Center
+                        ) {
+                            if (expandedContentAlpha > 0.08f) {
+                                Text(
+                                    text = "SETTINGS",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = CollectorDisplayFontFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 1.6.sp
+                                    ),
+                                    color = theme.textStrong,
+                                    maxLines = 1,
+                                    modifier = Modifier.graphicsLayer { alpha = expandedContentAlpha }
+                                )
+                            } else {
+                                Text(
+                                    text = "S",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = CollectorDisplayFontFamily,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = accent
                                 )
                             }
-                            .testTag("settings_rail_divider")
-                    ) {
+                        }
+                        com.kvn92.arcds.ui.components.ConsoleHairlineDivider(insetStart = 10.dp, insetEnd = 16.dp)
+
                         Column(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(top = 4.dp, bottom = 6.dp)
-                                .testTag("settings_category_rail"),
-                            verticalArrangement = Arrangement.spacedBy(
-                                space = 2.dp,
-                                alignment = Alignment.CenterVertically
-                            )
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                         ) {
                             visibleCategories.forEach { category ->
                                 val interactionSource = remember { MutableInteractionSource() }
@@ -386,8 +350,8 @@ fun SettingsScreen(
                                             if (highlightAlpha > 0.01f) {
                                                 Brush.horizontalGradient(
                                                     colorStops = arrayOf(
-                                                        0.0f to accent.copy(alpha = 0.30f * highlightAlpha),
-                                                        0.55f to accent.copy(alpha = 0.10f * highlightAlpha),
+                                                        0.0f to accent.copy(alpha = (if (theme.isLight) 0.18f else 0.30f) * highlightAlpha),
+                                                        0.55f to accent.copy(alpha = 0.08f * highlightAlpha),
                                                         1.0f to Color.Transparent
                                                     )
                                                 )
@@ -407,8 +371,7 @@ fun SettingsScreen(
                                             modifier = Modifier
                                                 .align(Alignment.CenterStart)
                                                 .width(3.dp)
-                                                .height(20.dp)
-                                                .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
+                                                .height(22.dp)
                                                 .background(accent.copy(alpha = 0.95f * highlightAlpha))
                                         )
                                     }
@@ -429,7 +392,7 @@ fun SettingsScreen(
                                                     Icon(
                                                         imageVector = resolveSettingsCategoryIcon(category),
                                                         contentDescription = category.label,
-                                                        tint = if (highlighted) theme.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.70f),
+                                                        tint = if (highlighted) theme.textStrong else theme.textSecondary.copy(alpha = 0.72f),
                                                         modifier = Modifier.size(iconSize)
                                                     )
                                                     Text(
@@ -438,9 +401,9 @@ fun SettingsScreen(
                                                             focusProgress = expandedPopProgress,
                                                             highlighted = highlighted
                                                         ),
-                                                        color = if (highlighted) theme.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.72f),
+                                                        color = if (highlighted) theme.textStrong else theme.textSecondary.copy(alpha = 0.76f),
                                                         maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
+                                                        overflow = TextOverflow.Clip,
                                                         modifier = Modifier.weight(1f, fill = false)
                                                     )
                                                 }
@@ -477,7 +440,7 @@ fun SettingsScreen(
                                             Icon(
                                                 imageVector = resolveSettingsCategoryIcon(category),
                                                 contentDescription = category.label,
-                                                tint = if (highlighted) accent else LauncherColors.TextSecondary.copy(alpha = 0.56f),
+                                                tint = if (highlighted) accent else theme.textSecondary.copy(alpha = 0.56f),
                                                 modifier = Modifier.size(iconSize)
                                             )
                                             if (category == SettingsCategory.SYSTEM && uiState.hasAppUpdateAvailable) {
@@ -514,13 +477,75 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
 
-                    // Right Content Pane: Grouped Jewel-Glass Cards
+                // Right Content Pane: Box-Free, Zero-Cutoff Hairline-Divided Open List
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .graphicsLayer { alpha = rightPaneAlpha }
+                ) {
+                    // Unboxed compact header row: active category title + readiness alert + [Y] Search
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = uiState.selectedCategory.label,
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = theme.textStrong,
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip
+                            )
+                            uiState.displayState.readinessMessage?.let { message ->
+                                Text(
+                                    text = message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LauncherColors.AccentAmber,
+                                    maxLines = 2
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .consoleClickable { onEvent(SettingsUiEvent.OpenSearch) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("settings_search_button"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search Settings",
+                                tint = accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Search",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = theme.textPrimary
+                            )
+                            ControllerGlyph(button = "Y", tint = accent, scale = 0.76f)
+                        }
+                    }
+                    com.kvn92.arcds.ui.components.ConsoleHairlineDivider(insetStart = 18.dp, insetEnd = 18.dp)
+
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .graphicsLayer { alpha = rightPaneAlpha }
+                            .fillMaxWidth()
                     ) {
                         LazyColumn(
                             state = contentListState,
@@ -528,12 +553,12 @@ fun SettingsScreen(
                                 .fillMaxSize()
                                 .testTag("settings_content_pane"),
                             contentPadding = PaddingValues(
-                                start = 12.dp,
-                                end = 16.dp,
+                                start = 10.dp,
+                                end = 18.dp,
                                 top = 4.dp,
-                                bottom = 14.dp
+                                bottom = if (showFloatingPrompts) 42.dp else 18.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (uiState.selectedCategory == SettingsCategory.EMULATORS) {
                                 item(key = "emulators_readiness_banner") {
@@ -586,21 +611,12 @@ fun SettingsScreen(
                         ConsoleLazyColumnScrollbar(
                             state = contentListState,
                             accentColor = accent,
-                            bottomPadding = 10.dp,
+                            bottomPadding = if (showFloatingPrompts) 36.dp else 10.dp,
                             modifier = Modifier.align(Alignment.CenterEnd)
                         )
                     }
                 }
             }
-
-            // Pinned Bottom Description Dock (navigationBarsPadding-safe, zero vertical jump)
-            SettingsBottomDescriptionDock(
-                presentation = focusedPresentation,
-                isContentFocused = uiState.paneFocus == SettingsPaneFocus.CONTENT,
-                selectedCategory = uiState.selectedCategory,
-                accent = accent,
-                reserveFloatingPromptsSpace = showFloatingPrompts
-            )
         }
 
         // ─────────────────────────────────────────────────────────────────────
@@ -947,83 +963,54 @@ private fun SettingsGroupedSectionCard(
     onEvent: (SettingsUiEvent) -> Unit
 ) {
     val theme = LocalConsoleTheme.current
-    val cardShape = RoundedCornerShape(14.dp)
     val containsFocus = focusedRow != null && focusedRow in section.rows
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("settings_subsection_${section.id.name.lowercase()}"),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(top = 6.dp)
+            .testTag("settings_subsection_${section.id.name.lowercase()}")
     ) {
-        // Section Eyebrow Header
+        // Light uppercase section eyebrow header (zero card container!)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = resolveSettingsSubSectionIcon(section.id),
-                contentDescription = null,
-                tint = if (containsFocus) accent else accent.copy(alpha = 0.78f),
-                modifier = Modifier.size(15.dp)
-            )
             Text(
                 text = section.title.uppercase(),
-                style = MaterialTheme.typography.labelMedium.copy(
+                style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = CollectorDisplayFontFamily,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.sp,
-                    letterSpacing = 1.15.sp
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    letterSpacing = 1.2.sp
                 ),
-                color = if (containsFocus) accent else LauncherColors.TextSecondary,
+                color = if (containsFocus) accent else accent.copy(alpha = 0.72f),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Clip
             )
         }
 
-        // Jewel-Glass Section Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(cardShape)
-                .background(theme.cardSurface)
-                .border(
-                    width = 1.dp,
-                    color = if (containsFocus) accent.copy(alpha = 0.36f) else theme.glassBorder,
-                    shape = cardShape
+        section.rows.forEach { row ->
+            val presentation = rowPresentations[row]
+            if (presentation != null) {
+                SettingsOpenOptionRow(
+                    presentation = presentation,
+                    focused = focusedRow == row,
+                    accent = accent,
+                    onActivate = { onEvent(SettingsUiEvent.ActivateRow(row)) },
+                    onStep = { forward -> onEvent(SettingsUiEvent.StepRow(row, forward)) },
+                    onResetCustomFolder = { onEvent(SettingsUiEvent.RequestResetCustomFolder(row)) }
                 )
-        ) {
-            section.rows.forEachIndexed { idx, row ->
-                val presentation = rowPresentations[row]
-                if (presentation != null) {
-                    SettingsGlassOptionRow(
-                        presentation = presentation,
-                        focused = focusedRow == row,
-                        accent = accent,
-                        onActivate = { onEvent(SettingsUiEvent.ActivateRow(row)) },
-                        onStep = { forward -> onEvent(SettingsUiEvent.StepRow(row, forward)) },
-                        onResetCustomFolder = { onEvent(SettingsUiEvent.RequestResetCustomFolder(row)) }
-                    )
-                    if (idx < section.rows.lastIndex) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 56.dp, end = 14.dp)
-                                .height(1.dp)
-                                .background(theme.glassBorder.copy(alpha = 0.45f))
-                        )
-                    }
-                }
             }
         }
     }
 }
 
 @Composable
-private fun SettingsGlassOptionRow(
+private fun SettingsOpenOptionRow(
     presentation: SettingsRowPresentation,
     focused: Boolean,
     accent: Color,
@@ -1032,360 +1019,119 @@ private fun SettingsGlassOptionRow(
     onResetCustomFolder: () -> Unit
 ) {
     val theme = LocalConsoleTheme.current
-    val reduceMotion = LocalReduceMotion.current
-    val animDurationMs = if (reduceMotion) 0 else 150
-    val focusProgress by animateFloatAsState(
-        targetValue = if (focused) 1f else 0f,
-        animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
-        label = "settingsGlassRowFocus_${presentation.row.name}"
-    )
-
-    val rowBgAlpha = (if (theme.isOled) 0.16f else 0.12f) * focusProgress
-    val capsuleShape = ConsolePlateShapes.Control
-    val capsuleFill = theme.cardSurfaceStrong
-    val capsuleBorderColor = if (focused) accent else LauncherColors.TextPrimary.copy(alpha = 0.20f)
-    val capsuleBorderWidth = if (focused) 1.5.dp else 1.dp
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .background(if (rowBgAlpha > 0.004f) accent.copy(alpha = rowBgAlpha) else Color.Transparent)
-            .consoleClickable(onClick = onActivate)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-            .testTag("settings_row_${presentation.row.name.lowercase()}"),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Leading 32dp Semantic Icon Plate
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(
-                    if (focused) accent.copy(alpha = 0.24f) else accent.copy(alpha = 0.11f)
-                )
-                .border(
-                    width = 1.dp,
-                    color = if (focused) accent.copy(alpha = 0.72f) else accent.copy(alpha = 0.24f),
-                    shape = RoundedCornerShape(9.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = resolveSettingsRowIcon(presentation.iconKey),
-                contentDescription = null,
-                tint = if (focused) LocalConsoleTheme.current.textStrong else accent,
-                modifier = Modifier.size(17.dp)
-            )
-        }
-
-        // Fixed Single-Line Title + Optional Muted Subtitle / Inline Progress
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = presentation.title,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = CollectorDisplayFontFamily,
-                    fontSize = 13.8.sp,
-                    fontWeight = if (focused) FontWeight.ExtraBold else FontWeight.SemiBold
-                ),
-                color = if (focused) LocalConsoleTheme.current.textStrong else LauncherColors.TextPrimary.copy(alpha = 0.92f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            val inlineProgress = (presentation.control as? SettingsControlKind.Stepper)?.inlineProgress
-            if (inlineProgress != null) {
-                ConsoleSegmentedBar(
-                    progress = inlineProgress,
-                    accentColor = if (focused) accent else accent.copy(alpha = 0.65f),
-                    segments = 14,
-                    height = 4.dp,
-                    modifier = Modifier
-                        .fillMaxWidth(0.68f)
-                        .padding(top = 2.dp)
-                )
-            } else if (!presentation.subtitle.isNullOrBlank()) {
-                Text(
-                    text = presentation.subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 11.2.sp,
-                        lineHeight = 14.sp
-                    ),
-                    color = if (focused) {
-                        LauncherColors.TextSecondary.copy(alpha = 0.94f)
-                    } else {
-                        LauncherColors.TextMuted
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        if (presentation.hasCustomFolderOverride) {
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .consoleClickable(onClick = onResetCustomFolder)
-                    .testTag("settings_reset_custom_folder_${presentation.row.name.lowercase()}"),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .height(30.dp)
-                        .clip(capsuleShape)
-                        .background(LauncherColors.AccentAmber.copy(alpha = 0.14f))
-                        .border(1.dp, LauncherColors.AccentAmber.copy(alpha = 0.58f), capsuleShape)
-                        .padding(horizontal = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ControllerGlyph(
-                        button = "X",
-                        actionLabel = "Reset",
-                        tint = LauncherColors.AccentAmber
-                    )
-                }
-            }
-        }
-
-        // Right-Aligned Uniform Control Capsule
-        when (val control = presentation.control) {
-            is SettingsControlKind.Toggle -> {
-                val onTextColor = theme.onAccentColor(accent)
-                val fillColor = if (control.checked) accent else capsuleFill
-                val strokeColor = when {
-                    focused && control.checked -> Color.White.copy(alpha = 0.90f)
-                    focused -> accent
-                    control.checked -> accent
-                    else -> LauncherColors.TextPrimary.copy(alpha = 0.20f)
-                }
-                Box(
-                    modifier = Modifier
-                        .width(SETTINGS_CONTROL_CAPSULE_WIDTH)
-                        .height(32.dp)
-                        .clip(capsuleShape)
-                        .background(fillColor)
-                        .border(capsuleBorderWidth, strokeColor, capsuleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (control.checked) "ON" else "OFF",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.9.sp
-                        ),
-                        color = if (control.checked) onTextColor else LauncherColors.TextMuted,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            is SettingsControlKind.Stepper -> {
-                val arrowColor = if (focused) accent else LauncherColors.TextMuted.copy(alpha = 0.72f)
-                Row(
-                    modifier = Modifier
-                        .width(SETTINGS_CONTROL_CAPSULE_WIDTH)
-                        .heightIn(min = 32.dp)
-                        .clip(capsuleShape)
-                        .background(capsuleFill)
-                        .border(capsuleBorderWidth, capsuleBorderColor, capsuleShape),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .width(30.dp)
-                            .height(32.dp)
-                            .consoleClickable { onStep(false) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "◄",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = arrowColor
-                        )
-                    }
-                    Text(
-                        text = control.valueLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = 11.2.sp,
-                            fontWeight = if (focused) FontWeight.ExtraBold else FontWeight.SemiBold
-                        ),
-                        color = if (focused) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .width(30.dp)
-                            .height(32.dp)
-                            .consoleClickable { onStep(true) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "►",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = arrowColor
-                        )
-                    }
-                }
-            }
-
-            is SettingsControlKind.ModalOrAction -> {
-                val badgeTint = when {
-                    control.isHighlighted -> accent
-                    else -> LauncherColors.TextPrimary
-                }
-                Row(
-                    modifier = Modifier
-                        .width(SETTINGS_CONTROL_CAPSULE_WIDTH)
-                        .height(32.dp)
-                        .clip(capsuleShape)
-                        .background(
-                            if (control.isHighlighted) accent.copy(alpha = 0.14f) else capsuleFill
-                        )
-                        .border(
-                            width = capsuleBorderWidth,
-                            color = if (control.isHighlighted && !focused) accent.copy(alpha = 0.45f) else capsuleBorderColor,
-                            shape = capsuleShape
-                        )
-                        .padding(start = 10.dp, end = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = control.badgeLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = if (control.useMonoFont) CollectorHudMonoFontFamily else CollectorDisplayFontFamily,
-                            fontSize = 11.2.sp,
-                            fontWeight = if (focused || control.isHighlighted) FontWeight.Bold else FontWeight.SemiBold
-                        ),
-                        color = if (focused) LocalConsoleTheme.current.textStrong else badgeTint.copy(alpha = 0.90f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = if (focused) accent else LauncherColors.TextMuted,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-        }
+    val inlineProgress = (presentation.control as? SettingsControlKind.Stepper)?.inlineProgress
+    val isPathRow = presentation.row == SettingsRow.ROM_FOLDER ||
+        presentation.row == SettingsRow.SECONDARY_ROM_FOLDER ||
+        presentation.row == SettingsRow.ARTWORK_FOLDER
+    val secondaryText = when {
+        focused -> presentation.bottomDescription
+        isPathRow -> presentation.subtitle
+        else -> null
     }
-}
-
-@Composable
-private fun SettingsBottomDescriptionDock(
-    presentation: SettingsRowPresentation,
-    isContentFocused: Boolean,
-    selectedCategory: SettingsCategory,
-    accent: Color,
-    reserveFloatingPromptsSpace: Boolean
-) {
-    val theme = LocalConsoleTheme.current
-    val reduceMotion = LocalReduceMotion.current
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(theme.cardSurfaceStrong)
-            .navigationBarsPadding()
-            .testTag("settings_bottom_description_dock")
+            .testTag("settings_row_${presentation.row.name.lowercase()}")
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(
-                            accent.copy(alpha = 0.55f),
-                            theme.glassBorder,
-                            accent.copy(alpha = 0.25f)
-                        )
-                    )
-                )
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 7.dp,
-                    bottom = if (reserveFloatingPromptsSpace) 34.dp else 9.dp
-                ),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(accent.copy(alpha = 0.16f))
-                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isContentFocused) {
-                        resolveSettingsRowIcon(presentation.iconKey)
-                    } else {
-                        resolveSettingsCategoryIcon(selectedCategory)
-                    },
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
+        com.kvn92.arcds.ui.components.ConsoleOpenOptionRow(
+            title = presentation.title,
+            description = secondaryText,
+            alwaysShowSecondary = isPathRow && !presentation.subtitle.isNullOrBlank(),
+            icon = resolveSettingsRowIcon(presentation.iconKey),
+            accentColor = accent,
+            isFocused = focused,
+            onClick = onActivate,
+            showDivider = inlineProgress == null,
+            trailing = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (presentation.hasCustomFolderOverride) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .consoleClickable(onClick = onResetCustomFolder)
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .testTag("settings_reset_custom_folder_${presentation.row.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            ControllerGlyph(
+                                button = "X",
+                                actionLabel = "Reset",
+                                tint = LauncherColors.AccentAmber,
+                                scale = 0.78f
+                            )
+                        }
+                    }
 
-            Crossfade(
-                targetState = if (isContentFocused) {
-                    presentation.title to presentation.bottomDescription
-                } else {
-                    selectedCategory.label to "Press ► or A to customize ${selectedCategory.label.lowercase()} options, LB/RB to switch categories, or Y to search all settings."
-                },
-                animationSpec = tween(if (reduceMotion) 0 else 120),
-                modifier = Modifier.weight(1f),
-                label = "settingsBottomDescriptionCrossfade"
-            ) { (title, desc) ->
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(
-                        text = title.uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.9.sp
-                        ),
-                        color = accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = desc,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp
-                        ),
-                        color = LauncherColors.TextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    when (val control = presentation.control) {
+                        is SettingsControlKind.Toggle -> {
+                            com.kvn92.arcds.ui.components.ConsoleMechanicalSwitch(
+                                checked = control.checked,
+                                accentColor = accent,
+                                compact = false
+                            )
+                        }
+
+                        is SettingsControlKind.Stepper -> {
+                            com.kvn92.arcds.ui.components.ConsoleValueStepper(
+                                valueText = control.valueLabel,
+                                focused = focused,
+                                accentColor = accent,
+                                onStepPrev = { onStep(false) },
+                                onStepNext = { onStep(true) }
+                            )
+                        }
+
+                        is SettingsControlKind.ModalOrAction -> {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = control.badgeLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = if (control.useMonoFont) CollectorHudMonoFontFamily else CollectorDisplayFontFamily,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (focused || control.isHighlighted) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = when {
+                                        focused -> theme.textStrong
+                                        control.isHighlighted -> accent
+                                        else -> theme.textSecondary
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Clip
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = if (focused) accent else theme.textMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
+        )
+        if (inlineProgress != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 47.dp, end = 16.dp, bottom = 8.dp)
+            ) {
+                ConsoleSegmentedBar(
+                    progress = inlineProgress,
+                    accentColor = if (focused) accent else accent.copy(alpha = 0.65f),
+                    segments = 14,
+                    height = 5.dp,
+                    modifier = Modifier.fillMaxWidth(0.55f)
+                )
+            }
+            com.kvn92.arcds.ui.components.ConsoleHairlineDivider(insetStart = 47.dp)
         }
     }
 }
@@ -1402,16 +1148,12 @@ private fun EmulatorsReadinessBannerCard(
 ) {
     val theme = LocalConsoleTheme.current
     val missingCount = (totalCount - installedCount).coerceAtLeast(0)
-    val shape = RoundedCornerShape(14.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(theme.cardSurface)
-            .border(1.dp, accent.copy(alpha = 0.32f), shape)
             .consoleClickable(onClick = onOpenManager)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("settings_emulators_summary_card"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1431,7 +1173,7 @@ private fun EmulatorsReadinessBannerCard(
                             fontFamily = CollectorHudMonoFontFamily,
                             fontSize = 9.5.sp
                         ),
-                        color = LauncherColors.TextMuted
+                        color = theme.textMuted
                     )
                     Text(
                         text = "$installedCount Ready • $missingCount Missing",
@@ -1450,7 +1192,7 @@ private fun EmulatorsReadinessBannerCard(
                                 fontFamily = CollectorHudMonoFontFamily,
                                 fontSize = 9.5.sp
                             ),
-                            color = LauncherColors.TextMuted
+                            color = theme.textMuted
                         )
                         Text(
                             text = retroArchLabel,
@@ -1462,24 +1204,18 @@ private fun EmulatorsReadinessBannerCard(
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 EmulatorOptimizationMode.entries.forEach { mode ->
                     val selected = optimizationMode == mode
-                    Box(
+                    Column(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) accent.copy(alpha = 0.22f) else theme.cardSurfaceStrong)
-                            .border(
-                                width = 1.dp,
-                                color = if (selected) accent else theme.glassBorder,
-                                shape = RoundedCornerShape(8.dp)
-                            )
                             .consoleClickable { onOptimizeMode(mode) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .testTag("settings_emulators_preset_${mode.name.lowercase()}")
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .testTag("settings_emulators_preset_${mode.name.lowercase()}"),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
                             text = mode.label,
@@ -1487,12 +1223,20 @@ private fun EmulatorsReadinessBannerCard(
                                 fontFamily = CollectorHudMonoFontFamily,
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
                             ),
-                            color = if (selected) LocalConsoleTheme.current.textStrong else LauncherColors.TextSecondary
+                            color = if (selected) theme.textStrong else theme.textMuted
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(if (selected) 28.dp else 0.dp)
+                                .height(2.dp)
+                                .background(if (selected) accent else Color.Transparent)
                         )
                     }
                 }
             }
         }
+        com.kvn92.arcds.ui.components.ConsoleHairlineDivider()
     }
 }
 
@@ -1502,60 +1246,60 @@ private fun SettingsInteractiveVersionCard(
     accent: Color,
     onTap: () -> Unit
 ) {
-    val dragShape = RoundedCornerShape(14.dp)
+    val theme = LocalConsoleTheme.current
     val devUnlocked = uiState.preferences.isDeveloperTabVisible
     val tapCount = uiState.developerUnlockTapCount
     val remaining = (5 - tapCount).coerceAtLeast(0)
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 58.dp)
-            .clip(dragShape)
-            .background(accent.copy(alpha = 0.08f))
-            .border(1.dp, accent.copy(alpha = 0.30f), dragShape)
-            .consoleClickable(onClick = onTap)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .testTag("settings_system_arcds_brand_card"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        ArcDsWordmark(
-            showTagline = true,
-            emblemSize = 32.dp,
-            titleSize = 19.sp
-        )
-
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        com.kvn92.arcds.ui.components.ConsoleHairlineDivider(insetStart = 12.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .consoleClickable(onClick = onTap)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .testTag("settings_system_arcds_brand_card"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "v${uiState.versionName} (${uiState.versionCode})",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = CollectorHudMonoFontFamily,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = accent
+            ArcDsWordmark(
+                showTagline = true,
+                emblemSize = 32.dp,
+                titleSize = 19.sp
             )
-            Text(
-                text = when {
-                    devUnlocked -> "Developer Tab Active"
-                    tapCount in 1..4 -> "$remaining tap${if (remaining == 1) "" else "s"} to unlock Developer"
-                    else -> uiState.deviceCapabilities.displayLabel
-                },
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = CollectorHudMonoFontFamily,
-                    fontSize = 10.sp
-                ),
-                color = when {
-                    devUnlocked -> LauncherColors.StatusGreen
-                    tapCount in 1..4 -> LauncherColors.AccentAmber
-                    else -> LauncherColors.TextMuted
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "v${uiState.versionName} (${uiState.versionCode})",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = accent
+                )
+                Text(
+                    text = when {
+                        devUnlocked -> "Developer Tab Active"
+                        tapCount in 1..4 -> "$remaining tap${if (remaining == 1) "" else "s"} to unlock Developer"
+                        else -> uiState.deviceCapabilities.displayLabel
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 10.sp
+                    ),
+                    color = when {
+                        devUnlocked -> LauncherColors.StatusGreen
+                        tapCount in 1..4 -> LauncherColors.AccentAmber
+                        else -> theme.textMuted
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Clip
+                )
+            }
         }
     }
 }
@@ -1585,14 +1329,13 @@ private fun DeveloperCategorySummaryCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(theme.cardSurface)
-            .border(1.dp, theme.glassBorder, RoundedCornerShape(14.dp))
             .consoleClickable(onClick = onOpenDiagnostics)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("settings_developer_summary_card"),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        com.kvn92.arcds.ui.components.ConsoleHairlineDivider()
+        Spacer(modifier = Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1605,7 +1348,7 @@ private fun DeveloperCategorySummaryCard(
                         fontFamily = CollectorHudMonoFontFamily,
                         fontSize = 9.5.sp
                     ),
-                    color = LauncherColors.TextMuted
+                    color = theme.textMuted
                 )
                 Text(
                     text = "$statusHeadline • $issueCount Logged",
@@ -1619,7 +1362,8 @@ private fun DeveloperCategorySummaryCard(
             Text(
                 text = uiState.developerLogFolderDisplay,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily),
-                color = LauncherColors.TextMuted
+                color = theme.textMuted,
+                maxLines = 2
             )
         }
         Text(
@@ -1633,3 +1377,4 @@ private fun DeveloperCategorySummaryCard(
         )
     }
 }
+

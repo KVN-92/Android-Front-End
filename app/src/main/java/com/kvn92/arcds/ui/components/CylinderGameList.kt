@@ -157,7 +157,8 @@ object CylinderListMath {
         radiusPx: Float,
         centerPopZPx: Float,
         reduceMotion: Boolean = false,
-        spotlightIntensity: Float = 1f
+        spotlightIntensity: Float = 1f,
+        isLightTheme: Boolean = false
     ): CylinderRowTransform? {
         val delta = index.toFloat() - visualPosition
         val angleDeg = delta * ANGULAR_STEP_DEG
@@ -195,8 +196,12 @@ object CylinderListMath {
         val spot = spotlightIntensity.coerceIn(0f, 1f)
         val baseUnfocusedDim = (1f - smoothFocus) * (0.48f + 0.42f * normalizedAngle)
         val scrollDim = (1f - spot) * (0.48f * smoothFocus + 0.14f * (1f - smoothFocus))
-        val dimOverlayAlpha = (baseUnfocusedDim + scrollDim).coerceIn(0f, 0.92f)
-        val alpha = (1f - normalizedAngle * 0.64f).coerceIn(0.18f, 1f)
+        val dimOverlayAlpha = if (isLightTheme) 0f else (baseUnfocusedDim + scrollDim).coerceIn(0f, 0.92f)
+        val alpha = if (isLightTheme) {
+            (1f - normalizedAngle * 0.42f).coerceIn(0.45f, 1f)
+        } else {
+            (1f - normalizedAngle * 0.64f).coerceIn(0.18f, 1f)
+        }
         val shadowElevationDp = 4f + 28f * smoothFocus
         val zIndex = 1000f - abs(delta) * 10f + smoothFocus * 50f
 
@@ -601,23 +606,25 @@ fun CylinderGameList(
         val positionProvider = remember(positionAnim) { { positionAnim.value } }
         val spotlightProvider = remember(spotlightAnim) { { spotlightAnim.value } }
 
-        // Soft feathered theater stage spotlight strictly behind the centered hero row when settled
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    val heroH = rowHeightPx * CylinderListMath.CENTER_SCALE
-                    stageSpotlightRenderer.drawStageBeamAndPool(
-                        scope = this,
-                        heroCenterX = widthPx * 0.5f,
-                        heroTopY = (heightPx - heroH) * 0.5f,
-                        heroBottomY = (heightPx + heroH) * 0.5f,
-                        heroWidth = rowWidthPx,
-                        intensity = spotlightProvider(),
-                        isHorizontal = false
-                    )
-                }
-        )
+        // Soft feathered theater stage spotlight strictly behind the centered hero row when settled (disabled in Light mode)
+        if (!cylTheme.isLight) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val heroH = rowHeightPx * CylinderListMath.CENTER_SCALE
+                        stageSpotlightRenderer.drawStageBeamAndPool(
+                            scope = this,
+                            heroCenterX = widthPx * 0.5f,
+                            heroTopY = (heightPx - heroH) * 0.5f,
+                            heroBottomY = (heightPx + heroH) * 0.5f,
+                            heroWidth = rowWidthPx,
+                            intensity = spotlightProvider(),
+                            isHorizontal = false
+                        )
+                    }
+            )
+        }
 
         visibleIndices.forEach { idx ->
             val item = items.getOrNull(idx) ?: return@forEach
@@ -708,7 +715,8 @@ private fun CylinderRowSlot(
                         radiusPx = radiusPx,
                         centerPopZPx = centerPopZPx,
                         reduceMotion = reduceMotion,
-                        spotlightIntensity = currentSpotlight()
+                        spotlightIntensity = currentSpotlight(),
+                        isLightTheme = cylTheme.isLight
                     )
                     placeable.place(0, 0, zIndex = t?.zIndex ?: -1000f)
                 }
@@ -722,7 +730,8 @@ private fun CylinderRowSlot(
                     radiusPx = radiusPx,
                     centerPopZPx = centerPopZPx,
                     reduceMotion = reduceMotion,
-                    spotlightIntensity = currentSpotlight()
+                    spotlightIntensity = currentSpotlight(),
+                    isLightTheme = cylTheme.isLight
                 )
                 if (t == null) {
                     alpha = 0f
@@ -747,7 +756,8 @@ private fun CylinderRowSlot(
                     radiusPx = radiusPx,
                     centerPopZPx = centerPopZPx,
                     reduceMotion = reduceMotion,
-                    spotlightIntensity = spot
+                    spotlightIntensity = spot,
+                    isLightTheme = cylTheme.isLight
                 ) ?: return@drawBehind
                 if (t.focusWeight > 0.08f) {
                     val shadowSample = CardSurfaceLightingMath.computeShadowSample(
@@ -774,7 +784,8 @@ private fun CylinderRowSlot(
                     radiusPx = radiusPx,
                     centerPopZPx = centerPopZPx,
                     reduceMotion = reduceMotion,
-                    spotlightIntensity = spot
+                    spotlightIntensity = spot,
+                    isLightTheme = cylTheme.isLight
                 ) ?: return@drawWithContent
                 val focusWeight = t.focusWeight
                 drawRect(brush = rowBgBrush)

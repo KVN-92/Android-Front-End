@@ -93,17 +93,17 @@ class TopPageVisorAppDrawerAndArcDsTest {
         assertEquals(LauncherHub.LIBRARY, backOnActive.hoveredHub)
         assertTrue(backOnActive.isSameAsActiveHub)
 
-        // Confirm on a new hub triggers the 260ms border light chase + 120ms end flash (380ms) before 620ms 1-by-1 exit
+        // Confirm on a new hub triggers the 60ms border light chase + 50ms end flash (110ms) before 220ms curved blade exit
         val confirming = LeftPagesMenuLogic.computeConfirmingState(wrappedUp, LauncherHub.SETTINGS)
         assertEquals(LeftPagesMenuPhase.CONFIRMING, confirming.phase)
         assertEquals(LauncherHub.SETTINGS, confirming.hoveredHub)
         assertEquals(wrappedUp.confirmGlowToken + 1L, confirming.confirmGlowToken)
-        assertEquals(260L, LeftPagesMenuLogic.CONFIRM_BORDER_CHASE_MS)
-        assertEquals(120L, LeftPagesMenuLogic.CONFIRM_END_FLASH_MS)
-        assertEquals(380L, LeftPagesMenuLogic.CONFIRM_GLOW_MS)
-        assertEquals(100L, LeftPagesMenuLogic.ITEM_STAGGER_MS)
-        assertEquals(620L, LeftPagesMenuLogic.INTRO_TOTAL_MS)
-        assertEquals(620L, LeftPagesMenuLogic.EXIT_TOTAL_MS)
+        assertEquals(60L, LeftPagesMenuLogic.CONFIRM_BORDER_CHASE_MS)
+        assertEquals(50L, LeftPagesMenuLogic.CONFIRM_END_FLASH_MS)
+        assertEquals(110L, LeftPagesMenuLogic.CONFIRM_GLOW_MS)
+        assertEquals(0L, LeftPagesMenuLogic.ITEM_STAGGER_MS)
+        assertEquals(220L, LeftPagesMenuLogic.INTRO_TOTAL_MS)
+        assertEquals(220L, LeftPagesMenuLogic.EXIT_TOTAL_MS)
 
         // Border light chase spans 0..260ms (0 -> 1) and hands off seamlessly into the 120ms bright end flash
         val split = LeftPagesMenuLogic.CONFIRM_CHASE_SPLIT

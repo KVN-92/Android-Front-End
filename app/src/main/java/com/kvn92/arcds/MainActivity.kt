@@ -393,6 +393,12 @@ class MainActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
+            container.sessionCoordinator.shizukuAutoGrantRequests.collect {
+                container.settingsViewModel.autoGrantPermissionsViaShizuku()
+            }
+        }
+
+        lifecycleScope.launch {
             container.consoleKeyboardController.state
                 .map { it.isOpen }
                 .distinctUntilChanged()

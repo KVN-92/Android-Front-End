@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.75] - 2027-01-01
+
+### Added
+- **Symmetrical 35% Curved Twin Blades (Pages Menu & Action Drawers):** Redesigned the Left Pages Menu (`220ms` single-piece slide, `28dp` convex right arc + neon rim) and every Right-Side Drawer (`Quick Settings`, `Game/App/Console Actions`, `RomM Actions` with `28dp` convex left arc + neon rim) into full-height `35%` translucent glass blades with open hairline-divided rows and synchronized stage blur/dim behind them.
+  ![Symmetrical 35% curved twin blades, inverted alabaster Light theme with crisp black console logo and glossy floor reflections, and open box-free Settings](docs/changelog/feature-twin-curved-blades-light-mode-open-settings.webp)
+- **Inverted Light Theme Backgrounds & Clean Card Reflections:** Updated Light mode backgrounds to a bright alabaster canvas (`#F2F5F9`) with deep charcoal slate (`#0F172A`) animated highlights, luminance-deepened console ink colors, minimal vignette washout, and boosted procedural renderer alpha. Across Carousel, Grid, and Cylinder List, Light mode now disables unselected darkening, scroll-state dimming, wing desaturation, and spotlights (`0%`), while preserving crisp bottom floor reflections.
+- **Auto Theme-Default Console Logos & Smart Thin Contrast Borders:** Added **`ConsoleLogoVariant.AUTO`** (new default with one-time migration) and exposed **Console Logos** under `Settings → Appearance`. `AUTO` picks **White** on OLED, **Colored** on Dark, and **Black** on Light with zero outlines on high-contrast defaults. Low-contrast overrides automatically add a thin high-contrast perimeter contour (`White` or white-ink `Colored` on Light → thin black border; `Black` or dark-ink `Colored` on OLED/Dark → thin white border). Game Clear Logos remain untouched.
+
+### Changed
+- **Open, Box-Free UI Unification & Full-Height `14dp` Inner Rails:** Removed stacked card boxes, icon borders, capsule boxes, and the bottom description dock across **Settings**, **Downloads**, **Emulator Profiles**, **Apps**, **Screen Launch Routing**, **RetroAchievements**, **Companion Surfaces**, **Login Pages** (preserving crisp white text over the dark left `40%` artwork panel in all themes), and shared modals (`Quick Sort/Filter`, `Shortcuts Guide`, `Search`, `Artwork Credits`, `Disc Picker`, `Launch Error`, `Shizuku Guide`, `About ArcDS`, `Developer Logs`, `Permissions Setup`, `Save Folders`, `Scraper Queue`, and `Custom Wallpaper`). Settings rows now expand full uncut descriptions inline on focus, and sub-pages wrap labels cleanly with zero truncation.
+
+### Fixed
+- **Universal Controller Navigation Across All 7 Overlays & Modals:**
+  1. **About ArcDS:** Migrated to `LB`/`RB` underline tabs, `LT`/`RT` & `◄`/`►` release history stepping, `A`/`Y` highlights toggle, and tracked `focusedIndex` scrolling.
+  2. **Artwork Credits:** Replaced blind list scrolling with tracked `focusedIndex` + `KeepListItemVisible` and open hairline rows.
+  3. **Shizuku Guide:** Theme-aligned open chapter rail and toggle rows with crisp focus indicators.
+  4. **Downloads:** Added focusable bulk toolbar (`Pause All`, `Resume All`, `Clear Done`) entered via `▲` from row `0` plus `Y` shortcut.
+  5. **Permissions Setup:** Made `Auto-Grant (Shizuku)` D-pad focusable (`▲` from top row) and triggerable via **`Y`** (`[Y]` glyph shown).
+  6. **Developer Diagnostics:** Added focusable top toolbar (`▲` from list top), **`L3`** (`Bundle`), and **`R3`** (`Write File`) bindings, underline tabs, and theme-aware stack trace backgrounds.
+  7. **Apps Drawer:** Replaced stock Material `OutlinedTextField` with controller-friendly `ConsoleDarkTextField` (`[Y]` glyph).
+
 ## [v0.1.0-alpha.74] - 2026-12-31
 
 ### Added

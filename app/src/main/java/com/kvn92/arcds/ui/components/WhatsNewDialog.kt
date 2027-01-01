@@ -795,7 +795,7 @@ private fun ChangelogEntryListCard(
                             lineHeight = 15.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = Color.White,
+                        color = entryTheme.textStrong,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -923,6 +923,7 @@ private fun CompactVersionStepper(
     onPrev: () -> Unit,
     onNext: () -> Unit
 ) {
+    val theme = LocalConsoleTheme.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -931,7 +932,7 @@ private fun CompactVersionStepper(
         Row(
             modifier = Modifier
                 .clip(ConsolePlateShapes.Chip)
-                .background(Color(0xFF0A0F18))
+                .background(theme.subtleFillColor())
                 .border(1.dp, borderColor, ConsolePlateShapes.Chip)
                 .padding(horizontal = 3.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -947,7 +948,7 @@ private fun CompactVersionStepper(
                 Icon(
                     imageVector = Icons.Rounded.ChevronLeft,
                     contentDescription = "Newer version",
-                    tint = if (currentIndex > 0) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.35f),
+                    tint = if (currentIndex > 0) theme.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.35f),
                     modifier = Modifier.size(14.dp)
                 )
             }
@@ -958,7 +959,7 @@ private fun CompactVersionStepper(
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold
                 ),
-                color = Color.White,
+                color = theme.textStrong,
                 maxLines = 1,
                 modifier = Modifier
                     .padding(horizontal = 3.dp)
@@ -974,7 +975,7 @@ private fun CompactVersionStepper(
                 Icon(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = "Older version",
-                    tint = if (currentIndex < totalCount - 1) Color.White else LauncherColors.TextSecondary.copy(alpha = 0.35f),
+                    tint = if (currentIndex < totalCount - 1) theme.textStrong else LauncherColors.TextSecondary.copy(alpha = 0.35f),
                     modifier = Modifier.size(14.dp)
                 )
             }
@@ -989,6 +990,7 @@ private fun CompactStatBadge(
     text: String,
     color: Color
 ) {
+    val theme = LocalConsoleTheme.current
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(5.dp))
@@ -1011,7 +1013,7 @@ private fun CompactStatBadge(
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold
             ),
-            color = Color.White,
+            color = theme.textStrong,
             maxLines = 1
         )
     }
@@ -1026,18 +1028,13 @@ private fun WhatsNewTabButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    val theme = LocalConsoleTheme.current
+    Column(
         modifier = modifier
-            .clip(ConsolePlateShapes.Control)
-            .background(if (selected) accent.copy(alpha = 0.24f) else Color(0xFF0A0F18))
-            .border(
-                width = if (selected) 1.4.dp else 1.dp,
-                color = if (selected) Color.White.copy(alpha = 0.90f) else glassBorder,
-                shape = ConsolePlateShapes.Control
-            )
             .consoleClickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Text(
             text = label,
@@ -1045,8 +1042,14 @@ private fun WhatsNewTabButton(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 11.sp
             ),
-            color = if (selected) Color.White else LauncherColors.TextSecondary,
+            color = if (selected) theme.textStrong else LauncherColors.TextSecondary,
             maxLines = 1
+        )
+        Box(
+            modifier = Modifier
+                .width(if (selected) 36.dp else 18.dp)
+                .height(if (selected) 2.5.dp else 1.dp)
+                .background(if (selected) accent else glassBorder.copy(alpha = 0.4f))
         )
     }
 }

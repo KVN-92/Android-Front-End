@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -112,56 +113,65 @@ fun CompanionActiveGameSurface(
             .testTag("companion_active_game_surface"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 3 Switchable Tabs with 48.dp touch targets
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CompanionGameTab.entries.forEach { tab ->
-                val selected = tab == uiState.activeGameTab && tab != CompanionGameTab.SLEEP
-                val icon = when (tab) {
-                    CompanionGameTab.ACHIEVEMENTS -> Icons.Rounded.EmojiEvents
-                    CompanionGameTab.CLOCK_TIMER -> Icons.Rounded.Schedule
-                    CompanionGameTab.SLEEP -> Icons.Rounded.Bedtime
-                }
-                val tabAccent = when (tab) {
-                    CompanionGameTab.ACHIEVEMENTS -> LauncherColors.AccentAmber
-                    CompanionGameTab.CLOCK_TIMER -> accent
-                    CompanionGameTab.SLEEP -> LauncherColors.TextSecondary
-                }
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .clip(ConsolePlateShapes.Control)
-                        .background(if (selected) tabAccent.copy(alpha = 0.22f) else theme.glassSurface.copy(alpha = 0.72f))
-                        .border(
-                            width = if (selected) 1.5.dp else 1.dp,
-                            color = if (selected) tabAccent else theme.glassBorder,
-                            shape = ConsolePlateShapes.Control
+        // Unboxed Underline Tabs with 48.dp touch targets
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompanionGameTab.entries.forEach { tab ->
+                    val selected = tab == uiState.activeGameTab && tab != CompanionGameTab.SLEEP
+                    val icon = when (tab) {
+                        CompanionGameTab.ACHIEVEMENTS -> Icons.Rounded.EmojiEvents
+                        CompanionGameTab.CLOCK_TIMER -> Icons.Rounded.Schedule
+                        CompanionGameTab.SLEEP -> Icons.Rounded.Bedtime
+                    }
+                    val tabAccent = when (tab) {
+                        CompanionGameTab.ACHIEVEMENTS -> LauncherColors.AccentAmber
+                        CompanionGameTab.CLOCK_TIMER -> accent
+                        CompanionGameTab.SLEEP -> theme.textSecondary
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .consoleClickable { actions.onSelectTab(tab) }
+                            .padding(top = 6.dp)
+                            .testTag("companion_game_tab_${tab.name.lowercase()}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = tab.label,
+                                tint = if (selected) tabAccent else theme.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+                                ),
+                                color = if (selected) theme.textStrong else theme.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.55f)
+                                .height(if (selected) 2.5.dp else 0.dp)
+                                .background(if (selected) tabAccent else Color.Transparent)
                         )
-                        .consoleClickable { actions.onSelectTab(tab) }
-                        .padding(horizontal = 10.dp, vertical = 10.dp)
-                        .testTag("companion_game_tab_${tab.name.lowercase()}"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = tab.label,
-                        tint = if (selected) tabAccent else LauncherColors.TextSecondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (selected) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    }
                 }
             }
+            com.kvn92.arcds.ui.components.ConsoleHairlineDivider()
         }
 
         if (uiState.countdownAlarmPulseActive) {
@@ -225,101 +235,100 @@ private fun ActiveGameAchievementsTab(
             .testTag("companion_game_achievements_tab"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LazyRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                items(filters, key = { it.name }) { filter ->
-                    val selected = filter == uiState.activeGameRaFilter
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(ConsolePlateShapes.Chip)
-                            .background(if (selected) LauncherColors.AccentAmber else theme.glassSurface)
-                            .border(
-                                1.dp,
-                                if (selected) LauncherColors.AccentAmber else theme.glassBorder,
-                                ConsolePlateShapes.Chip
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(filters, key = { it.name }) { filter ->
+                        val selected = filter == uiState.activeGameRaFilter
+                        Column(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .consoleClickable { onSelectFilter(filter) }
+                                .padding(top = 4.dp)
+                                .testTag("companion_active_ra_filter_${filter.name.lowercase()}"),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = filter.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+                                ),
+                                color = if (selected) theme.textStrong else theme.textMuted,
+                                maxLines = 1
                             )
-                            .consoleClickable { onSelectFilter(filter) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .testTag("companion_active_ra_filter_${filter.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
+                            Box(
+                                modifier = Modifier
+                                    .width(if (selected) 26.dp else 0.dp)
+                                    .height(2.5.dp)
+                                    .background(if (selected) LauncherColors.AccentAmber else Color.Transparent)
+                            )
+                        }
+                    }
+                }
+
+                if (uiState.activeGameRaOffline) {
+                    Row(
+                        modifier = Modifier
+                            .clip(ConsolePlateShapes.Chip)
+                            .background(LauncherColors.AccentAmber.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .testTag("companion_active_ra_offline_pill"),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudOff,
+                            contentDescription = "Offline cached achievements",
+                            tint = LauncherColors.AccentAmber,
+                            modifier = Modifier.size(13.dp)
+                        )
                         Text(
-                            text = filter.label,
+                            text = "Offline",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (selected) Color(0xFF0A0D12) else LauncherColors.TextSecondary,
-                            maxLines = 1
+                            color = LauncherColors.AccentAmber
                         )
                     }
                 }
-            }
 
-            if (uiState.activeGameRaOffline) {
+                val cooldown = uiState.activeGameRaRefreshCooldownSec
                 Row(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(ConsolePlateShapes.Chip)
-                        .background(LauncherColors.AccentAmber.copy(alpha = 0.16f))
-                        .border(1.dp, LauncherColors.AccentAmber.copy(alpha = 0.55f), ConsolePlateShapes.Chip)
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                        .testTag("companion_active_ra_offline_pill"),
+                        .background(if (cooldown > 0) Color.Transparent else accent.copy(alpha = 0.14f))
+                        .consoleClickable { if (cooldown == 0) onRefresh() }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .testTag("companion_active_ra_refresh_button"),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CloudOff,
-                        contentDescription = "Offline cached achievements",
-                        tint = LauncherColors.AccentAmber,
-                        modifier = Modifier.size(13.dp)
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh achievements",
+                        tint = if (cooldown > 0) theme.textMuted else accent,
+                        modifier = Modifier.size(16.dp)
                     )
-                    Text(
-                        text = "Offline",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LauncherColors.AccentAmber
-                    )
+                    if (cooldown > 0) {
+                        Text(
+                            text = "${cooldown}s",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = theme.textMuted
+                        )
+                    }
                 }
             }
-
-            val cooldown = uiState.activeGameRaRefreshCooldownSec
-            Row(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(ConsolePlateShapes.Chip)
-                    .background(if (cooldown > 0) theme.glassSurface else accent.copy(alpha = 0.20f))
-                    .border(
-                        1.dp,
-                        if (cooldown > 0) theme.glassBorder else accent.copy(alpha = 0.72f),
-                        ConsolePlateShapes.Chip
-                    )
-                    .consoleClickable { if (cooldown == 0) onRefresh() }
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                    .testTag("companion_active_ra_refresh_button"),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Refresh achievements",
-                    tint = if (cooldown > 0) LauncherColors.TextMuted else accent,
-                    modifier = Modifier.size(16.dp)
-                )
-                if (cooldown > 0) {
-                    Text(
-                        text = "${cooldown}s",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = LauncherColors.TextMuted
-                    )
-                }
-            }
+            com.kvn92.arcds.ui.components.ConsoleHairlineDivider()
         }
 
         if (uiState.activeGameRaLoading && checklist == null) {
@@ -341,7 +350,7 @@ private fun ActiveGameAchievementsTab(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
                 contentPadding = PaddingValues(bottom = 6.dp)
             ) {
                 items(filteredItems, key = { it.id }) { ach ->
@@ -349,57 +358,66 @@ private fun ActiveGameAchievementsTab(
                     val tint = when {
                         ach.isHardcore -> LauncherColors.AccentAmber
                         ach.isSoftcoreOnly -> LauncherColors.FocusCyan
-                        else -> LauncherColors.TextMuted
+                        else -> theme.textMuted
                     }
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(theme.glassSurface.copy(alpha = 0.72f))
-                            .border(
-                                1.dp,
-                                if (isPinned) LauncherColors.FocusCyan.copy(alpha = 0.70f) else theme.glassBorder,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .consoleClickable { onTogglePin(ach.id) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                            .testTag("companion_active_ach_${ach.id}"),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .testTag("companion_active_ach_${ach.id}")
                     ) {
-                        Icon(
-                            imageVector = if (isPinned) Icons.Rounded.PushPin else Icons.Rounded.EmojiEvents,
-                            contentDescription = if (isPinned) "Pinned achievement" else "Achievement",
-                            tint = if (isPinned) LauncherColors.FocusCyan else tint,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = ach.title,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = LauncherColors.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (ach.description.isNotBlank()) {
-                                Text(
-                                    text = ach.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = LauncherColors.TextSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .then(
+                                    if (isPinned) {
+                                        Modifier.background(
+                                            Brush.horizontalGradient(
+                                                0.0f to LauncherColors.FocusCyan.copy(alpha = if (theme.isLight) 0.10f else 0.14f),
+                                                0.75f to Color.Transparent
+                                            )
+                                        )
+                                    } else Modifier
                                 )
+                                .consoleClickable { onTogglePin(ach.id) }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isPinned) Icons.Rounded.PushPin else Icons.Rounded.EmojiEvents,
+                                contentDescription = if (isPinned) "Pinned achievement" else "Achievement",
+                                tint = if (isPinned) LauncherColors.FocusCyan else tint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = ach.title,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = theme.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Clip
+                                )
+                                if (ach.description.isNotBlank()) {
+                                    Text(
+                                        text = ach.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = theme.textSecondary,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Clip
+                                    )
+                                }
                             }
+                            Text(
+                                text = "${ach.points}p",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = tint
+                            )
                         }
-                        Text(
-                            text = "${ach.points}p",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = tint
-                        )
+                        com.kvn92.arcds.ui.components.ConsoleHairlineDivider(insetStart = 38.dp)
                     }
                 }
             }
@@ -423,12 +441,12 @@ private fun ActiveGameClockAndTimerTab(
             .testTag("companion_game_clock_timer_tab"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Low-glare OLED Clock + Active Game Header
+        // Low-glare Clock + Active Game Header (adapts cleanly to Light/Dark/OLED)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color.Black.copy(alpha = 0.65f))
+                .background(if (theme.isLight) theme.cardSurfaceStrong else Color.Black.copy(alpha = 0.65f))
                 .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,

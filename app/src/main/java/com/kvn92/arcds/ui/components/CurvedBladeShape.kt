@@ -59,3 +59,126 @@ internal fun ContentDrawScope.drawRightCurvedHighlight(
         style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
     )
 }
+
+/**
+ * Full-height left twin blade with a pronounced sweeping convex right edge bounded strictly inside
+ * `0..width`: quadratic midpoint B(0.5) = 0.25*(w-bow) + 0.5*(w+bow) + 0.25*(w-bow) = w.
+ */
+internal class LeftCurvedGuideBladeShape(
+    private val bowDp: Dp = 28.dp
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        val bow = with(density) { bowDp.toPx() }.coerceAtMost(size.width * 0.28f)
+        val path = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(size.width - bow, 0f)
+            quadraticTo(size.width + bow, size.height * 0.5f, size.width - bow, size.height)
+            lineTo(0f, size.height)
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
+/**
+ * Exact mirror twin blade docked on the right edge with a sweeping convex left curve bounded
+ * strictly inside `0..width`: quadratic midpoint B(0.5) = 0.25*bow + 0.5*(-bow) + 0.25*bow = 0.
+ */
+internal class RightCurvedGuideBladeShape(
+    private val bowDp: Dp = 28.dp
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        val bow = with(density) { bowDp.toPx() }.coerceAtMost(size.width * 0.28f)
+        val path = Path().apply {
+            moveTo(size.width, 0f)
+            lineTo(bow, 0f)
+            quadraticTo(-bow, size.height * 0.5f, bow, size.height)
+            lineTo(size.width, size.height)
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
+/**
+ * Draws a soft neon outer bloom + crisp specular rim along the sweeping right arc of a
+ * [LeftCurvedGuideBladeShape] blade.
+ */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLeftGuideBladeRim(
+    bowDp: Dp = 28.dp,
+    accentColor: Color,
+    isLight: Boolean,
+    confirmFlash: Float = 0f
+) {
+    val bow = bowDp.toPx().coerceAtMost(size.width * 0.28f)
+    val edgePath = Path().apply {
+        moveTo(size.width - bow, 0f)
+        quadraticTo(size.width + bow, size.height * 0.5f, size.width - bow, size.height)
+    }
+    val flash = confirmFlash.coerceIn(0f, 1f)
+    val rimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+        0.00f to accentColor.copy(alpha = (if (isLight) 0.22f else 0.34f) + flash * 0.45f),
+        0.50f to androidx.compose.ui.graphics.lerp(
+            accentColor,
+            Color.White,
+            if (isLight) 0.08f else (0.34f + flash * 0.50f)
+        ).copy(alpha = (if (isLight) 0.72f else 0.92f)),
+        1.00f to accentColor.copy(alpha = (if (isLight) 0.22f else 0.34f) + flash * 0.45f)
+    )
+    drawPath(
+        path = edgePath,
+        color = accentColor.copy(alpha = ((if (isLight) 0.16f else 0.26f) + flash * 0.36f).coerceAtMost(0.75f)),
+        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+    )
+    drawPath(
+        path = edgePath,
+        brush = rimBrush,
+        style = Stroke(width = (1.8f + flash * 1.4f).dp.toPx(), cap = StrokeCap.Round)
+    )
+}
+
+/**
+ * Draws a soft neon outer bloom + crisp specular rim along the sweeping left arc of a
+ * [RightCurvedGuideBladeShape] blade.
+ */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRightGuideBladeRim(
+    bowDp: Dp = 28.dp,
+    accentColor: Color,
+    isLight: Boolean,
+    confirmFlash: Float = 0f
+) {
+    val bow = bowDp.toPx().coerceAtMost(size.width * 0.28f)
+    val edgePath = Path().apply {
+        moveTo(bow, 0f)
+        quadraticTo(-bow, size.height * 0.5f, bow, size.height)
+    }
+    val flash = confirmFlash.coerceIn(0f, 1f)
+    val rimBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+        0.00f to accentColor.copy(alpha = (if (isLight) 0.22f else 0.34f) + flash * 0.45f),
+        0.50f to androidx.compose.ui.graphics.lerp(
+            accentColor,
+            Color.White,
+            if (isLight) 0.08f else (0.34f + flash * 0.50f)
+        ).copy(alpha = (if (isLight) 0.72f else 0.92f)),
+        1.00f to accentColor.copy(alpha = (if (isLight) 0.22f else 0.34f) + flash * 0.45f)
+    )
+    drawPath(
+        path = edgePath,
+        color = accentColor.copy(alpha = ((if (isLight) 0.16f else 0.26f) + flash * 0.36f).coerceAtMost(0.75f)),
+        style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+    )
+    drawPath(
+        path = edgePath,
+        brush = rimBrush,
+        style = Stroke(width = (1.8f + flash * 1.4f).dp.toPx(), cap = StrokeCap.Round)
+    )
+}
+

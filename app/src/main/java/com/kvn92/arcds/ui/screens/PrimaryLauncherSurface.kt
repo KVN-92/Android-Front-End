@@ -859,13 +859,14 @@ fun PrimaryLauncherSurface(
         val canLiveBlurStage = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
             !reduceMotion &&
             !settingsUiState.preferences.batterySaverMode
+        val isAnyTwinBladeOpen = leftPagesMenuState.isPresenting || isQuickPanelOpen || isRightDrawerOpen
         val stageMenuBlurDp by animateDpAsState(
-            targetValue = if (canLiveBlurStage && leftPagesMenuState.isPresenting) 22.dp else 0.dp,
+            targetValue = if (canLiveBlurStage && isAnyTwinBladeOpen) 18.dp else 0.dp,
             animationSpec = if (reduceMotion) {
                 androidx.compose.animation.core.snap()
             } else {
                 tween(
-                    durationMillis = if (leftPagesMenuState.isPresenting) 260 else 480,
+                    durationMillis = if (isAnyTwinBladeOpen) 220 else 280,
                     easing = FastOutSlowInEasing
                 )
             },

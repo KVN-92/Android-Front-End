@@ -93,6 +93,7 @@ import com.kvn92.arcds.data.remote.impl.BuiltInConsoleCatalog
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
+import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.LocalConsoleLogoVariant
 import kotlinx.coroutines.Dispatchers
@@ -542,17 +543,19 @@ object AlphaTrimTransformation : Transformation {
 }
 
 /**
- * Cached Coil [Transformation] that alpha-trims Colored and White console/folder logos and renders
- * a crisp, anti-aliased very thin pure-black perimeter outline around the artwork so logos never
- * blend into colorful backgrounds. Composes any foreground tint or dark-ink lift AFTER the black
- * outline so white and tinted logos retain a pure black edge with zero extra Compose draw passes.
+ * Cached Coil [Transformation] that alpha-trims console/folder logos and renders a crisp,
+ * anti-aliased thin perimeter contour ([outlineColorArgb]) around the artwork for smart contrast.
+ * Composes any foreground tint ([foregroundTintArgb]) or dark-ink lift AFTER the outline so white
+ * logos on Light keep a pure white fill with a thin black edge, and black logos on OLED/Dark keep
+ * a true matte-black fill with a thin white edge.
  */
 internal class AlphaTrimAndOutlineTransformation(
+    private val outlineColorArgb: Int = AndroidColor.BLACK,
     private val foregroundTintArgb: Int? = null,
     private val applyDarkInkLift: Boolean = false
 ) : Transformation {
     override val cacheKey: String =
-        "console_logo_alpha_trim_black_outline_v1_tint=${foregroundTintArgb ?: "none"}_lift=$applyDarkInkLift"
+        "console_logo_alpha_trim_outline_v2_out=${Integer.toHexString(outlineColorArgb)}_tint=${foregroundTintArgb ?: "none"}_lift=$applyDarkInkLift"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val trimmed = AlphaTrimTransformation.transform(input, size)
@@ -570,7 +573,7 @@ internal class AlphaTrimAndOutlineTransformation(
         }
 
         return try {
-            // Subtle ~1.0-1.3dp black contour scaled proportionally to decoded bitmap height
+            // Subtle ~1.0-1.3dp contour scaled proportionally to decoded bitmap height
             val radiusPx = (h * 0.020f).roundToInt().coerceIn(2, 4).toFloat()
             val pad = radiusPx.roundToInt() + 2
             val outW = w + pad * 2
@@ -579,8 +582,8 @@ internal class AlphaTrimAndOutlineTransformation(
             val canvas = AndroidCanvas(output)
 
             val outlinePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
-                colorFilter = PorterDuffColorFilter(AndroidColor.BLACK, PorterDuff.Mode.SRC_IN)
-                alpha = 235
+                colorFilter = PorterDuffColorFilter(outlineColorArgb, PorterDuff.Mode.SRC_IN)
+                alpha = AndroidColor.alpha(outlineColorArgb).coerceIn(180, 255)
             }
             val sampleCount = 12
             val stepRad = (2.0 * PI) / sampleCount
@@ -620,34 +623,33 @@ internal fun resolveConsoleLogoTransformation(
     hasCustomLogo: Boolean,
     accent: Color,
     consoleId: String?,
-    onLightSurface: Boolean = false
+    onLightSurface: Boolean = false,
+    themePack: com.kvn92.arcds.data.model.ConsoleThemePack =
+        if (onLightSurface) com.kvn92.arcds.data.model.ConsoleThemePack.LIGHT
+        else com.kvn92.arcds.data.model.ConsoleThemePack.DARK
 ): Pair<Transformation, ColorFilter?> {
-    if (variant == ConsoleLogoVariant.BLACK || (onLightSurface && variant == ConsoleLogoVariant.WHITE)) {
-        val filter = ConsoleBundledArtwork.resolveLogoColorFilter(
-            variant = variant,
-            isFolderWordmark = isFolderWordmark,
-            hasCustomLogo = hasCustomLogo,
-            accent = accent,
-            consoleId = consoleId,
-            onLightSurface = onLightSurface
-        )
-        return AlphaTrimTransformation to filter
+    val spec = ConsoleBundledArtwork.resolveLogoRenderSpec(
+        variant = variant,
+        themePack = themePack,
+        consoleId = consoleId,
+        isFolderWordmark = isFolderWordmark,
+        hasCustomLogo = hasCustomLogo,
+        accent = accent,
+        onLightSurface = onLightSurface
+    )
+    return when (spec.outline) {
+        ConsoleBundledArtwork.LogoContrastOutline.NONE -> AlphaTrimTransformation to spec.colorFilter
+        ConsoleBundledArtwork.LogoContrastOutline.THIN_BLACK -> AlphaTrimAndOutlineTransformation(
+            outlineColorArgb = 0xEB0B0F19.toInt(),
+            foregroundTintArgb = spec.foregroundTintArgb,
+            applyDarkInkLift = spec.applyDarkInkLift
+        ) to null
+        ConsoleBundledArtwork.LogoContrastOutline.THIN_WHITE -> AlphaTrimAndOutlineTransformation(
+            outlineColorArgb = 0xF2FFFFFF.toInt(),
+            foregroundTintArgb = spec.foregroundTintArgb,
+            applyDarkInkLift = spec.applyDarkInkLift
+        ) to null
     }
-    val fgTintArgb: Int? = when {
-        hasCustomLogo -> null
-        variant == ConsoleLogoVariant.WHITE -> Color.White.toArgb()
-        variant == ConsoleLogoVariant.COLORED && isFolderWordmark -> accent.toArgb()
-        else -> null
-    }
-    val darkInkLift = !onLightSurface &&
-        !hasCustomLogo &&
-        variant == ConsoleLogoVariant.COLORED &&
-        !isFolderWordmark &&
-        ConsoleBundledArtwork.needsDarkInkPixelLift(consoleId, variant)
-    return AlphaTrimAndOutlineTransformation(
-        foregroundTintArgb = fgTintArgb,
-        applyDarkInkLift = darkInkLift
-    ) to null
 }
 
 /**
@@ -759,13 +761,15 @@ fun PrewarmConsoleDetailsLogos(
 ) {
     val context = LocalContext.current
     val logoVariant = LocalConsoleLogoVariant.current
-    LaunchedEffect(deckItems, centerIndex, logoVariant, isCloudCollection) {
+    val themePack = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current.themePack
+    LaunchedEffect(deckItems, centerIndex, logoVariant, themePack, isCloudCollection) {
         com.kvn92.arcds.core.artwork.ArtworkPrefetchCoordinator.prewarmConsoleLogos(
             context = context,
             deckItems = deckItems,
             centerIndex = centerIndex,
             logoVariant = logoVariant,
-            isCloudCollection = isCloudCollection
+            isCloudCollection = isCloudCollection,
+            themePack = themePack
         )
     }
 }
@@ -911,8 +915,9 @@ fun ConsoleDetailsCard(
             modifier = Modifier.fillMaxSize()
         ) { frame ->
             val active = frame.data
-            val bundledConsoleLogoRes = remember(active.consoleId, logoVariant) {
-                ConsoleBundledArtwork.logoRes(active.consoleId, logoVariant)
+            val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
+            val bundledConsoleLogoRes = remember(active.consoleId, logoVariant, theme.themePack) {
+                ConsoleBundledArtwork.logoRes(active.consoleId, logoVariant, theme.themePack)
             }
             val bundledFolderLogoRes = remember(active.folderArtKey) {
                 ConsoleBundledArtwork.folderLogoRes(active.folderArtKey)
@@ -933,10 +938,10 @@ fun ConsoleDetailsCard(
             var loadedAspectRatio by remember(aspectCacheKey) {
                 mutableStateOf(ConsoleLogoAspectCache.get(aspectCacheKey))
             }
-            val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
             val readableAccent = theme.readableAccent(active.accent)
             val (logoTransformation, logoColorFilter) = remember(
                 logoVariant,
+                theme.themePack,
                 isFolderWordmark,
                 customLogoUrl,
                 readableAccent,
@@ -949,7 +954,8 @@ fun ConsoleDetailsCard(
                     hasCustomLogo = customLogoUrl != null,
                     accent = readableAccent,
                     consoleId = active.consoleId,
-                    onLightSurface = theme.isLight
+                    onLightSurface = theme.isLight,
+                    themePack = theme.themePack
                 )
             }
             val activeLogoReq = remember(customLogoUrl, bundledLogoRes, logoTransformation, context) {
@@ -1379,10 +1385,12 @@ private fun ConsoleLogoOrTitleHeader(
                 }
             }
             isCustomCollectionFolder -> {
-                val lockupTint = when (logoVariant) {
+                val activeThemePack = LocalConsoleTheme.current.pack
+                val lockupTint = when (logoVariant.resolveForTheme(activeThemePack)) {
                     ConsoleLogoVariant.BLACK -> ConsoleBundledArtwork.STEALTH_GRAPHITE_LOGO_TINT
                     ConsoleLogoVariant.WHITE -> Color.White
-                    ConsoleLogoVariant.COLORED -> active.accent
+                    ConsoleLogoVariant.COLORED,
+                    ConsoleLogoVariant.AUTO -> active.accent
                 }
                 val iconSize = when {
                     isFullScreenShowcase && isCompactHeight -> DetailsLogoSizing.FULL_SCREEN_COMPACT_COLLECTION_ICON_DP.dp

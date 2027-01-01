@@ -1605,7 +1605,7 @@ private fun ConsoleTileCard(
             } else {
                 0f
             }
-            val dimAlpha = (
+            val dimAlpha = if (theme.isLight) 0f else (
                 (1f - focusProgress) * unfocusedBaseDim +
                     focusProgress * (1f - gridSpotlightIntensity.coerceIn(0f, 1f)) * movingFocusDim
                 ).coerceIn(0f, 0.85f)
@@ -1684,7 +1684,11 @@ private fun ConsoleTileCard(
                             .graphicsLayer {
                                 clip = true
                                 compositingStrategy = CompositingStrategy.Offscreen
-                                alpha = (effectiveSpot * 0.95f).coerceIn(0f, 1f)
+                                alpha = if (theme.isLight) {
+                                    (focusProgress * 0.88f).coerceIn(0f, 1f)
+                                } else {
+                                    (effectiveSpot * 0.95f).coerceIn(0f, 1f)
+                                }
                             }
                             .drawWithCache {
                                 val mask = Brush.verticalGradient(
@@ -2003,7 +2007,7 @@ private fun GameCoverTileCard(
     } else {
         0f
     }
-    val dimAlpha = (
+    val dimAlpha = if (tileTheme.isLight) 0f else (
         (1f - focusProgress) * unfocusedBaseDim +
             focusProgress * (1f - gridSpotlightIntensity.coerceIn(0f, 1f)) * movingFocusDim
         ).coerceIn(0f, 0.85f)
@@ -2370,7 +2374,11 @@ private fun GameCoverTileCard(
                             .graphicsLayer {
                                 clip = true
                                 compositingStrategy = CompositingStrategy.Offscreen
-                                alpha = (effectiveSpot * 0.95f).coerceIn(0f, 1f)
+                                alpha = if (tileTheme.isLight) {
+                                    (focusProgress * 0.88f).coerceIn(0f, 1f)
+                                } else {
+                                    (effectiveSpot * 0.95f).coerceIn(0f, 1f)
+                                }
                             }
                             .drawWithCache {
                                 val mask = Brush.verticalGradient(

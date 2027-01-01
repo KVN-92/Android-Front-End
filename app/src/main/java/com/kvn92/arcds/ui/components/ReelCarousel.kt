@@ -227,9 +227,10 @@ object ReelCarouselMath {
 
     /**
      * Deep theater darkening overlay keeping unfocused silhouettes dramatic while spotlighting focus:
-     * `0.00` at focus -> `0.75` at wing 1 -> `0.92` at wing 4.
+     * `0.00` at focus -> `0.75` at wing 1 -> `0.92` at wing 4 (`0.00` everywhere in Light mode).
      */
-    fun shadeAlphaFor(offset: Float): Float {
+    fun shadeAlphaFor(offset: Float, isLightTheme: Boolean = false): Float {
+        if (isLightTheme) return 0f
         val ad = abs(offset)
         return if (ad <= 1f) {
             SHADE_AT_ONE * ad
@@ -242,9 +243,11 @@ object ReelCarouselMath {
      * Theater stage dimming combining deep resting wing falloff with scroll-state darkening:
      * while spinning (`spotlightIntensity == 0f`), passing center dims `58%` and wings reach `84–94%`;
      * when stopped (`spotlightIntensity == 1f`), only the focused center card lifts to `0%` dim.
+     * Light mode disables all unselected and scroll-state darkening (`0f`).
      */
-    fun stageShadeAlphaFor(offset: Float, spotlightIntensity: Float): Float {
-        val base = shadeAlphaFor(offset)
+    fun stageShadeAlphaFor(offset: Float, spotlightIntensity: Float, isLightTheme: Boolean = false): Float {
+        if (isLightTheme) return 0f
+        val base = shadeAlphaFor(offset, isLightTheme = false)
         val spot = spotlightIntensity.coerceIn(0f, 1f)
         val centerWeight = (1f - abs(offset) / 1.1f).coerceIn(0f, 1f)
         val scrollDim = (1f - spot) * (
@@ -255,11 +258,11 @@ object ReelCarouselMath {
     }
 
     /**
-     * Gentle grayscale desaturation on unfocused cards (`0.00` -> `0.35`) so signature brand hues
-     * stay recognizable while the center card pops in full vivid color.
+     * Gentle grayscale desaturation on unfocused cards (`0.00` -> `0.35`, `0.00` in Light mode) so
+     * signature brand hues stay recognizable while the center card pops in full vivid color.
      */
-    fun desaturationFor(offset: Float): Float =
-        DESATURATION_MAX * abs(offset).coerceIn(0f, 1f)
+    fun desaturationFor(offset: Float, isLightTheme: Boolean = false): Float =
+        if (isLightTheme) 0f else DESATURATION_MAX * abs(offset).coerceIn(0f, 1f)
 
     /**
      * Solid opaque cards across all visible and bezel-bleeding slots (`-5.2..+5.2`),
@@ -838,22 +841,24 @@ fun Reel3DCarouselStage(
                 )
             }
 
-            // Soft feathered theater stage beam & elliptical floor pool strictly behind cards
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawBehind {
-                        stageSpotlightRenderer.drawStageBeamAndPool(
-                            scope = this,
-                            heroCenterX = widthPx * 0.5f,
-                            heroTopY = (heightPx - heroHeightPx) * 0.5f + verticalTrackShiftPx,
-                            heroBottomY = (heightPx + heroHeightPx) * 0.5f + verticalTrackShiftPx,
-                            heroWidth = heroWidthPx,
-                            intensity = spotlightIntensityProvider(),
-                            isHorizontal = isHorizontal
-                        )
-                    }
-            )
+            // Soft feathered theater stage beam & elliptical floor pool strictly behind cards (disabled in Light mode)
+            if (!theme.isLight) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawBehind {
+                            stageSpotlightRenderer.drawStageBeamAndPool(
+                                scope = this,
+                                heroCenterX = widthPx * 0.5f,
+                                heroTopY = (heightPx - heroHeightPx) * 0.5f + verticalTrackShiftPx,
+                                heroBottomY = (heightPx + heroHeightPx) * 0.5f + verticalTrackShiftPx,
+                                heroWidth = heroWidthPx,
+                                intensity = spotlightIntensityProvider(),
+                                isHorizontal = isHorizontal
+                            )
+                        }
+                )
+            }
 
             visibleIndices.forEach { slotIndex ->
                 val item = items.getOrNull(slotIndex) ?: return@forEach
@@ -1031,7 +1036,7 @@ private fun ReelCarouselCardSlot(
                 count = geometry.count,
                 infiniteLoop = geometry.infiniteLoop
             )
-            val norm = (ReelCarouselMath.desaturationFor(offset) / ReelCarouselMath.DESATURATION_MAX)
+            val norm = (ReelCarouselMath.desaturationFor(offset, isLightTheme = isLightTheme) / ReelCarouselMath.DESATURATION_MAX)
                 .coerceIn(0f, 1f)
             (norm * saturationSteps).roundToInt().coerceIn(0, saturationSteps)
         }
@@ -1169,8 +1174,8 @@ private fun ReelCarouselCardSlot(
                     )
                 }
 
-                val desaturation = ReelCarouselMath.desaturationFor(offset)
-                val shadeAlpha = ReelCarouselMath.stageShadeAlphaFor(offset, spotIntensity)
+                val desaturation = ReelCarouselMath.desaturationFor(offset, isLightTheme = isLightTheme)
+                val shadeAlpha = ReelCarouselMath.stageShadeAlphaFor(offset, spotIntensity, isLightTheme = isLightTheme)
 
                 // Sculpted 3D console / folder slabs (when not using physical game retail boxes)
                 if (item.isConsole && spec == null) {
@@ -1451,8 +1456,8 @@ private fun ReelCarouselCardSlot(
                             batterySaver = batterySaver,
                             isLightTheme = isLightTheme
                         )
-                        val desat = ReelCarouselMath.desaturationFor(offset)
-                        val shadeAlpha = ReelCarouselMath.stageShadeAlphaFor(offset, spotIntensity)
+                        val desat = ReelCarouselMath.desaturationFor(offset, isLightTheme = isLightTheme)
+                        val shadeAlpha = ReelCarouselMath.stageShadeAlphaFor(offset, spotIntensity, isLightTheme = isLightTheme)
                         drawRect(color = desaturateCardColor(spineBaseColor, desat))
                         when (spec.material) {
                             BoxCaseMaterial.JEWEL_CASE -> {
@@ -1561,7 +1566,7 @@ private fun ReelCarouselCardSlot(
                         count = geometry.count,
                         infiniteLoop = geometry.infiniteLoop
                     )
-                    drawRect(color = desaturateCardColor(baseBg, ReelCarouselMath.desaturationFor(offset)))
+                    drawRect(color = desaturateCardColor(baseBg, ReelCarouselMath.desaturationFor(offset, isLightTheme = isLightTheme)))
                 }
                 .drawWithContent {
                     val offset = CardSurfaceLightingMath.offsetForIndex(
@@ -1576,7 +1581,7 @@ private fun ReelCarouselCardSlot(
                         reduceMotion = geometry.reduceMotion
                     )
                     val spotIntensity = currentSpotlightIntensity()
-                    val shadeAlpha = ReelCarouselMath.stageShadeAlphaFor(offset, spotIntensity)
+                    val shadeAlpha = ReelCarouselMath.stageShadeAlphaFor(offset, spotIntensity, isLightTheme = isLightTheme)
                     val focusWeight = (1f - abs(offset)).coerceIn(0f, 1f)
                     val shadowSample = computeCardShadow(
                         offset = offset,
@@ -1688,10 +1693,14 @@ private fun ReelCarouselCardSlot(
                         )
                         val cw = (1f - abs(off)).coerceIn(0f, 1f)
                         val spot = currentSpotlightIntensity()
-                        alpha = (
-                            cw * (0.18f + 0.82f * spot) +
-                                (1f - cw) * (0.12f - abs(off) * 0.025f).coerceAtLeast(0.04f)
-                            ).coerceIn(0.04f, 1f)
+                        alpha = if (isLightTheme) {
+                            (cw * 0.88f + (1f - cw) * 0.26f).coerceIn(0.18f, 1f)
+                        } else {
+                            (
+                                cw * (0.18f + 0.82f * spot) +
+                                    (1f - cw) * (0.12f - abs(off) * 0.025f).coerceAtLeast(0.04f)
+                                ).coerceIn(0.04f, 1f)
+                        }
                     }
                     .drawWithCache {
                         val reflectionMask = Brush.verticalGradient(

@@ -293,8 +293,11 @@ class LauncherSessionCoordinator(
     private val _permissionsChecklistFocusedIndex = MutableStateFlow(0)
     val permissionsChecklistFocusedIndex: StateFlow<Int> = _permissionsChecklistFocusedIndex.asStateFlow()
 
+    private var permissionsShizukuAutoGrantAvailable: Boolean = false
     private val _permissionActionRequests = MutableSharedFlow<LauncherPermissionId>(extraBufferCapacity = 8)
     val permissionActionRequests: SharedFlow<LauncherPermissionId> = _permissionActionRequests.asSharedFlow()
+    private val _shizukuAutoGrantRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val shizukuAutoGrantRequests: SharedFlow<Unit> = _shizukuAutoGrantRequests.asSharedFlow()
 
     private val _permissionsChecklistDismissedEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
     val permissionsChecklistDismissedEvents: SharedFlow<Boolean> = _permissionsChecklistDismissedEvents.asSharedFlow()
@@ -1005,11 +1008,18 @@ class LauncherSessionCoordinator(
         return (totalChips - 1).coerceAtLeast(0)
     }
 
-    fun updateVisiblePermissions(ids: List<LauncherPermissionId>) {
+    fun updateVisiblePermissions(
+        ids: List<LauncherPermissionId>,
+        shizukuAutoGrantAvailable: Boolean = false
+    ) {
         permissionsVisibleIds = ids
+        permissionsShizukuAutoGrantAvailable = shizukuAutoGrantAvailable
+        val minIdx = if (shizukuAutoGrantAvailable) -1 else 0
         val maxIdx = ids.size
         if (_permissionsChecklistFocusedIndex.value > maxIdx) {
             _permissionsChecklistFocusedIndex.value = maxIdx
+        } else if (_permissionsChecklistFocusedIndex.value < minIdx) {
+            _permissionsChecklistFocusedIndex.value = minIdx
         }
     }
 
@@ -1676,13 +1686,14 @@ class LauncherSessionCoordinator(
     }
 
     private fun handlePermissionsChecklistCommand(command: ControllerCommand) {
+        val minIdx = if (permissionsShizukuAutoGrantAvailable) -1 else 0
         val lastIdx = permissionsVisibleIds.size // last slot = Continue / Done button
-        val index = _permissionsChecklistFocusedIndex.value.coerceIn(0, lastIdx)
+        val index = _permissionsChecklistFocusedIndex.value.coerceIn(minIdx, lastIdx)
         val isFirstRun = _permissionsChecklistIsFirstRun.value
         when (command) {
             ControllerCommand.MOVE_UP,
             ControllerCommand.RIGHT_STICK_UP -> {
-                val next = (index - 1).coerceAtLeast(0)
+                val next = (index - 1).coerceAtLeast(minIdx)
                 if (next == index) haptics.boundaryThud() else haptics.tick()
                 _permissionsChecklistFocusedIndex.value = next
             }
@@ -1692,8 +1703,17 @@ class LauncherSessionCoordinator(
                 if (next == index) haptics.boundaryThud() else haptics.tick()
                 _permissionsChecklistFocusedIndex.value = next
             }
+            ControllerCommand.ACTION_Y -> {
+                if (permissionsShizukuAutoGrantAvailable) {
+                    haptics.confirm()
+                    _shizukuAutoGrantRequests.tryEmit(Unit)
+                }
+            }
             ControllerCommand.CONFIRM -> {
-                if (index < permissionsVisibleIds.size) {
+                if (index == -1 && permissionsShizukuAutoGrantAvailable) {
+                    haptics.confirm()
+                    _shizukuAutoGrantRequests.tryEmit(Unit)
+                } else if (index in permissionsVisibleIds.indices) {
                     haptics.confirm()
                     _permissionActionRequests.tryEmit(permissionsVisibleIds[index])
                 } else {

@@ -134,8 +134,8 @@ fun SearchOverlayDialog(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 14.dp, end = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 10.dp, end = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     itemsIndexed(results, key = { _, item -> item.id }) { index, item ->
                         SearchResultRow(
@@ -162,74 +162,26 @@ fun SearchResultRow(
     modifier: Modifier = Modifier,
     focused: Boolean = false
 ) {
-    val theme = LocalConsoleTheme.current
     val tint = if (item.consoleId != null) {
         ConsolePlatformPalette.forConsoleId(item.consoleId).primaryAccent
     } else {
         LauncherColors.FocusCyan
     }
-    val rowMod = modifier.fillMaxWidth()
-    if (focused) {
-        FocusFrame(
-            focused = true,
-            onClick = onClick,
-            modifier = rowMod,
-            cornerRadius = 10.dp,
-            accentColor = tint,
-            surfaceColor = theme.glassSurface,
-            focusedScale = 1.012f
-        ) {
-            SearchResultContent(item = item, tint = tint)
-        }
-    } else {
-        Box(
-            modifier = rowMod
-                .clip(RoundedCornerShape(10.dp))
-                .background(theme.glassSurface)
-                .border(1.dp, theme.glassBorder, RoundedCornerShape(10.dp))
-                .consoleClickable(onClick = onClick)
-        ) {
-            SearchResultContent(item = item, tint = tint)
-        }
-    }
-}
-
-@Composable
-private fun SearchResultContent(
-    item: SearchResultItem,
-    tint: androidx.compose.ui.graphics.Color
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+    ConsoleOpenOptionRow(
+        title = item.title,
+        description = item.subtitle,
+        alwaysShowSecondary = true,
+        accentColor = tint,
+        isFocused = focused,
+        onClick = onClick,
+        trailing = {
             Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = LauncherColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = item.subtitle,
+                text = item.badgeText,
                 style = MaterialTheme.typography.labelSmall,
-                color = LauncherColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = tint,
+                maxLines = 1
             )
-        }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(5.dp))
-                .background(tint.copy(alpha = 0.16f))
-                .border(0.8.dp, tint.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp)
-        ) {
-            Text(item.badgeText, style = MaterialTheme.typography.labelSmall, color = tint)
-        }
-    }
+        },
+        modifier = modifier
+    )
 }

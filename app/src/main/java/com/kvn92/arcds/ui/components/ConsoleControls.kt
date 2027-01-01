@@ -242,14 +242,19 @@ fun ConsoleMechanicalSwitch(
     compact: Boolean = false
 ) {
     val theme = LocalConsoleTheme.current
-    val activeColor = if (checked) accentColor else LauncherColors.TextMuted
+    val activeColor = if (checked) accentColor else theme.textMuted
+    val offTrack = when {
+        theme.isOled -> Color(0xFF0A0D12)
+        theme.isLight -> Color(0xFFE2E8F0)
+        else -> Color(0xFF090D15)
+    }
     Row(
         modifier = modifier
             .clip(ConsolePlateShapes.Chip)
-            .background(if (checked) activeColor.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.38f))
+            .background(if (checked) activeColor.copy(alpha = if (theme.isLight) 0.14f else 0.18f) else offTrack)
             .border(
                 width = 1.dp,
-                color = if (checked) activeColor.copy(alpha = 0.72f) else theme.glassBorder,
+                color = if (checked) activeColor.copy(alpha = 0.72f) else theme.hairlineBorder,
                 shape = ConsolePlateShapes.Chip
             )
             .padding(
@@ -263,7 +268,7 @@ fun ConsoleMechanicalSwitch(
             modifier = Modifier
                 .size(if (compact) 5.5.dp else 7.dp)
                 .clip(CircleShape)
-                .background(if (checked) activeColor else Color.White.copy(alpha = 0.22f))
+                .background(if (checked) activeColor else theme.textMuted.copy(alpha = 0.45f))
         )
         Text(
             text = if (checked) onLabel else offLabel,
@@ -272,7 +277,7 @@ fun ConsoleMechanicalSwitch(
             } else {
                 MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
             },
-            color = if (checked) activeColor else LauncherColors.TextMuted,
+            color = if (checked) activeColor else theme.textMuted,
             maxLines = 1
         )
     }
@@ -366,17 +371,12 @@ fun ConsoleValueStepper(
     onStepNext: (() -> Unit)? = null
 ) {
     val theme = LocalConsoleTheme.current
-    val arrowColor = if (focused) accentColor else LauncherColors.TextMuted.copy(alpha = 0.55f)
+    val arrowColor = if (focused) accentColor else theme.textMuted.copy(alpha = 0.65f)
     Row(
         modifier = modifier
             .clip(ConsolePlateShapes.Chip)
-            .background(if (focused) accentColor.copy(alpha = 0.14f) else theme.surface.copy(alpha = 0.85f))
-            .border(
-                width = 1.dp,
-                color = if (focused) accentColor.copy(alpha = 0.78f) else theme.glassBorder,
-                shape = ConsolePlateShapes.Chip
-            )
-            .padding(horizontal = 7.dp, vertical = 4.dp),
+            .background(if (focused) accentColor.copy(alpha = if (theme.isLight) 0.14f else 0.16f) else Color.Transparent)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -389,9 +389,9 @@ fun ConsoleValueStepper(
         Text(
             text = valueText,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = if (focused) LauncherColors.TextPrimary else LauncherColors.TextSecondary,
+            color = if (focused) theme.textStrong else theme.textSecondary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Clip
         )
         Text(
             text = "►",
@@ -669,14 +669,25 @@ fun ConsoleModalFrame(
         animationSpec = tween(durationMillis = if (reduceMotion) 0 else 150, easing = FastOutSlowInEasing),
         label = "modalScale"
     )
+    val theme = LocalConsoleTheme.current
     val cardShape = RoundedCornerShape(12.dp)
     val density = LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    val scrimColor = if (theme.isLight) {
+        Color(0xFF0F172A).copy(alpha = 0.44f * entranceAlpha)
+    } else {
+        Color.Black.copy(alpha = 0.62f * entranceAlpha)
+    }
+    val modalGradient = when {
+        theme.isOled -> listOf(Color(0xFA04060A), Color(0xFC000000))
+        theme.isLight -> listOf(Color(0xFCFFFFFF), Color(0xFAF1F5F9))
+        else -> listOf(Color(0xF50B0F18), Color(0xF505070C))
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f * entranceAlpha))
+            .background(scrimColor)
             .consoleClickable(onClick = onDismiss)
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .imePadding()
@@ -697,15 +708,8 @@ fun ConsoleModalFrame(
                     scaleY = entranceScale
                 }
                 .clip(cardShape)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xF50B0F18),
-                            Color(0xF505070C)
-                        )
-                    )
-                )
-                .border(1.dp, accentColor.copy(alpha = 0.42f), cardShape)
+                .background(Brush.verticalGradient(colors = modalGradient))
+                .border(1.dp, accentColor.copy(alpha = if (theme.isLight) 0.52f else 0.42f), cardShape)
                 .consoleClickable(onClick = {})
         ) {
             // Top luminous console hairline
@@ -744,16 +748,16 @@ fun ConsoleModalFrame(
                             text = title,
                             style = MaterialTheme.typography.titleLarge,
                             color = LauncherColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2,
+                            overflow = TextOverflow.Clip
                         )
                         if (!subtitle.isNullOrBlank()) {
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = LauncherColors.TextSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 3,
+                                overflow = TextOverflow.Clip
                             )
                         }
                     }
@@ -780,16 +784,17 @@ fun ConsoleModalActionButton(
     icon: ImageVector? = null,
     secondaryText: String? = null
 ) {
+    val theme = LocalConsoleTheme.current
     val shape = RoundedCornerShape(8.dp)
     val bgColor = if (focused) {
-        accentColor.copy(alpha = 0.24f)
+        accentColor.copy(alpha = if (theme.isLight) 0.16f else 0.24f)
     } else {
-        Color(0xFF0A0E16)
+        theme.subtleFillColor()
     }
     val borderColor = if (focused) {
         accentColor
     } else {
-        LauncherColors.TextPrimary.copy(alpha = 0.16f)
+        theme.hairlineBorder
     }
     val isTouchOnlyMode = LocalIsTouchOnlyMode.current
     Row(
@@ -818,7 +823,7 @@ fun ConsoleModalActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (focused) Color.White else accentColor,
+                tint = if (focused) theme.textStrong else accentColor,
                 modifier = Modifier.size(17.dp)
             )
         }
@@ -827,9 +832,9 @@ fun ConsoleModalActionButton(
             style = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold
             ),
-            color = if (focused) Color.White else LauncherColors.TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            color = if (focused) theme.textStrong else LauncherColors.TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Clip,
             modifier = Modifier.weight(1f, fill = false)
         )
         if (!secondaryText.isNullOrBlank()) {
@@ -1264,5 +1269,211 @@ fun ConsoleActionPillButton(
         )
     }
 }
+
+/**
+ * Crisp 1dp theme-aware horizontal divider for open box-free lists, twin blades, and modals.
+ */
+@Composable
+fun ConsoleHairlineDivider(
+    modifier: Modifier = Modifier,
+    insetStart: Dp = 0.dp,
+    insetEnd: Dp = 0.dp
+) {
+    val theme = LocalConsoleTheme.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = insetStart, end = insetEnd)
+            .height(1.dp)
+            .background(theme.hairlineBorder)
+    )
+}
+
+/**
+ * Unboxed horizontal tab strip with an animated accent underline and optional controller glyphs
+ * (`LB`/`RB` or `LT`/`RT`). Replaces pill-box tab chips across twin blades, hubs, and modals.
+ */
+@Composable
+fun ConsoleUnderlineTabStrip(
+    tabs: List<String>,
+    selectedIndex: Int,
+    accentColor: Color,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    prevGlyph: String? = "LB",
+    nextGlyph: String? = "RB"
+) {
+    val theme = LocalConsoleTheme.current
+    val isTouchOnlyMode = LocalIsTouchOnlyMode.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!isTouchOnlyMode && !prevGlyph.isNullOrBlank()) {
+                ControllerGlyph(
+                    button = prevGlyph,
+                    tint = accentColor,
+                    scale = 0.78f
+                )
+            }
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEachIndexed { idx, label ->
+                    val active = idx == selectedIndex
+                    Column(
+                        modifier = Modifier
+                            .consoleClickable { onSelect(idx) }
+                            .padding(top = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                letterSpacing = 0.4.sp
+                            ),
+                            color = if (active) theme.textStrong else theme.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .height(2.5.dp)
+                                .width(if (active) 36.dp else 0.dp)
+                                .background(if (active) accentColor else Color.Transparent)
+                        )
+                    }
+                }
+            }
+            if (!isTouchOnlyMode && !nextGlyph.isNullOrBlank()) {
+                ControllerGlyph(
+                    button = nextGlyph,
+                    tint = accentColor,
+                    scale = 0.78f
+                )
+            }
+        }
+        ConsoleHairlineDivider()
+    }
+}
+
+/**
+ * Box-free, zero-cutoff row shared by Settings, Right Twin Blades, sub-pages, and modals:
+ * - Zero outer 4-sided card border, zero icon box, zero fixed-width value capsule.
+ * - Focused state draws a crisp 3dp left vertical accent bar + smooth horizontal accent wash
+ *   and reveals the full uncut multi-line [description] inline right beneath the wrapping [title].
+ */
+@Composable
+fun ConsoleOpenOptionRow(
+    title: String,
+    accentColor: Color,
+    isFocused: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    description: String? = null,
+    alwaysShowSecondary: Boolean = false,
+    enabled: Boolean = true,
+    showDivider: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    val theme = LocalConsoleTheme.current
+    val washAlpha = when {
+        !isFocused -> 0f
+        theme.isLight -> 0.11f
+        else -> 0.17f
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .then(
+                    if (isFocused) {
+                        Modifier.background(
+                            Brush.horizontalGradient(
+                                0.0f to accentColor.copy(alpha = washAlpha),
+                                0.78f to accentColor.copy(alpha = washAlpha * 0.25f),
+                                1.0f to Color.Transparent
+                            )
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .consoleClickable(enabled = enabled, onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(if (isFocused) 34.dp else 0.dp)
+                    .background(if (isFocused) accentColor else Color.Transparent)
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = when {
+                            !enabled -> theme.textMuted.copy(alpha = 0.45f)
+                            isFocused -> accentColor
+                            else -> theme.textSecondary
+                        },
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = when {
+                            !enabled -> theme.textMuted.copy(alpha = 0.55f)
+                            isFocused -> theme.textStrong
+                            else -> theme.textPrimary
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip
+                    )
+                    if (!description.isNullOrBlank() && (isFocused || alwaysShowSecondary)) {
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = theme.textSecondary,
+                            maxLines = 5,
+                            overflow = TextOverflow.Clip
+                        )
+                    }
+                }
+                if (trailing != null) {
+                    trailing()
+                }
+            }
+        }
+        if (showDivider) {
+            ConsoleHairlineDivider(insetStart = if (icon != null) 47.dp else 15.dp)
+        }
+    }
+}
+
 
 

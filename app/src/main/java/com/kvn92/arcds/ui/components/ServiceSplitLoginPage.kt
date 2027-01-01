@@ -268,7 +268,7 @@ fun ServiceSplitLoginPage(
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold
                     ),
-                    color = LauncherColors.TextPrimary,
+                    color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -278,14 +278,14 @@ fun ServiceSplitLoginPage(
                         fontSize = 11.5.sp,
                         lineHeight = 15.5.sp
                     ),
-                    color = LauncherColors.TextSecondary.copy(alpha = 0.90f),
+                    color = Color.White.copy(alpha = 0.86f),
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        // Right 60%: Spacious obsidian login card with controller-navigable slots & landscape Gboard scroll safety
+        // Right 60%: Unboxed open login form with controller-navigable slots & landscape Gboard scroll safety
         val loginFormScroll = rememberScrollState()
         val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         Box(
@@ -302,11 +302,8 @@ fun ServiceSplitLoginPage(
                     .fillMaxWidth()
                     .widthIn(max = 480.dp)
                     .verticalScroll(loginFormScroll)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(cardBg)
-                    .border(1.dp, accentColor.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Header
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -328,19 +325,20 @@ fun ServiceSplitLoginPage(
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.ExtraBold
                             ),
-                            color = LauncherColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = theme.textStrong,
+                            maxLines = 2,
+                            overflow = TextOverflow.Clip
                         )
                     }
                     Text(
                         text = formSubtitle,
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                        color = LauncherColors.TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = theme.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Clip
                     )
                 }
+                ConsoleHairlineDivider()
 
                 // Slot 1: Server URL or Username
                 val primaryFocused = focusedSlot == ServiceLoginFocusSlot.PRIMARY_FIELD
@@ -353,7 +351,7 @@ fun ServiceSplitLoginPage(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.9.sp
                         ),
-                        color = if (primaryFocused) Color.White else accentColor
+                        color = if (primaryFocused) theme.textStrong else accentColor
                     )
                     ConsoleDarkTextField(
                         value = primaryValue,
@@ -385,7 +383,7 @@ fun ServiceSplitLoginPage(
                             Icon(
                                 imageVector = primaryFieldIcon,
                                 contentDescription = null,
-                                tint = if (primaryFocused) accentColor else LauncherColors.TextSecondary,
+                                tint = if (primaryFocused) accentColor else theme.textSecondary,
                                 modifier = Modifier.size(16.dp)
                             )
                         },
@@ -408,7 +406,7 @@ fun ServiceSplitLoginPage(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.9.sp
                         ),
-                        color = if (secretFocused || eyeFocused) Color.White else accentColor
+                        color = if (secretFocused || eyeFocused) theme.textStrong else accentColor
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -451,7 +449,7 @@ fun ServiceSplitLoginPage(
                                 Icon(
                                     imageVector = secretFieldIcon,
                                     contentDescription = null,
-                                    tint = if (secretFocused) accentColor else LauncherColors.TextSecondary,
+                                    tint = if (secretFocused) accentColor else theme.textSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
@@ -467,9 +465,9 @@ fun ServiceSplitLoginPage(
                                 .clip(ConsolePlateShapes.Control)
                                 .background(
                                     if (eyeFocused) {
-                                        accentColor.copy(alpha = 0.24f)
+                                        accentColor.copy(alpha = if (theme.isLight) 0.16f else 0.24f)
                                     } else {
-                                        theme.backgroundElevated.copy(alpha = 0.92f)
+                                        theme.subtleFillColor()
                                     }
                                 )
                                 .border(
@@ -477,7 +475,7 @@ fun ServiceSplitLoginPage(
                                     color = when {
                                         eyeFocused -> accentColor
                                         secretVisible -> accentColor.copy(alpha = 0.72f)
-                                        else -> theme.glassBorder
+                                        else -> theme.hairlineBorder
                                     },
                                     shape = ConsolePlateShapes.Control
                                 )
@@ -500,9 +498,9 @@ fun ServiceSplitLoginPage(
                                     "Show $secretFieldLabel"
                                 },
                                 tint = when {
-                                    eyeFocused -> Color.White
+                                    eyeFocused -> theme.textStrong
                                     secretVisible -> accentColor
-                                    else -> LauncherColors.TextSecondary
+                                    else -> theme.textSecondary
                                 },
                                 modifier = Modifier.size(18.dp)
                             )
@@ -517,9 +515,9 @@ fun ServiceSplitLoginPage(
                         fontSize = 11.sp,
                         lineHeight = 14.5.sp
                     ),
-                    color = LauncherColors.TextMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = theme.textMuted,
+                    maxLines = 3,
+                    overflow = TextOverflow.Clip
                 )
 
                 // Inline Validation / Connection Error
@@ -531,8 +529,8 @@ fun ServiceSplitLoginPage(
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = LauncherColors.AccentAmber,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 3,
+                        overflow = TextOverflow.Clip
                     )
                 }
 
@@ -546,7 +544,7 @@ fun ServiceSplitLoginPage(
                         .background(if (isBusy) accentColor.copy(alpha = 0.70f) else accentColor)
                         .border(
                             width = if (connectFocused) 2.5.dp else 0.dp,
-                            color = if (connectFocused) Color.White else Color.Transparent,
+                            color = if (connectFocused) theme.textStrong else Color.Transparent,
                             shape = ConsolePlateShapes.Control
                         )
                         .consoleClickable(enabled = !isBusy) {

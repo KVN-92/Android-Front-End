@@ -23,7 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,10 +69,9 @@ fun ArtworkCreditsDialog(
 
     val accent = LocalPlatformStyle.current.primaryAccent
     val theme = LocalConsoleTheme.current
-    val isOled = theme.isOled
-    val pageBg = if (isOled) Color(0xFF000000) else theme.background.copy(alpha = 0.98f)
-    val cardBg = if (isOled) Color(0xFF080A0F) else theme.backgroundElevated.copy(alpha = 0.86f)
+    val pageBg = theme.pageBackground
     val listState = rememberLazyListState()
+    var focusedIndex by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
     val entries = remember {
         listOf(
@@ -133,18 +134,29 @@ fun ArtworkCreditsDialog(
         )
     }
 
+    KeepListItemVisible(
+        state = listState,
+        focusedIndex = focusedIndex.coerceIn(0, (entries.size - 1).coerceAtLeast(0))
+    )
+
     LaunchedEffect(subPageCommands, entries.size) {
         subPageCommands?.collect { cmd ->
             when (cmd) {
-                ControllerCommand.MOVE_UP -> {
-                    val target = (listState.firstVisibleItemIndex - 1).coerceAtLeast(0)
-                    onHapticTick()
-                    listState.animateScrollToItem(target)
+                ControllerCommand.MOVE_UP,
+                ControllerCommand.RIGHT_STICK_UP -> {
+                    val next = (focusedIndex - 1).coerceAtLeast(0)
+                    if (next != focusedIndex) {
+                        focusedIndex = next
+                        onHapticTick()
+                    }
                 }
-                ControllerCommand.MOVE_DOWN -> {
-                    val target = (listState.firstVisibleItemIndex + 1).coerceAtMost(entries.lastIndex)
-                    onHapticTick()
-                    listState.animateScrollToItem(target)
+                ControllerCommand.MOVE_DOWN,
+                ControllerCommand.RIGHT_STICK_DOWN -> {
+                    val next = (focusedIndex + 1).coerceAtMost(entries.lastIndex)
+                    if (next != focusedIndex) {
+                        focusedIndex = next
+                        onHapticTick()
+                    }
                 }
                 ControllerCommand.CONFIRM,
                 ControllerCommand.BACK -> {
@@ -193,9 +205,10 @@ fun ArtworkCreditsDialog(
                     .fillMaxWidth()
                     .widthIn(max = 780.dp),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp, end = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 itemsIndexed(entries) { idx, entry ->
+                    val isFocused = idx == focusedIndex
                     val showSectionHeader = idx == 0 || entries[idx - 1].section != entry.section
                     val sectionAccent = when (entry.section) {
                         "CONSOLE ARTWORK & VECTOR LOGOS" -> accent
@@ -203,16 +216,14 @@ fun ArtworkCreditsDialog(
                         "OPEN-SOURCE LIBRARIES & ICONS" -> LauncherColors.StatusGreen
                         else -> LauncherColors.AccentAmber
                     }
+                    val washAlpha = if (isFocused) (if (theme.isLight) 0.11f else 0.17f) else 0f
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         if (showSectionHeader) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = if (idx == 0) 2.dp else 10.dp, bottom = 2.dp),
+                                    .padding(top = if (idx == 0) 2.dp else 14.dp, bottom = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
@@ -242,37 +253,49 @@ fun ArtworkCreditsDialog(
                             }
                         }
 
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(ConsolePlateShapes.Control)
-                                .background(cardBg)
-                                .border(1.dp, theme.glassBorder, ConsolePlateShapes.Control)
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = entry.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = CollectorDisplayFontFamily,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = Color.White,
-                                    modifier = Modifier.weight(1f)
+                                .then(
+                                    if (washAlpha > 0f) {
+                                        Modifier.background(
+                                            Brush.horizontalGradient(
+                                                0.0f to sectionAccent.copy(alpha = washAlpha),
+                                                0.82f to sectionAccent.copy(alpha = washAlpha * 0.2f),
+                                                1.0f to Color.Transparent
+                                            )
+                                        )
+                                    } else Modifier
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(sectionAccent.copy(alpha = 0.18f))
-                                        .border(0.8.dp, sectionAccent.copy(alpha = 0.65f), RoundedCornerShape(5.dp))
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .consoleClickable { focusedIndex = idx },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 3.dp, height = if (isFocused) 52.dp else 0.dp)
+                                    .background(if (isFocused) sectionAccent else Color.Transparent)
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Text(
+                                        text = entry.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontFamily = CollectorDisplayFontFamily,
+                                            fontSize = 14.sp,
+                                            fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Bold
+                                        ),
+                                        color = if (isFocused) theme.textStrong else theme.textPrimary,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     Text(
                                         text = entry.license,
                                         style = MaterialTheme.typography.labelSmall.copy(
@@ -283,30 +306,31 @@ fun ArtworkCreditsDialog(
                                         color = sectionAccent
                                     )
                                 }
-                            }
-                            Text(
-                                text = entry.creators,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                color = LauncherColors.TextPrimary.copy(alpha = 0.90f)
-                            )
-                            Text(
-                                text = entry.details,
-                                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                                color = LauncherColors.TextSecondary
-                            )
-                            if (!entry.source.isNullOrBlank()) {
                                 Text(
-                                    text = entry.source,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = CollectorHudMonoFontFamily,
-                                        fontSize = 10.sp
+                                    text = entry.creators,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
                                     ),
-                                    color = accent.copy(alpha = 0.85f)
+                                    color = theme.textPrimary.copy(alpha = 0.88f)
                                 )
+                                Text(
+                                    text = entry.details,
+                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                                    color = theme.textSecondary
+                                )
+                                if (!entry.source.isNullOrBlank()) {
+                                    Text(
+                                        text = entry.source,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = CollectorHudMonoFontFamily,
+                                            fontSize = 10.sp
+                                        ),
+                                        color = accent.copy(alpha = 0.88f)
+                                    )
+                                }
                             }
                         }
+                        ConsoleHairlineDivider(insetStart = 15.dp)
                     }
                 }
             }
@@ -326,13 +350,18 @@ fun ArtworkCreditsDialog(
         ) {
             ControllerLegendBar(
                 items = listOf(
-                    "▲▼" to "Scroll",
+                    "▲▼" to "Select",
                     "A" to "Close",
                     "B" to "Back"
                 )
             )
-            Box(
-                modifier = Modifier.size(1.dp)
+            Text(
+                text = "${focusedIndex + 1} / ${entries.size}",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = theme.textMuted
             )
         }
     }

@@ -423,6 +423,11 @@ class SettingsViewModel(
             viewModelScope.launch {
                 controller.status.collect { shizukuSnap ->
                     _uiState.update { it.copy(shizukuStatus = shizukuSnap) }
+                    val readiness = _uiState.value.permissionsReadiness
+                    coordinator.updateVisiblePermissions(
+                        ids = readiness.items.map { it.id },
+                        shizukuAutoGrantAvailable = shizukuSnap.isReady && !readiness.allGranted
+                    )
                     if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
                         publishCurrentFocus()
                     }
@@ -553,7 +558,10 @@ class SettingsViewModel(
                             data.display.needsOverlayPermissionPrompt,
                         isDualScreen = hasDualScreen
                     )
-                    coordinator.updateVisiblePermissions(readiness.items.map { it.id })
+                    coordinator.updateVisiblePermissions(
+                        ids = readiness.items.map { it.id },
+                        shizukuAutoGrantAvailable = current.shizukuStatus.isReady && !readiness.allGranted
+                    )
 
                     val visibleCats = SettingsCategory.visibleCategories(data.prefs)
                     val safeCategory = if (current.selectedCategory in visibleCats) {
@@ -1057,6 +1065,7 @@ class SettingsViewModel(
             SettingsRow.ANIMATED_BACKGROUND -> cycleAnimatedBackground(forward)
             SettingsRow.BACKGROUND_MOTION -> cycleBackgroundMotion(forward)
             SettingsRow.BOX_ART_STYLE -> togglePrefer3dBoxArt()
+            SettingsRow.CONSOLE_LOGO_STYLE -> cycleConsoleLogoVariant(forward)
             SettingsRow.SCREEN_MODE -> cycleHardwareScreenMode(forward)
             SettingsRow.IMMERSIVE_MODE -> toggleImmersiveMode()
             SettingsRow.REFRESH_RATE_LOCK -> cycleRefreshRateLockMode(forward)
@@ -1129,8 +1138,14 @@ class SettingsViewModel(
             when (command) {
                 ControllerCommand.PREV_HUB -> selectAboutArcDsSection(AboutArcDsSection.WHATS_NEW)
                 ControllerCommand.NEXT_HUB -> selectAboutArcDsSection(AboutArcDsSection.CREDITS)
+                ControllerCommand.TRIGGER_L2,
+                ControllerCommand.TRIGGER_R2,
+                ControllerCommand.ACTION_X,
+                ControllerCommand.ACTION_Y -> _subPageCommands.tryEmit(command)
                 ControllerCommand.RIGHT_STICK_UP -> _subPageCommands.tryEmit(ControllerCommand.MOVE_UP)
                 ControllerCommand.RIGHT_STICK_DOWN -> _subPageCommands.tryEmit(ControllerCommand.MOVE_DOWN)
+                ControllerCommand.RIGHT_STICK_LEFT -> _subPageCommands.tryEmit(ControllerCommand.MOVE_LEFT)
+                ControllerCommand.RIGHT_STICK_RIGHT -> _subPageCommands.tryEmit(ControllerCommand.MOVE_RIGHT)
                 else -> Unit
             }
             return
@@ -1168,6 +1183,10 @@ class SettingsViewModel(
             when (command) {
                 ControllerCommand.PREV_HUB,
                 ControllerCommand.NEXT_HUB -> _subPageCommands.tryEmit(command)
+                ControllerCommand.LEFT_STICK_CLICK,
+                ControllerCommand.RIGHT_STICK_CLICK -> if (state.showDeveloperLogsModal) {
+                    _subPageCommands.tryEmit(command)
+                }
                 ControllerCommand.TRIGGER_L2,
                 ControllerCommand.TRIGGER_R2,
                 ControllerCommand.ACTION_X,
@@ -1563,8 +1582,8 @@ class SettingsViewModel(
 
     private fun handleAboutArcDsCommand(command: ControllerCommand) {
         when (command) {
-            ControllerCommand.MOVE_LEFT -> selectAboutArcDsSection(AboutArcDsSection.WHATS_NEW)
-            ControllerCommand.MOVE_RIGHT -> selectAboutArcDsSection(AboutArcDsSection.CREDITS)
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.MOVE_RIGHT,
             ControllerCommand.MOVE_UP,
             ControllerCommand.MOVE_DOWN,
             ControllerCommand.CONFIRM -> _subPageCommands.tryEmit(command)
@@ -2112,6 +2131,7 @@ class SettingsViewModel(
             SettingsRow.BACKGROUND_MOTION -> cycleBackgroundMotion(forward = true)
             SettingsRow.REDUCE_MOTION -> toggleReduceMotion()
             SettingsRow.BOX_ART_STYLE -> togglePrefer3dBoxArt()
+            SettingsRow.CONSOLE_LOGO_STYLE -> cycleConsoleLogoVariant(forward = true)
 
             // 2. Display
             SettingsRow.SCREEN_MODE -> cycleHardwareScreenMode(forward = true)
@@ -3327,6 +3347,14 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesDataSource.setConsoleLogoVariant(variant) }
         haptics.tick()
         coordinator.postMessage("Console logos: ${variant.displayName}.")
+    }
+
+    fun cycleConsoleLogoVariant(forward: Boolean = true) {
+        val entries = ConsoleLogoVariant.entries
+        val curIdx = entries.indexOf(_uiState.value.preferences.consoleLogoVariant).coerceAtLeast(0)
+        val delta = if (forward) 1 else -1
+        val next = entries[(curIdx + delta + entries.size) % entries.size]
+        setConsoleLogoVariant(next)
     }
 
     fun cycleShortcutL3Action(forward: Boolean) {

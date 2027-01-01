@@ -78,12 +78,13 @@ import com.kvn92.arcds.data.model.DownloadQueueStatus
 import com.kvn92.arcds.data.model.GameStorageSource
 import com.kvn92.arcds.data.model.ScrapeQueueMode
 import com.kvn92.arcds.data.remote.impl.UpdateFlowState
+import com.kvn92.arcds.ui.components.ConsoleHairlineDivider
 import com.kvn92.arcds.ui.components.ConsoleHardwareEmblem
 import com.kvn92.arcds.ui.components.ConsoleLazyColumnScrollbar
 import com.kvn92.arcds.ui.components.ConsoleSegmentedBar
+import com.kvn92.arcds.ui.components.ControllerGlyph
 import com.kvn92.arcds.ui.components.KeepListItemVisible
 import com.kvn92.arcds.ui.components.SlidingCenterRailRowLayout
-import com.kvn92.arcds.ui.components.StylizedPageTitle
 import com.kvn92.arcds.ui.components.XboxCurvedBladeShape
 import com.kvn92.arcds.ui.components.consoleClickable
 import com.kvn92.arcds.ui.components.drawRightCurvedHighlight
@@ -95,6 +96,7 @@ import com.kvn92.arcds.ui.theme.LauncherMenuTypography
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.ui.theme.LocalPlatformStyle
 import com.kvn92.arcds.ui.theme.LocalReduceMotion
+import com.kvn92.arcds.viewmodel.DownloadsBulkAction
 import com.kvn92.arcds.viewmodel.DownloadsCategory
 import com.kvn92.arcds.viewmodel.DownloadsPaneFocus
 import com.kvn92.arcds.viewmodel.DownloadsUiState
@@ -138,84 +140,89 @@ fun DownloadsScreen(
         uiState.updateState is UpdateFlowState.ReadyToInstall
     val isArtworkRunning = uiState.artworkQueueState.isRunning
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)
-        ) {
-            StylizedPageTitle(
-                title = "Downloads",
-                accentColor = accent,
-                trailing = {
-                    val activeSummary = if (uiState.activeCount > 0) {
-                        "${uiState.activeCount} active • ${uiState.localGamesCount} local"
-                    } else {
-                        "${uiState.localGamesCount} local"
+        val expandedRailWidth = maxWidth * 0.28f
+        val collapsedRailWidth = maxOf(maxWidth * 0.088f, 52.dp)
+        val railWidth by animateDpAsState(
+            targetValue = if (isRailExpanded) expandedRailWidth else collapsedRailWidth,
+            animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+            label = "downloadsRailWidth"
+        )
+        val railCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
+        val railEdgeFocus by animateFloatAsState(
+            targetValue = if (isRailExpanded) 1f else 0f,
+            animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
+            label = "downloadsRailEdgeFocus"
+        )
+        val railSurfaceBrush = remember(theme) { theme.railSurfaceBrush() }
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Full-height top-to-bottom 14dp curved left rail matching SettingsScreen
+            Box(
+                modifier = Modifier
+                    .width(railWidth)
+                    .fillMaxHeight()
+                    .clip(railCurveShape)
+                    .background(railSurfaceBrush)
+                    .drawWithContent {
+                        drawContent()
+                        drawRightCurvedHighlight(
+                            curveDepthPx = 14.dp.toPx(),
+                            color = accent.copy(alpha = 0.42f + 0.46f * railEdgeFocus),
+                            strokeWidthPx = (1.1.dp + 0.75.dp * railEdgeFocus).toPx()
+                        )
                     }
-                    Text(
-                        text = activeSummary,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = LauncherColors.TextSecondary
-                    )
-                }
-            )
-        }
-
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            val expandedRailWidth = maxWidth * 0.30f
-            val collapsedRailWidth = maxOf(maxWidth * 0.10f, 48.dp)
-            val railWidth by animateDpAsState(
-                targetValue = if (isRailExpanded) expandedRailWidth else collapsedRailWidth,
-                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
-                label = "downloadsRailWidth"
-            )
-            val railCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
-            val railEdgeFocus by animateFloatAsState(
-                targetValue = if (isRailExpanded) 1f else 0f,
-                animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
-                label = "downloadsRailEdgeFocus"
-            )
-            val railSurfaceBrush = remember(theme) { theme.railSurfaceBrush() }
-
-            Row(modifier = Modifier.fillMaxSize()) {
-                // Curved Left Blade Rail matching SettingsScreen
-                Box(
+                    .testTag("downloads_rail_divider")
+            ) {
+                Column(
                     modifier = Modifier
-                        .width(railWidth)
-                        .fillMaxHeight()
-                        .clip(railCurveShape)
-                        .background(railSurfaceBrush)
-                        .drawWithContent {
-                            drawContent()
-                            drawRightCurvedHighlight(
-                                curveDepthPx = 14.dp.toPx(),
-                                color = accent.copy(alpha = 0.42f + 0.46f * railEdgeFocus),
-                                strokeWidthPx = (1.1.dp + 0.75.dp * railEdgeFocus).toPx()
+                        .fillMaxSize()
+                        .padding(
+                            top = 12.dp,
+                            bottom = if (showFloatingPrompts) 36.dp else 12.dp
+                        )
+                        .testTag("downloads_category_rail")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 16.dp, bottom = 8.dp),
+                        contentAlignment = if (isRailExpanded) Alignment.CenterStart else Alignment.Center
+                    ) {
+                        if (expandedContentAlpha > 0.08f) {
+                            Text(
+                                text = "DOWNLOADS",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.4.sp
+                                ),
+                                color = theme.textStrong,
+                                maxLines = 1,
+                                modifier = Modifier.graphicsLayer { alpha = expandedContentAlpha }
+                            )
+                        } else {
+                            Text(
+                                text = "D",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = accent
                             )
                         }
-                        .testTag("downloads_rail_divider")
-                ) {
+                    }
+                    ConsoleHairlineDivider(insetStart = 10.dp, insetEnd = 16.dp)
+
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(
-                                top = 4.dp,
-                                bottom = if (showFloatingPrompts) 36.dp else 12.dp
-                            )
-                            .testTag("downloads_category_rail"),
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(
                             space = 4.dp,
                             alignment = Alignment.CenterVertically
@@ -381,44 +388,78 @@ fun DownloadsScreen(
                         }
                     }
                 }
+            }
 
-                // Right Content Pane: Borderless Settings-style flush rows
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .graphicsLayer { alpha = rightPaneAlpha }
-                ) {
-                    when (uiState.selectedCategory) {
-                        DownloadsCategory.QUEUE -> DownloadsQueuePane(
-                            uiState = uiState,
-                            isFocusedPane = !isRailExpanded,
-                            accent = accent,
-                            showFloatingPrompts = showFloatingPrompts,
-                            onToggleItem = onToggleItem,
-                            onCancelItem = onCancelItem,
-                            onPauseAll = onPauseAll,
-                            onResumeAll = onResumeAll,
-                            onClearFinished = onClearFinished,
-                            onOpenRomm = onOpenRomm
+            // Right Content Pane: Borderless Settings-style flush rows
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .graphicsLayer { alpha = rightPaneAlpha }
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 20.dp, top = 12.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = uiState.selectedCategory.label,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = theme.textStrong
                         )
-                        DownloadsCategory.UPDATES -> DownloadsUpdatesPane(
-                            uiState = uiState,
-                            isFocusedPane = !isRailExpanded,
-                            accent = accent,
-                            showFloatingPrompts = showFloatingPrompts,
-                            onTriggerAppUpdate = onTriggerAppUpdate,
-                            onOpenWhatsNew = onOpenWhatsNew
+                        val activeSummary = if (uiState.activeCount > 0) {
+                            "${uiState.activeCount} active • ${uiState.localGamesCount} local"
+                        } else {
+                            "${uiState.localGamesCount} local"
+                        }
+                        Text(
+                            text = activeSummary,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = LauncherColors.TextSecondary
                         )
-                        DownloadsCategory.ARTWORK -> DownloadsArtworkPane(
-                            uiState = uiState,
-                            isFocusedPane = !isRailExpanded,
-                            accent = accent,
-                            showFloatingPrompts = showFloatingPrompts,
-                            onStartArtworkScrape = onStartArtworkScrape,
-                            onCancelArtworkQueue = onCancelArtworkQueue,
-                            onOpenSettings = onOpenSettings
-                        )
+                    }
+                    ConsoleHairlineDivider(insetStart = 18.dp, insetEnd = 20.dp)
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        when (uiState.selectedCategory) {
+                            DownloadsCategory.QUEUE -> DownloadsQueuePane(
+                                uiState = uiState,
+                                isFocusedPane = !isRailExpanded,
+                                accent = accent,
+                                showFloatingPrompts = showFloatingPrompts,
+                                onToggleItem = onToggleItem,
+                                onCancelItem = onCancelItem,
+                                onPauseAll = onPauseAll,
+                                onResumeAll = onResumeAll,
+                                onClearFinished = onClearFinished,
+                                onOpenRomm = onOpenRomm
+                            )
+                            DownloadsCategory.UPDATES -> DownloadsUpdatesPane(
+                                uiState = uiState,
+                                isFocusedPane = !isRailExpanded,
+                                accent = accent,
+                                showFloatingPrompts = showFloatingPrompts,
+                                onTriggerAppUpdate = onTriggerAppUpdate,
+                                onOpenWhatsNew = onOpenWhatsNew
+                            )
+                            DownloadsCategory.ARTWORK -> DownloadsArtworkPane(
+                                uiState = uiState,
+                                isFocusedPane = !isRailExpanded,
+                                accent = accent,
+                                showFloatingPrompts = showFloatingPrompts,
+                                onStartArtworkScrape = onStartArtworkScrape,
+                                onCancelArtworkQueue = onCancelArtworkQueue,
+                                onOpenSettings = onOpenSettings
+                            )
+                        }
                     }
                 }
             }
@@ -441,10 +482,13 @@ private fun DownloadsQueuePane(
 ) {
     val listState = rememberLazyListState()
     KeepListItemVisible(state = listState, focusedIndex = uiState.focusedIndex)
+    val bulkActions = uiState.availableBulkActions
+    val bulkFocusedAction = if (isFocusedPane && uiState.isBulkToolbarFocused && bulkActions.isNotEmpty()) {
+        bulkActions[uiState.bulkActionIndex.coerceIn(0, bulkActions.lastIndex)]
+    } else null
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (uiState.queueItems.isNotEmpty()) {
-            // Borderless inline text actions (zero pill/box borders)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -461,14 +505,18 @@ private fun DownloadsQueuePane(
                     color = accent
                 )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (bulkActions.isNotEmpty()) {
+                        ControllerGlyph(button = "Y", tint = accent, scale = 0.62f)
+                    }
                     if (uiState.activeCount > 0) {
                         BorderlessInlineAction(
                             icon = Icons.Rounded.Pause,
                             label = "Pause All",
                             tint = LauncherColors.AccentAmber,
+                            focused = bulkFocusedAction == DownloadsBulkAction.PAUSE_ALL,
                             onClick = onPauseAll
                         )
                     }
@@ -477,6 +525,7 @@ private fun DownloadsQueuePane(
                             icon = Icons.Rounded.PlayArrow,
                             label = "Resume All",
                             tint = accent,
+                            focused = bulkFocusedAction == DownloadsBulkAction.RESUME_ALL,
                             onClick = onResumeAll
                         )
                     }
@@ -485,18 +534,13 @@ private fun DownloadsQueuePane(
                             icon = Icons.Rounded.DeleteSweep,
                             label = "Clear Done",
                             tint = LauncherColors.TextSecondary,
+                            focused = bulkFocusedAction == DownloadsBulkAction.CLEAR_DONE,
                             onClick = onClearFinished
                         )
                     }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.75.dp)
-                    .padding(start = 18.dp, end = 20.dp)
-                    .background(Color.White.copy(alpha = 0.08f))
-            )
+            ConsoleHairlineDivider(insetStart = 18.dp, insetEnd = 20.dp)
         }
 
         if (uiState.queueItems.isEmpty()) {
@@ -530,7 +574,7 @@ private fun DownloadsQueuePane(
                     title = "Browse RomM Server",
                     detail = "Browse platforms, filter titles, and queue downloads.",
                     valueLabel = "Open",
-                    focused = isFocusedPane && uiState.focusedIndex == 0,
+                    focused = isFocusedPane && !uiState.isBulkToolbarFocused && uiState.focusedIndex == 0,
                     accent = LauncherColors.FocusCyan,
                     onClick = onOpenRomm
                 )
@@ -547,7 +591,7 @@ private fun DownloadsQueuePane(
                     )
                 ) {
                     itemsIndexed(uiState.queueItems, key = { _, item -> "q_${item.id}" }) { index, item ->
-                        val focused = isFocusedPane && uiState.focusedIndex == index
+                        val focused = isFocusedPane && !uiState.isBulkToolbarFocused && uiState.focusedIndex == index
                         if (index == 0 && item.status == DownloadQueueStatus.DOWNLOADING) {
                             FlushActiveTransferRow(
                                 item = item,
@@ -565,13 +609,7 @@ private fun DownloadsQueuePane(
                                 onCancel = { onCancelItem(item.id) }
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(0.6.dp)
-                                .padding(start = 18.dp, end = 20.dp)
-                                .background(Color.White.copy(alpha = 0.06f))
-                        )
+                        ConsoleHairlineDivider(insetStart = 18.dp, insetEnd = 20.dp)
                     }
                 }
                 ConsoleLazyColumnScrollbar(
@@ -700,13 +738,7 @@ private fun DownloadsUpdatesPane(
                 )
             }
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.75.dp)
-                .padding(start = 18.dp, end = 20.dp)
-                .background(Color.White.copy(alpha = 0.08f))
-        )
+        ConsoleHairlineDivider(insetStart = 18.dp, insetEnd = 20.dp)
 
         FlushActionRow(
             icon = Icons.Rounded.SystemUpdate,
@@ -721,13 +753,7 @@ private fun DownloadsUpdatesPane(
             accent = if (statusTint == LauncherColors.StatusGreen) LauncherColors.StatusGreen else accent,
             onClick = onTriggerAppUpdate
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.6.dp)
-                .padding(start = 18.dp, end = 20.dp)
-                .background(Color.White.copy(alpha = 0.06f))
-        )
+        ConsoleHairlineDivider(insetStart = 18.dp, insetEnd = 20.dp)
         FlushActionRow(
             icon = Icons.Rounded.NewReleases,
             title = "What's New & Changelog",
@@ -798,13 +824,7 @@ private fun DownloadsArtworkPane(
                 )
             }
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.75.dp)
-                .padding(start = 18.dp, end = 20.dp)
-                .background(Color.White.copy(alpha = 0.08f))
-        )
+        ConsoleHairlineDivider(insetStart = 18.dp, insetEnd = 20.dp)
 
         if (q.isRunning) {
             FlushActionRow(
@@ -826,13 +846,7 @@ private fun DownloadsArtworkPane(
                 accent = statusTint,
                 onClick = { onStartArtworkScrape(ScrapeQueueMode.MISSING_ONLY) }
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.6.dp)
-                    .padding(start = 18.dp, end = 20.dp)
-                    .background(Color.White.copy(alpha = 0.06f))
-            )
+            ConsoleHairlineDivider(insetStart = 18.dp, insetEnd = 20.dp)
             FlushActionRow(
                 icon = Icons.Rounded.Refresh,
                 title = "Refresh All Artwork",
@@ -842,13 +856,7 @@ private fun DownloadsArtworkPane(
                 accent = LauncherColors.AccentAmber,
                 onClick = { onStartArtworkScrape(ScrapeQueueMode.REFRESH_ALL) }
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(0.6.dp)
-                    .padding(start = 18.dp, end = 20.dp)
-                    .background(Color.White.copy(alpha = 0.06f))
-            )
+            ConsoleHairlineDivider(insetStart = 18.dp, insetEnd = 20.dp)
             FlushActionRow(
                 icon = Icons.Rounded.Settings,
                 title = "Artwork & Scraping Settings",
@@ -956,9 +964,9 @@ private fun FlushActiveTransferRow(
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = theme.textStrong,
+                            maxLines = 2,
+                            overflow = TextOverflow.Clip
                         )
                         Text(
                             text = "ACTIVE  •  ${style.monogram}  •  $destLabel",
@@ -1273,22 +1281,39 @@ private fun BorderlessInlineAction(
     icon: ImageVector,
     label: String,
     tint: Color,
+    focused: Boolean = false,
     onClick: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.consoleClickable(onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val theme = LocalConsoleTheme.current
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (focused) tint.copy(alpha = if (theme.isLight) 0.14f else 0.18f) else Color.Transparent)
+            .consoleClickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(13.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = CollectorHudMonoFontFamily,
-                fontWeight = FontWeight.Bold
-            ),
-            color = tint,
-            maxLines = 1
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(13.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = if (focused) theme.textStrong else tint,
+                maxLines = 1
+            )
+        }
+        Box(
+            modifier = Modifier
+                .width(if (focused) 34.dp else 0.dp)
+                .height(2.dp)
+                .background(if (focused) tint else Color.Transparent)
         )
     }
 }

@@ -170,15 +170,16 @@ fun NonRaLaunchWarningDialog(
         }
 
         // Per-game "Don't warn again" toggle row with direct Y glyph shortcut
+        val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 46.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF0A0E16))
+                .background(theme.subtleFillColor())
                 .border(
                     1.dp,
-                    if (state.skipWarningForThisGame) LauncherColors.AccentAmber.copy(alpha = 0.65f) else LauncherColors.TextPrimary.copy(alpha = 0.14f),
+                    if (state.skipWarningForThisGame) LauncherColors.AccentAmber.copy(alpha = 0.65f) else theme.hairlineBorder,
                     RoundedCornerShape(8.dp)
                 )
                 .consoleClickable(onClick = onToggleSkipForGame)
