@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.80] - 2027-01-01
+
+### Changed
+- **Seamless `~14dp` 3D Console Blocks & Embossed 3D Hardware Relief (Carousel & Grid):** Added `ConsoleHardware3DReliefMath` (`cos(tilt)`-compensated tangent-bridged `~14dp` extruded rounded 3D console slabs + cylindrical side contour + `1.2dp` front bevel rim) and `ConsoleHardware3DReliefTransformation` (Coil Sobel normal-shading over 3px edge bevels + luminance detail) paired with a 4-layer draw-phase spotlight-reactive relief stack across both 3D Carousel and Grid View (`ConsoleTileCard` 3D bottom lip `3.6dp` focused / `1.8dp` unfocused), with `ArtworkPrefetchCoordinator` prewarming matching RAM cache keys.
+- **Lowered Horizontal Carousels, Dead-Centered Top Logos & `50°` Inward Tilt:** Lowered both Console and Games horizontal carousels to `0.085f` (`REFLECTION_HEIGHT_FRACTION = 0.20f`, Games `hFrac = 0.56f` with top logo), dead-centered the top logo horizontally and vertically inside `solveTopLogoBandHeightDp` between screen top and focused card top, and increased inward amphitheater tilt by `+10°` (`40° -> 50°`) across Horizontal and Vertical carousels (`MAX_TILT_DEG = 50f`, `MAX_TILT_REFERENCE_DEG = 50f`).
+- **Title-Free Dual-Screen Screen 2 Console Showcase:** Removed the top console/folder title text completely on Screen 2 (`hideLogoHeader = true`, `logoSlotHeightDp = 0f`) so Screen 2 opens cleanly with metadata, synopsis, and taller 4 Essential Game cards (`88–156dp` 4-across / `56–88dp` 2×2) while keeping Single-Screen 50/50 split unchanged.
+  ![Lowered 50-degree inward-tilted 3D console carousel with dead-centered top logo, seamless 14dp extruded console blocks, embossed clean-wire console hardware, and title-free Screen 2 showcase with 4 Essential Game cards](docs/changelog/v0_1_0_alpha_80_3d_console_relief_carousel_screen2.webp)
+
+### Fixed
+- **Smooth Interruption-Safe Top Logo Crossfade (Zero Flash / Scan Line):** Replaced `TopToBottomCurtainLogoTransition` (`BlendMode.DstIn` gradient wipe) with pure opacity `SmoothLogoCrossfadeTransition` + `LogoCrossfadeMath` (`220ms` exit / `300ms` enter) that continues from live opacity on rapid scrolling with zero wipe line or flash, and gated `NormalizedGameClearLogo` rendering on `AsyncImagePainter.State.Success`.
+- **Cleaned White Wire/Strap Fills & Edge Halos Across All 55 Console Icons:** Removed trapped studio-white fills inside controller cables, wrist straps, and cord loops (`saturn`, `genesis`, `atari5200`, `3do`, `wii`, `scummvm`, `dos`, `intellivision`, `colecovision`) and ran 2-pass white-matte dark-wire/edge defringing across all 55 bundled `console_art_*.webp` assets while preserving genuine white hardware shells.
+
 ## [v0.1.0-alpha.79] - 2027-01-01
 
 ### Added

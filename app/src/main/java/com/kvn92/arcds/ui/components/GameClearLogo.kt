@@ -16,11 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -30,7 +25,6 @@ import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import coil.size.Precision
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.sqrt
@@ -249,7 +243,7 @@ fun NormalizedGameClearLogo(
         modifier = containerModifier,
         contentAlignment = alignment
     ) {
-        if (painterState is AsyncImagePainter.State.Success || cachedAspect != null) {
+        if (painterState is AsyncImagePainter.State.Success) {
             Image(
                 painter = painter,
                 contentDescription = contentDescription,
@@ -264,42 +258,43 @@ fun NormalizedGameClearLogo(
 }
 
 /**
- * Pure-Kotlin timing and gradient stop math for the slow top-to-bottom feathered curtain
- * dissolve used on both Game Clear Logos and Console Top Logos above the carousel.
+ * Pure-Kotlin timing and interruption-safe opacity math for smooth top carousel logo crossfades
+ * (zero wipe mask, zero scan-line band, and zero alpha flash when scrolling rapidly across items).
  */
-object LogoCurtainMaskMath {
-    const val EXIT_DURATION_MS: Int = 460
-    const val ENTER_DURATION_MS: Int = 520
-    const val ENTER_DELAY_MS: Int = 70
-    const val FEATHER_FRACTION: Float = 0.28f
+object LogoCrossfadeMath {
+    const val EXIT_DURATION_MS: Int = 220
+    const val ENTER_DURATION_MS: Int = 300
+
+    fun outgoingAlpha(capturedAlpha: Float, exitProgress: Float): Float =
+        (capturedAlpha.coerceIn(0f, 1f) * (1f - exitProgress.coerceIn(0f, 1f))).coerceIn(0f, 1f)
+
+    fun incomingAlpha(enterProgress: Float): Float = enterProgress.coerceIn(0f, 1f)
 
     /**
-     * During exit (`progress` 0f -> 1f), returns the normalized Y position (0f..1f) of the
-     * opaque-to-transparent sweep edge moving slowly from top to bottom.
-     * Pixels ABOVE this edge fade away; pixels BELOW remain visible until the sweep clears them.
+     * Decides whether a rapid focus change should replace the outgoing logo with the displaced
+     * active logo (starting from its live opacity, never snapping back to 1f) or keep fading the
+     * brighter outgoing logo down cleanly so rapid scrolling never flickers.
      */
-    fun solveExitRevealTop(progress: Float): Float {
-        val p = progress.coerceIn(0f, 1f)
-        return (-FEATHER_FRACTION) + p * (1f + FEATHER_FRACTION * 2f)
-    }
-
-    /**
-     * During enter (`progress` 0f -> 1f), returns the normalized Y position (0f..1f) of the
-     * visible-to-transparent reveal edge sweeping from top to bottom.
-     * Pixels ABOVE this edge are revealed; pixels BELOW wait for the curtain.
-     */
-    fun solveEnterRevealBottom(progress: Float): Float {
-        val p = progress.coerceIn(0f, 1f)
-        return (-FEATHER_FRACTION) + p * (1f + FEATHER_FRACTION * 2f)
+    fun resolveOutgoingReplacement(
+        currentOutgoingAlpha: Float,
+        displacedActiveAlpha: Float
+    ): Pair<Boolean, Float> {
+        val safeOut = currentOutgoingAlpha.coerceIn(0f, 1f)
+        val safeAct = displacedActiveAlpha.coerceIn(0f, 1f)
+        return if (safeAct >= safeOut || safeOut <= 0.02f) {
+            true to safeAct
+        } else {
+            false to safeOut
+        }
     }
 }
 
 /**
- * Renders a top carousel logo transitioning between items with a slow feathered top-to-bottom
- * curtain dissolve (isolated from the 3D card stage so logo animation never recomposes cards).
+ * Renders a top carousel logo transitioning between items with a pure interruption-safe smooth
+ * opacity crossfade isolated from the 3D card stage so logo animation never recomposes cards.
  */
 @Composable
-fun <T> TopToBottomCurtainLogoTransition(
+fun <T> SmoothLogoCrossfadeTransition(
     targetKey: String,
     targetState: T,
     reduceMotion: Boolean,
@@ -315,6 +310,7 @@ fun <T> TopToBottomCurtainLogoTransition(
     }
 
     var outgoingState by remember { mutableStateOf<Pair<String, T>?>(null) }
+    var outgoingStartAlpha by remember { mutableStateOf(0f) }
     var activeState by remember { mutableStateOf(targetKey to targetState) }
     val exitProgress = remember { Animatable(1f) }
     val enterProgress = remember { Animatable(1f) }
@@ -324,27 +320,44 @@ fun <T> TopToBottomCurtainLogoTransition(
             activeState = targetKey to targetState
             return@LaunchedEffect
         }
-        outgoingState = activeState
+        val liveOutgoing = if (outgoingState != null) {
+            LogoCrossfadeMath.outgoingAlpha(outgoingStartAlpha, exitProgress.value)
+        } else {
+            0f
+        }
+        val liveActive = LogoCrossfadeMath.incomingAlpha(enterProgress.value)
+        val (replaceOutgoing, startAlpha) = LogoCrossfadeMath.resolveOutgoingReplacement(
+            currentOutgoingAlpha = liveOutgoing,
+            displacedActiveAlpha = liveActive
+        )
+        if (replaceOutgoing) {
+            outgoingState = if (startAlpha > 0.01f) activeState else null
+        }
+        outgoingStartAlpha = if (outgoingState != null) startAlpha else 0f
         activeState = targetKey to targetState
         exitProgress.snapTo(0f)
         enterProgress.snapTo(0f)
 
         val exitJob = launch {
-            exitProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = LogoCurtainMaskMath.EXIT_DURATION_MS,
-                    easing = FastOutSlowInEasing
+            if (outgoingState != null && outgoingStartAlpha > 0.01f) {
+                exitProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = LogoCrossfadeMath.EXIT_DURATION_MS,
+                        easing = FastOutSlowInEasing
+                    )
                 )
-            )
+            } else {
+                exitProgress.snapTo(1f)
+            }
             outgoingState = null
+            outgoingStartAlpha = 0f
         }
         val enterJob = launch {
-            delay(LogoCurtainMaskMath.ENTER_DELAY_MS.toLong())
             enterProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = LogoCurtainMaskMath.ENTER_DURATION_MS,
+                    durationMillis = LogoCrossfadeMath.ENTER_DURATION_MS,
                     easing = FastOutSlowInEasing
                 )
             )
@@ -360,27 +373,12 @@ fun <T> TopToBottomCurtainLogoTransition(
 
     Box(modifier = modifier, contentAlignment = contentAlignment) {
         val outgoing = outgoingState
-        if (outgoing != null && exitProgress.value < 0.999f) {
+        if (outgoing != null && outgoingStartAlpha > 0.01f && exitProgress.value < 0.999f) {
             Box(
                 contentAlignment = contentAlignment,
-                modifier = Modifier
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        val edge = LogoCurtainMaskMath.solveExitRevealTop(exitProgress.value)
-                        val feather = LogoCurtainMaskMath.FEATHER_FRACTION
-                        val stop0 = (edge - feather * 0.5f).coerceIn(0f, 1f)
-                        val stop1 = (edge + feather * 0.5f).coerceIn(0f, 1f)
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                stop0 to Color.Transparent,
-                                stop1 to Color.Black,
-                                1f to Color.Black
-                            ),
-                            blendMode = BlendMode.DstIn
-                        )
-                    }
+                modifier = Modifier.graphicsLayer {
+                    alpha = LogoCrossfadeMath.outgoingAlpha(outgoingStartAlpha, exitProgress.value)
+                }
             ) {
                 content(outgoing.second)
             }
@@ -388,27 +386,9 @@ fun <T> TopToBottomCurtainLogoTransition(
 
         Box(
             contentAlignment = contentAlignment,
-            modifier = Modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    val progress = enterProgress.value
-                    if (progress < 0.999f) {
-                        val edge = LogoCurtainMaskMath.solveEnterRevealBottom(progress)
-                        val feather = LogoCurtainMaskMath.FEATHER_FRACTION
-                        val stop0 = (edge - feather * 0.5f).coerceIn(0f, 1f)
-                        val stop1 = (edge + feather * 0.5f).coerceIn(0f, 1f)
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0f to Color.Black,
-                                stop0 to Color.Black,
-                                stop1 to Color.Transparent,
-                                1f to Color.Transparent
-                            ),
-                            blendMode = BlendMode.DstIn
-                        )
-                    }
-                }
+            modifier = Modifier.graphicsLayer {
+                alpha = LogoCrossfadeMath.incomingAlpha(enterProgress.value)
+            }
         ) {
             content(activeState.second)
         }

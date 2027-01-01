@@ -48,7 +48,7 @@ class ReelCarouselAndLibraryViewsTest {
     fun coverFlowShowsNineVisibleSlotsWithFourPerSideAndWrapsCircularly() {
         assertEquals(4, ReelCarouselMath.FLANKS_PER_SIDE)
         assertEquals(6, ReelCarouselMath.MAX_RENDER_OFFSET)
-        assertEquals(40f, ReelCarouselMath.MAX_TILT_DEG, 0.0001f)
+        assertEquals(50f, ReelCarouselMath.MAX_TILT_DEG, 0.0001f)
         assertEquals(0.80f, ReelCarouselMath.GAME_CARD_ASPECT, 0.0001f)
         assertEquals(0.62f, ReelCarouselMath.COVER_FLOW_SPRING_DAMPING, 0.0001f)
         assertEquals(195f, ReelCarouselMath.COVER_FLOW_SPRING_STIFFNESS, 0.0001f)
@@ -90,12 +90,12 @@ class ReelCarouselAndLibraryViewsTest {
         assertTrue("scale at wing 1 should be ~0.48 (Z_STEP_FIRST_RATIO=2.15f), got ${ReelCarouselMath.scaleFor(1f)}", ReelCarouselMath.scaleFor(1f) in 0.46f..0.51f)
         assertTrue("scale at wing 4 should be ~0.36, got ${ReelCarouselMath.scaleFor(4f)}", ReelCarouselMath.scaleFor(4f) in 0.34f..0.39f)
 
-        // Uniform inward amphitheater tilt facing center (+-40 deg)
-        assertEquals(40f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = true), 0.0001f)
-        assertEquals(-40f, ReelCarouselMath.tiltAngleDegrees(+1f, isHorizontal = true), 0.0001f)
-        assertEquals(-40f, ReelCarouselMath.tiltAngleDegrees(+4f, isHorizontal = true), 0.0001f)
-        assertEquals(-40f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = false), 0.0001f)
-        assertEquals(40f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = false), 0.0001f)
+        // Uniform inward amphitheater tilt facing center (+-50 deg)
+        assertEquals(50f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = true), 0.0001f)
+        assertEquals(-50f, ReelCarouselMath.tiltAngleDegrees(+1f, isHorizontal = true), 0.0001f)
+        assertEquals(-50f, ReelCarouselMath.tiltAngleDegrees(+4f, isHorizontal = true), 0.0001f)
+        assertEquals(-50f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = false), 0.0001f)
+        assertEquals(50f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = false), 0.0001f)
         assertEquals(0f, ReelCarouselMath.tiltAngleDegrees(3f, isHorizontal = true, reduceMotion = true), 0.0001f)
 
         // Zero-grey real-life distance spotlight falloff & scroll dimming
@@ -288,32 +288,50 @@ class ReelCarouselAndLibraryViewsTest {
 
     @Test
     fun gamesCarouselVerticalPlacementLiftsTrackAndDropsTopLogo() {
-        val shiftFrac = ReelCarouselMath.verticalTrackShiftFraction(isHorizontal = true, showTopGameLogo = true)
-        assertEquals(0.035f, shiftFrac, 0.0001f)
-        assertEquals(34f, ReelCarouselMath.GAMES_TOP_LOGO_PADDING_HORIZONTAL_DP, 0.0001f)
+        val gameShiftFrac = ReelCarouselMath.verticalTrackShiftFraction(isHorizontal = true, showTopGameLogo = true)
+        val consoleShiftFrac = ReelCarouselMath.verticalTrackShiftFraction(isHorizontal = true, showTopGameLogo = false)
+        assertEquals(0.085f, gameShiftFrac, 0.0001f)
+        assertEquals(0.085f, consoleShiftFrac, 0.0001f)
         assertEquals(0f, ReelCarouselMath.verticalTrackShiftFraction(isHorizontal = false, showTopGameLogo = true), 0.0001f)
 
-        for (vpH in listOf(480f, 600f)) {
-            val vpW = vpH * (16f / 9f)
-            val (_, heroH) = ReelCarouselMath.solveHeroCardSizePx(
-                vpW, vpH, ReelCarouselMath.GAME_CARD_ASPECT, isHorizontal = true, reserveTopLogo = true, isConsoleDeck = false
-            )
-            val shiftPx = vpH * shiftFrac
-            val boxTopY = (vpH - heroH) * 0.5f + shiftPx
-            val boxBottomY = (vpH + heroH) * 0.5f + shiftPx
-            val logoSlotH = minOf(GameClearLogoPreset.CAROUSEL_TOP_HORIZONTAL.maxHeightDp, vpH * 0.18f)
-            val solvedPad = ReelCarouselMath.solveTopLogoPlacementDp(
-                viewportHeightDp = vpH,
-                heroHeightDp = heroH,
-                verticalTrackShiftDp = shiftPx,
-                isHorizontal = true,
-                logoSlotHeightDp = logoSlotH
-            )
-            val topLogoBottomY = solvedPad + logoSlotH
-            val reflectionBottomY = boxBottomY + ReelCarouselMath.REFLECTION_GAP_DP + heroH * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION
+        for (isConsole in listOf(false, true)) {
+            val aspect = if (isConsole) ReelCarouselMath.CONSOLE_CARD_ASPECT else ReelCarouselMath.GAME_CARD_ASPECT
+            val shiftFrac = if (isConsole) consoleShiftFrac else gameShiftFrac
+            for (vpH in listOf(396f, 480f, 600f, 720f)) {
+                val vpW = vpH * (16f / 9f)
+                val (_, heroH) = ReelCarouselMath.solveHeroCardSizePx(
+                    vpW, vpH, aspect, isHorizontal = true, reserveTopLogo = true, isConsoleDeck = isConsole
+                )
+                val shiftPx = vpH * shiftFrac
+                val boxTopY = (vpH - heroH) * 0.5f + shiftPx
+                val boxBottomY = (vpH + heroH) * 0.5f + shiftPx
+                val bandH = ReelCarouselMath.solveTopLogoBandHeightDp(vpH, heroH, shiftPx)
+                assertEquals(boxTopY, bandH, 0.01f)
+                val logoSlotH = minOf(
+                    GameClearLogoPreset.CAROUSEL_TOP_HORIZONTAL.maxHeightDp,
+                    minOf(vpH * 0.18f, (bandH - 16f).coerceAtLeast(20f))
+                )
+                val solvedPad = ReelCarouselMath.solveTopLogoPlacementDp(
+                    viewportHeightDp = vpH,
+                    heroHeightDp = heroH,
+                    verticalTrackShiftDp = shiftPx,
+                    isHorizontal = true,
+                    logoSlotHeightDp = logoSlotH
+                )
+                val topLogoBottomY = solvedPad + logoSlotH
+                val reflectionBottomY = boxBottomY + ReelCarouselMath.REFLECTION_GAP_DP + heroH * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION
 
-            assertTrue("Top logo bottom ($topLogoBottomY) must clear focused box top ($boxTopY) at h=$vpH", topLogoBottomY < boxTopY)
-            assertTrue("Reflection bottom ($reflectionBottomY) must fit inside viewport height ($vpH)", reflectionBottomY <= vpH)
+                if (bandH >= logoSlotH + 16f) {
+                    assertEquals(
+                        "Logo midpoint should be centered in [0, boxTopY=$boxTopY] at h=$vpH console=$isConsole",
+                        boxTopY * 0.5f,
+                        solvedPad + logoSlotH * 0.5f,
+                        0.01f
+                    )
+                }
+                assertTrue("Top logo bottom ($topLogoBottomY) must clear focused box top ($boxTopY) at h=$vpH console=$isConsole", topLogoBottomY < boxTopY)
+                assertTrue("Reflection bottom ($reflectionBottomY) must fit inside viewport height ($vpH) console=$isConsole", reflectionBottomY <= vpH)
+            }
         }
     }
 

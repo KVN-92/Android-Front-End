@@ -94,6 +94,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1457,7 +1458,13 @@ private fun ConsoleTileCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (exactMetrics != null) Arrangement.Top else Arrangement.spacedBy(5.dp)
     ) {
-        val artBoxModifier = if (exactMetrics != null) {
+    val artBoxModifier = if (exactMetrics != null) {
+            val slabLipPx = with(density) {
+                (if (isPopped) ConsoleHardware3DReliefMath.GRID_FOCUSED_3D_LIP_DP else ConsoleHardware3DReliefMath.GRID_UNFOCUSED_3D_LIP_DP).dp.toPx()
+            }
+            val slabLipColor = remember(solidConsoleBg, theme.isLight) {
+                lerp(solidConsoleBg, Color.Black, if (theme.isLight) 0.24f else 0.48f)
+            }
             Modifier
                 .fillMaxWidth()
                 .height(exactMetrics.artHeightDp.dp)
@@ -1468,6 +1475,13 @@ private fun ConsoleTileCard(
                         restBoost = gridSpotlightIntensity,
                         cornerRadiusPx = cornerPx,
                         isFrameless3dBox = false
+                    )
+                    // Subtle seamless 3D slab bottom lip anchoring each console card in Grid view
+                    drawRoundRect(
+                        color = slabLipColor,
+                        topLeft = Offset(0f, slabLipPx),
+                        size = Size(size.width, size.height),
+                        cornerRadius = CornerRadius(cornerPx, cornerPx)
                     )
                 }
                 .clip(shape)
@@ -1549,14 +1563,98 @@ private fun ConsoleTileCard(
             val silhouette = (item as? LibraryDeckItem.BuiltInFolder)?.kind?.silhouette
             val context = LocalContext.current
             val innerDensity = density.density
-            val hardwareShadowTint = remember(theme.isLight) {
-                ColorFilter.tint(Color.Black.copy(alpha = if (theme.isLight) 0.18f else 0.44f), BlendMode.SrcIn)
-            }
-            val innerLiftScale by animateFloatAsState(
-                targetValue = if (isPopped && !reduceMotion) 1.03f else 1f,
-                animationSpec = spring(dampingRatio = 0.64f, stiffness = 460f),
-                label = "console_tile_art_lift"
+            val reliefSample = ConsoleHardware3DReliefMath.sampleForGrid(
+                focusProgress = focusProgress,
+                spotlightIntensity = gridSpotlightIntensity,
+                isLightTheme = theme.isLight,
+                reduceMotion = reduceMotion
             )
+            val hardwareShadowTint = remember(theme.isLight) {
+                ColorFilter.tint(Color.Black, BlendMode.SrcIn)
+            }
+            val hardwareDepthTint = remember(solidConsoleBg, theme.isLight) {
+                ColorFilter.tint(
+                    lerp(solidConsoleBg, Color.Black, if (theme.isLight) 0.32f else 0.58f),
+                    BlendMode.SrcIn
+                )
+            }
+            val hardwareSpecTint = remember(tileAccent) {
+                ColorFilter.tint(lerp(Color.White, tileAccent, 0.25f), BlendMode.SrcIn)
+            }
+
+            @Composable
+            fun GridHardwareReliefLayers(
+                model: ImageRequest,
+                scale: ContentScale,
+                artPad: androidx.compose.ui.unit.Dp
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AsyncImage(
+                        model = model,
+                        contentDescription = null,
+                        contentScale = scale,
+                        colorFilter = hardwareShadowTint,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(artPad)
+                            .graphicsLayer {
+                                alpha = reliefSample.shadowAlpha
+                                translationX = reliefSample.shadowOffsetXDp * innerDensity
+                                translationY = reliefSample.shadowOffsetYDp * innerDensity
+                                scaleX = reliefSample.foregroundScale * 1.015f
+                                scaleY = reliefSample.foregroundScale * 0.965f
+                            }
+                    )
+                    AsyncImage(
+                        model = model,
+                        contentDescription = null,
+                        contentScale = scale,
+                        colorFilter = hardwareDepthTint,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(artPad)
+                            .graphicsLayer {
+                                alpha = reliefSample.depthRimAlpha
+                                translationX = reliefSample.depthRimOffsetXDp * innerDensity
+                                translationY = reliefSample.depthRimOffsetYDp * innerDensity
+                                scaleX = reliefSample.foregroundScale
+                                scaleY = reliefSample.foregroundScale
+                            }
+                    )
+                    if (reliefSample.specularRimAlpha > 0.01f) {
+                        AsyncImage(
+                            model = model,
+                            contentDescription = null,
+                            contentScale = scale,
+                            colorFilter = hardwareSpecTint,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(artPad)
+                                .graphicsLayer {
+                                    alpha = reliefSample.specularRimAlpha
+                                    translationX = reliefSample.specularRimOffsetXDp * innerDensity
+                                    translationY = reliefSample.specularRimOffsetYDp * innerDensity
+                                    scaleX = reliefSample.foregroundScale
+                                    scaleY = reliefSample.foregroundScale
+                                }
+                        )
+                    }
+                    AsyncImage(
+                        model = model,
+                        contentDescription = item.title,
+                        contentScale = scale,
+                        colorFilter = unfocusedFilter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(artPad)
+                            .graphicsLayer {
+                                translationY = reliefSample.parallaxYDp * innerDensity
+                                scaleX = reliefSample.foregroundScale
+                                scaleY = reliefSample.foregroundScale
+                            }
+                    )
+                }
+            }
 
             when {
                 !photoUrl.isNullOrBlank() -> {
@@ -1564,80 +1662,24 @@ private fun ConsoleTileCard(
                         ImageRequest.Builder(context)
                             .data(photoUrl)
                             .allowRgb565(false)
+                            .transformations(ConsoleHardware3DReliefTransformation)
                             .crossfade(true)
                             .build()
                     }
                     val artScale = if (config.boxArtFitMode == BoxArtFitMode.FILL_CROP) ContentScale.Crop else ContentScale.Fit
                     val artPad = if (config.boxArtFitMode == BoxArtFitMode.FIT_WHOLE) 10.dp else 0.dp
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        AsyncImage(
-                            model = photoRequest,
-                            contentDescription = null,
-                            contentScale = artScale,
-                            colorFilter = hardwareShadowTint,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(artPad)
-                                .graphicsLayer {
-                                    translationX = 1.5f * innerDensity
-                                    translationY = 3.5f * innerDensity
-                                    scaleX = innerLiftScale * 1.01f
-                                    scaleY = innerLiftScale * 0.96f
-                                }
-                        )
-                        AsyncImage(
-                            model = photoRequest,
-                            contentDescription = item.title,
-                            contentScale = artScale,
-                            colorFilter = unfocusedFilter,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(artPad)
-                                .graphicsLayer {
-                                    scaleX = innerLiftScale
-                                    scaleY = innerLiftScale
-                                }
-                        )
-                    }
+                    GridHardwareReliefLayers(model = photoRequest, scale = artScale, artPad = artPad)
                 }
                 bundledArtRes != null -> {
                     val resRequest = remember(bundledArtRes, context) {
                         ImageRequest.Builder(context)
                             .data(bundledArtRes)
                             .allowRgb565(false)
+                            .transformations(ConsoleHardware3DReliefTransformation)
                             .crossfade(true)
                             .build()
                     }
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        AsyncImage(
-                            model = resRequest,
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            colorFilter = hardwareShadowTint,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(10.dp)
-                                .graphicsLayer {
-                                    translationX = 1.5f * innerDensity
-                                    translationY = 3.5f * innerDensity
-                                    scaleX = innerLiftScale * 1.01f
-                                    scaleY = innerLiftScale * 0.96f
-                                }
-                        )
-                        AsyncImage(
-                            model = resRequest,
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Fit,
-                            colorFilter = unfocusedFilter,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(10.dp)
-                                .graphicsLayer {
-                                    scaleX = innerLiftScale
-                                    scaleY = innerLiftScale
-                                }
-                        )
-                    }
+                    GridHardwareReliefLayers(model = resRequest, scale = ContentScale.Fit, artPad = 10.dp)
                 }
                 consoleId != null -> {
                     ConsoleHardwareEmblem(

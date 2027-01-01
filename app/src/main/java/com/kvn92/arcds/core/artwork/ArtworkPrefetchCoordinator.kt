@@ -131,7 +131,8 @@ object ArtworkPrefetchCoordinator {
         widthPx: Int,
         heightPx: Int,
         radius: Int = 8,
-        allowRgb565: Boolean = true
+        allowRgb565: Boolean = true,
+        transformations: List<coil.transform.Transformation> = emptyList()
     ) {
         if (urls.isEmpty() || widthPx <= 0 || heightPx <= 0) return
         val appContext = context.applicationContext ?: context
@@ -157,6 +158,11 @@ object ArtworkPrefetchCoordinator {
                         .size(widthPx, heightPx)
                         .precision(Precision.INEXACT)
                         .allowRgb565(allowRgb565)
+                        .apply {
+                            if (transformations.isNotEmpty()) {
+                                transformations(transformations)
+                            }
+                        }
                         .crossfade(false)
                         .build()
                 )

@@ -17,8 +17,9 @@ import com.kvn92.arcds.ui.components.BootRevealTiming
 import com.kvn92.arcds.ui.components.ConsoleBestGamesLayoutMode
 import com.kvn92.arcds.ui.components.ConsoleBestGamesResolver
 import com.kvn92.arcds.ui.components.ConsoleDetailsViewportBudget
+import com.kvn92.arcds.ui.components.ConsoleHardware3DReliefMath
 import com.kvn92.arcds.ui.components.FrostedBladeVisualTokens
-import com.kvn92.arcds.ui.components.LogoCurtainMaskMath
+import com.kvn92.arcds.ui.components.LogoCrossfadeMath
 import com.kvn92.arcds.ui.components.RIGHT_FLOATING_BLADE_BOW_DP
 import com.kvn92.arcds.ui.components.RIGHT_FLOATING_BLADE_CORNER_DP
 import com.kvn92.arcds.ui.components.RIGHT_FLOATING_BLADE_VERTICAL_INSET_FRAC
@@ -40,60 +41,96 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
 class Alpha79FeaturesTest {
 
     @Test
-    fun logoCurtainMaskTimingAndSweepsAreMonotonicAndBounded() {
-        assertEquals(460, LogoCurtainMaskMath.EXIT_DURATION_MS)
-        assertEquals(520, LogoCurtainMaskMath.ENTER_DURATION_MS)
-        assertEquals(70, LogoCurtainMaskMath.ENTER_DELAY_MS)
-        assertEquals(0.28f, LogoCurtainMaskMath.FEATHER_FRACTION, 0.0001f)
+    fun logoCrossfadeTimingAndInterruptionSafeAlphaAreMonotonicAndBounded() {
+        assertEquals(220, LogoCrossfadeMath.EXIT_DURATION_MS)
+        assertEquals(300, LogoCrossfadeMath.ENTER_DURATION_MS)
 
-        val exitStart = LogoCurtainMaskMath.solveExitRevealTop(0f)
-        val exitMid = LogoCurtainMaskMath.solveExitRevealTop(0.5f)
-        val exitEnd = LogoCurtainMaskMath.solveExitRevealTop(1f)
-        assertTrue(exitStart < exitMid && exitMid < exitEnd)
-        assertTrue(exitStart <= 0f)
-        assertTrue(exitEnd >= 1f)
+        val out0 = LogoCrossfadeMath.outgoingAlpha(0.75f, 0f)
+        val outMid = LogoCrossfadeMath.outgoingAlpha(0.75f, 0.5f)
+        val out1 = LogoCrossfadeMath.outgoingAlpha(0.75f, 1f)
+        assertEquals(0.75f, out0, 0.0001f)
+        assertEquals(0.375f, outMid, 0.0001f)
+        assertEquals(0f, out1, 0.0001f)
 
-        val enterStart = LogoCurtainMaskMath.solveEnterRevealBottom(0f)
-        val enterMid = LogoCurtainMaskMath.solveEnterRevealBottom(0.5f)
-        val enterEnd = LogoCurtainMaskMath.solveEnterRevealBottom(1f)
-        assertTrue(enterStart < enterMid && enterMid < enterEnd)
-        assertTrue(enterStart <= 0f)
-        assertTrue(enterEnd >= 1f)
+        val in0 = LogoCrossfadeMath.incomingAlpha(0f)
+        val inMid = LogoCrossfadeMath.incomingAlpha(0.5f)
+        val in1 = LogoCrossfadeMath.incomingAlpha(1f)
+        assertTrue(in0 < inMid && inMid < in1)
+        assertEquals(0f, in0, 0.0001f)
+        assertEquals(1f, in1, 0.0001f)
+
+        // Rapid multi-card scroll: dimmer displaced active logo must NOT snap brighter outgoing back up
+        val (replaceKeepOld, keptAlpha) = LogoCrossfadeMath.resolveOutgoingReplacement(
+            currentOutgoingAlpha = 0.65f,
+            displacedActiveAlpha = 0.22f
+        )
+        assertFalse(replaceKeepOld)
+        assertEquals(0.65f, keptAlpha, 0.0001f)
+
+        // Once displaced active is brighter (or outgoing nearly gone), promote active at its live alpha
+        val (replacePromote, promotedAlpha) = LogoCrossfadeMath.resolveOutgoingReplacement(
+            currentOutgoingAlpha = 0.18f,
+            displacedActiveAlpha = 0.44f
+        )
+        assertTrue(replacePromote)
+        assertEquals(0.44f, promotedAlpha, 0.0001f)
     }
 
     @Test
     fun reelCarouselThinEdgeTopLogoPlacementAndQuantizedDecodeWork() {
         assertEquals(0f, ReelCarouselMath.solveThinCardEdgePx(0f, density = 2f), 0.0001f)
         assertEquals(0f, ReelCarouselMath.solveThinCardEdgePx(1.0f, density = 2f), 0.0001f)
-        val edge40 = ReelCarouselMath.solveThinCardEdgePx(40f, density = 2f)
-        assertTrue("40° edge ($edge40) must stay > 0 and <= 5.2dp * density (10.4px)", edge40 > 0f && edge40 <= 10.4f)
+        val edge50 = ReelCarouselMath.solveThinCardEdgePx(50f, density = 2f)
+        assertTrue("50° edge ($edge50) must stay > 0 and <= 5.2dp * density (10.4px)", edge50 > 0f && edge50 <= 10.4f)
         val edge90 = ReelCarouselMath.solveThinCardEdgePx(90f, density = 3f)
         assertEquals(5.2f * 3f, edge90, 0.01f)
 
-        val compactPad = ReelCarouselMath.solveTopLogoPlacementDp(
-            viewportHeightDp = 420f,
-            heroHeightDp = 243.6f,
-            verticalTrackShiftDp = 14.7f,
-            isHorizontal = true,
-            logoSlotHeightDp = 75.6f
-        )
-        val cardTopCompact = (420f - 243.6f) * 0.5f + 14.7f
-        assertTrue("compact top pad ($compactPad) + logo must stay clear of $cardTopCompact", compactPad >= 14f)
+        // Seamless ~14dp 3D extrusion math compensates for cos(tilt) foreshortening
+        assertEquals(0f, ConsoleHardware3DReliefMath.solveProjected3dDepthDp(0f), 0.0001f)
+        val proj50 = ConsoleHardware3DReliefMath.solveProjected3dDepthDp(50f)
+        assertTrue("50° projected depth ($proj50) should be ~10.7dp", proj50 in 10.0f..11.5f)
+        val localPx = ConsoleHardware3DReliefMath.solveLocalPlaneExtrusionPx(50f, density = 2f)
+        assertTrue("local extrusion px ($localPx) should exceed projected px (${proj50 * 2f})", localPx > proj50 * 2f)
+        assertTrue(localPx <= ConsoleHardware3DReliefMath.MAX_LOCAL_EXTRUSION_DP * 2f + 0.01f)
 
+        // Spotlight-reactive 3D hardware relief keeps outer wings (±2..±4) free of grey specular halo
+        val heroLit = ConsoleHardware3DReliefMath.sampleForCarousel(
+            offset = 0f, tiltDeg = 0f, spotlightIntensity = 1f, isHorizontal = true, isLightTheme = false, reduceMotion = false
+        )
+        val heroSpinning = ConsoleHardware3DReliefMath.sampleForCarousel(
+            offset = 0f, tiltDeg = 0f, spotlightIntensity = 0f, isHorizontal = true, isLightTheme = false, reduceMotion = false
+        )
+        val wing3 = ConsoleHardware3DReliefMath.sampleForCarousel(
+            offset = 3f, tiltDeg = -50f, spotlightIntensity = 1f, isHorizontal = true, isLightTheme = false, reduceMotion = false
+        )
+        assertTrue(heroLit.specularRimAlpha > 0.35f)
+        assertEquals(0f, heroSpinning.specularRimAlpha, 0.0001f)
+        assertEquals(0f, wing3.specularRimAlpha, 0.0001f)
+        assertTrue(heroLit.foregroundScale > wing3.foregroundScale)
+
+        val gridLit = ConsoleHardware3DReliefMath.sampleForGrid(1f, 1f, isLightTheme = false, reduceMotion = false)
+        val gridIdle = ConsoleHardware3DReliefMath.sampleForGrid(0f, 1f, isLightTheme = false, reduceMotion = false)
+        assertTrue(gridLit.specularRimAlpha > gridIdle.specularRimAlpha)
+        assertEquals(0f, gridIdle.specularRimAlpha, 0.0001f)
+
+        // Centered top logo band sits halfway from screen top (0) to focused card top
+        val bandH = ReelCarouselMath.solveTopLogoBandHeightDp(720f, 403.2f, 61.2f)
+        assertEquals((720f - 403.2f) * 0.5f + 61.2f, bandH, 0.01f)
         val tallPad = ReelCarouselMath.solveTopLogoPlacementDp(
             viewportHeightDp = 720f,
-            heroHeightDp = 417.6f,
-            verticalTrackShiftDp = 25.2f,
+            heroHeightDp = 403.2f,
+            verticalTrackShiftDp = 61.2f,
             isHorizontal = true,
             logoSlotHeightDp = 86f
         )
-        assertEquals(34f, tallPad, 0.01f)
+        assertEquals(bandH * 0.5f, tallPad + 43f, 0.01f)
 
         assertEquals(128, ReelCarouselMath.quantizeDecodeSize(40f))
         assertEquals(512, ReelCarouselMath.quantizeDecodeSize(500f))
@@ -104,6 +141,25 @@ class Alpha79FeaturesTest {
         val (gw, gh) = ReelCarouselMath.solveTargetDecodeSizePx(320f, 400f, isConsole = false)
         assertEquals(0, gw % 64)
         assertEquals(0, gh % 64)
+    }
+
+    @Test
+    fun all55BuiltInConsolesHaveValidWebpAssets() {
+        val specs = BuiltInConsoleCatalog().allSpecs()
+        assertEquals(55, specs.size)
+        val dir = File("src/main/res/drawable-nodpi").takeIf { it.isDirectory }
+            ?: File("app/src/main/res/drawable-nodpi")
+        assertTrue("Expected drawable-nodpi directory at ${dir.absolutePath}", dir.isDirectory)
+        for (spec in specs) {
+            val file = File(dir, "console_art_${spec.info.id}.webp")
+            assertTrue("Missing console hardware WebP: ${file.path}", file.isFile && file.length() > 100L)
+            val header = ByteArray(12)
+            file.inputStream().use { it.read(header) }
+            val riff = String(header, 0, 4, Charsets.US_ASCII)
+            val webp = String(header, 8, 4, Charsets.US_ASCII)
+            assertEquals("Expected RIFF header in ${file.name}", "RIFF", riff)
+            assertEquals("Expected WEBP signature in ${file.name}", "WEBP", webp)
+        }
     }
 
     @Test
@@ -163,8 +219,7 @@ class Alpha79FeaturesTest {
         )
         assertEquals(ConsoleBestGamesLayoutMode.FOUR_ACROSS, wide.bestGamesLayoutMode)
         assertTrue(wide.hideLogoHeader)
-        assertTrue(wide.logoSlotHeightDp in 30f..46f)
-        assertTrue(wide.logoSlotHeightDp < wideWithLogo.logoSlotHeightDp)
+        assertEquals(0f, wide.logoSlotHeightDp, 0.001f)
         assertTrue(wide.bestGameCardHeightDp > wideWithLogo.bestGameCardHeightDp)
         assertTrue(wide.totalUsedHeightDp <= 480.01f)
 

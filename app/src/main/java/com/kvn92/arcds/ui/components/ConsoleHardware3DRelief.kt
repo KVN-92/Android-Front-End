@@ -1,0 +1,359 @@
+package com.kvn92.arcds.ui.components
+
+import android.graphics.Bitmap
+import androidx.compose.runtime.Immutable
+import coil.size.Size
+import coil.transform.Transformation
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Pure-Kotlin snapshot describing the spotlight-reactive 3D relief stack rendered on console
+ * hardware cutouts inside both Carousel and Grid cards.
+ * Free of Android/Compose runtime imports for JVM unit testing.
+ */
+@Immutable
+data class HardwareReliefSample(
+    val shadowOffsetXDp: Float,
+    val shadowOffsetYDp: Float,
+    val shadowAlpha: Float,
+    val depthRimOffsetXDp: Float,
+    val depthRimOffsetYDp: Float,
+    val depthRimAlpha: Float,
+    val specularRimOffsetXDp: Float,
+    val specularRimOffsetYDp: Float,
+    val specularRimAlpha: Float,
+    val parallaxXDp: Float,
+    val parallaxYDp: Float,
+    val foregroundScale: Float
+)
+
+/**
+ * Pure-Kotlin math for seamless ~14dp 3D extruded console blocks (with cos(tilt) foreshortening
+ * compensation so on-screen projected wall depth stays consistent) and spotlight-reactive 3D
+ * hardware icon relief across Carousel and Grid views.
+ */
+object ConsoleHardware3DReliefMath {
+    const val CONSOLE_3D_DEPTH_DP = 14f
+    const val MAX_LOCAL_EXTRUSION_DP = 22f
+    const val GRID_FOCUSED_3D_LIP_DP = 3.6f
+    const val GRID_UNFOCUSED_3D_LIP_DP = 1.8f
+
+    fun solveProjected3dDepthDp(
+        tiltDeg: Float,
+        depthDp: Float = CONSOLE_3D_DEPTH_DP
+    ): Float {
+        val absTilt = abs(tiltDeg).coerceIn(0f, 85f)
+        if (absTilt < 1.2f || depthDp <= 0f) return 0f
+        val sinT = sin(absTilt * (PI.toFloat() / 180f))
+        return (depthDp * sinT).coerceIn(0f, depthDp)
+    }
+
+    /**
+     * Converts desired projected screen-space wall thickness into local card-plane extrusion px
+     * compensating for `graphicsLayer` `cos(tilt)` foreshortening.
+     */
+    fun solveLocalPlaneExtrusionPx(
+        tiltDeg: Float,
+        density: Float,
+        depthDp: Float = CONSOLE_3D_DEPTH_DP
+    ): Float {
+        if (density <= 0f || depthDp <= 0f) return 0f
+        val projectedDp = solveProjected3dDepthDp(tiltDeg, depthDp)
+        if (projectedDp <= 0f) return 0f
+        val absTiltRad = abs(tiltDeg).coerceIn(0f, 75f) * (PI.toFloat() / 180f)
+        val cosT = cos(absTiltRad).coerceAtLeast(0.2588f)
+        val localDp = (projectedDp / cosT).coerceIn(0f, MAX_LOCAL_EXTRUSION_DP)
+        return localDp * density
+    }
+
+    fun sampleForCarousel(
+        offset: Float,
+        tiltDeg: Float,
+        spotlightIntensity: Float,
+        isHorizontal: Boolean,
+        isLightTheme: Boolean,
+        reduceMotion: Boolean
+    ): HardwareReliefSample {
+        val absOffset = abs(offset)
+        val spot = if (isLightTheme) 0f else spotlightIntensity.coerceIn(0f, 1f)
+        val centerRaw = (1f - (absOffset / 0.90f)).coerceIn(0f, 1f)
+        val centerFocus = centerRaw * centerRaw * (3f - 2f * centerRaw)
+        val spillRaw = (1f - (absOffset / 1.55f)).coerceIn(0f, 1f)
+        val spillFocus = spillRaw * spillRaw * (3f - 2f * spillRaw)
+
+        val normTilt = (abs(tiltDeg) / 50f).coerceIn(0f, 1f)
+        val tiltRad = tiltDeg.coerceIn(-60f, 60f) * (PI.toFloat() / 180f)
+        val sinTilt = if (reduceMotion) 0f else sin(tiltRad)
+
+        val dirOutX = if (isHorizontal) (offset / 2.2f).coerceIn(-1f, 1f) else 0.15f
+        val shadowOffsetXDp = if (reduceMotion) 1.5f else (1.2f + dirOutX * 3.0f - sinTilt * 1.4f)
+        val shadowOffsetYDp = if (reduceMotion) 4.0f else (4.2f + 1.8f * centerFocus + abs(sinTilt) * 1.0f)
+        val shadowAlpha = if (isLightTheme) {
+            (0.16f + 0.08f * centerFocus).coerceIn(0f, 0.28f)
+        } else {
+            (0.30f + 0.22f * centerFocus * spot + 0.06f * spillFocus).coerceIn(0f, 0.56f)
+        }
+
+        val depthRimOffsetXDp = if (reduceMotion) {
+            0.9f
+        } else if (isHorizontal) {
+            (-sinTilt * 2.1f).coerceIn(-2.2f, 2.2f)
+        } else {
+            0.45f
+        }
+        val depthRimOffsetYDp = if (reduceMotion) {
+            1.6f
+        } else if (isHorizontal) {
+            1.65f + 0.35f * centerFocus
+        } else {
+            (1.3f + sinTilt * 1.4f).coerceIn(0.6f, 2.8f)
+        }
+        val depthRimAlpha = if (isLightTheme) {
+            0.22f
+        } else {
+            (0.36f + 0.16f * centerFocus + 0.08f * normTilt).coerceIn(0f, 0.62f)
+        }
+
+        // Gate specular catchlight rim strictly under spotlight & ±1 inner spill so outer wings stay zero-grey.
+        val litFactor = (centerFocus + 0.42f * spillFocus * (1f - centerFocus)) * spot
+        val specularRimAlpha = if (isLightTheme) {
+            (0.14f + 0.18f * centerFocus).coerceIn(0f, 0.36f)
+        } else {
+            (0.46f * litFactor).coerceIn(0f, 0.48f)
+        }
+        val specularRimOffsetXDp = if (reduceMotion) {
+            -0.6f
+        } else if (isHorizontal) {
+            (-offset.coerceIn(-1.2f, 1.2f) * 0.9f + sinTilt * 0.55f).coerceIn(-1.4f, 1.4f)
+        } else {
+            -0.45f
+        }
+        val specularRimOffsetYDp = if (reduceMotion) -0.9f else -1.15f
+
+        val parallaxXDp = if (reduceMotion) {
+            0f
+        } else if (isHorizontal) {
+            (sinTilt * 3.8f).coerceIn(-4.2f, 4.2f)
+        } else {
+            0f
+        }
+        val parallaxYDp = if (reduceMotion) {
+            0f
+        } else if (isHorizontal) {
+            -1.4f * centerFocus
+        } else {
+            (sinTilt * 2.6f - 1.0f * centerFocus).coerceIn(-3.2f, 3.2f)
+        }
+        val foregroundScale = if (reduceMotion) 1f else 1f + 0.04f * centerFocus
+
+        return HardwareReliefSample(
+            shadowOffsetXDp = shadowOffsetXDp,
+            shadowOffsetYDp = shadowOffsetYDp,
+            shadowAlpha = shadowAlpha,
+            depthRimOffsetXDp = depthRimOffsetXDp,
+            depthRimOffsetYDp = depthRimOffsetYDp,
+            depthRimAlpha = depthRimAlpha,
+            specularRimOffsetXDp = specularRimOffsetXDp,
+            specularRimOffsetYDp = specularRimOffsetYDp,
+            specularRimAlpha = specularRimAlpha,
+            parallaxXDp = parallaxXDp,
+            parallaxYDp = parallaxYDp,
+            foregroundScale = foregroundScale
+        )
+    }
+
+    fun sampleForGrid(
+        focusProgress: Float,
+        spotlightIntensity: Float,
+        isLightTheme: Boolean,
+        reduceMotion: Boolean
+    ): HardwareReliefSample {
+        val fp = focusProgress.coerceIn(0f, 1f)
+        val spot = if (isLightTheme) 0f else spotlightIntensity.coerceIn(0f, 1f)
+        val lit = fp * spot
+        return HardwareReliefSample(
+            shadowOffsetXDp = 1.4f,
+            shadowOffsetYDp = 3.2f + 1.8f * fp,
+            shadowAlpha = if (isLightTheme) {
+                (0.14f + 0.08f * fp).coerceIn(0f, 0.24f)
+            } else {
+                (0.28f + 0.22f * fp).coerceIn(0f, 0.52f)
+            },
+            depthRimOffsetXDp = 0.35f,
+            depthRimOffsetYDp = 1.35f + 0.55f * fp,
+            depthRimAlpha = if (isLightTheme) 0.18f else (0.34f + 0.14f * fp).coerceIn(0f, 0.50f),
+            specularRimOffsetXDp = -0.55f,
+            specularRimOffsetYDp = -0.95f,
+            specularRimAlpha = if (isLightTheme) {
+                (0.10f + 0.16f * fp).coerceIn(0f, 0.28f)
+            } else {
+                (0.42f * lit).coerceIn(0f, 0.44f)
+            },
+            parallaxXDp = 0f,
+            parallaxYDp = if (reduceMotion) 0f else -1.1f * fp,
+            foregroundScale = if (reduceMotion) 1f else 1f + 0.035f * fp
+        )
+    }
+}
+
+/**
+ * One-time Coil worker-thread 3D relief & normal-shading pass over transparent console hardware
+ * cutouts. Builds a blended height map from a 3-pixel edge bevel dome (so curved shells, grips,
+ * and wires catch studio overhead light) plus local luminance micro-detail (so vents, buttons,
+ * cartridge slots, and D-pads gain subtle embossed relief while preserving true hue and alpha).
+ */
+object ConsoleHardware3DReliefTransformation : Transformation {
+    override val cacheKey: String = "arcds_console_hw_3d_relief_v1"
+
+    private const val LIGHT_X = -0.22f
+    private const val LIGHT_Y = -0.68f
+    private const val LIGHT_Z = 0.70f
+
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        val w = input.width
+        val h = input.height
+        if (w < 8 || h < 8) return input
+
+        val src = if (input.config == Bitmap.Config.ARGB_8888 && !input.isMutable) {
+            input
+        } else {
+            input.copy(Bitmap.Config.ARGB_8888, false) ?: return input
+        }
+        val total = w * h
+        val pixels = IntArray(total)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        if (src !== input) src.recycle()
+
+        // 1. Alpha mask + luminance buffer
+        val opaque = BooleanArray(total)
+        val luma = FloatArray(total)
+        var anyOpaque = false
+        for (i in 0 until total) {
+            val c = pixels[i]
+            val a = (c ushr 24) and 0xFF
+            if (a > 12) {
+                opaque[i] = true
+                anyOpaque = true
+                val r = (c ushr 16) and 0xFF
+                val g = (c ushr 8) and 0xFF
+                val b = c and 0xFF
+                luma[i] = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+            }
+        }
+        if (!anyOpaque) return input
+
+        // 2. Bounded 3-pixel bevel distance map (chamfer 3-pass fast scan)
+        val edgeDist = FloatArray(total)
+        for (i in 0 until total) {
+            edgeDist[i] = if (opaque[i]) 3f else 0f
+        }
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val idx = row + x
+                if (!opaque[idx]) continue
+                var d = edgeDist[idx]
+                if (x == 0 || y == 0 || x == w - 1 || y == h - 1) {
+                    d = min(d, 1f)
+                }
+                if (x > 0) d = min(d, edgeDist[idx - 1] + 1f)
+                if (y > 0) d = min(d, edgeDist[idx - w] + 1f)
+                edgeDist[idx] = d
+            }
+        }
+        for (y in h - 1 downTo 0) {
+            val row = y * w
+            for (x in w - 1 downTo 0) {
+                val idx = row + x
+                if (!opaque[idx]) continue
+                var d = edgeDist[idx]
+                if (x < w - 1) d = min(d, edgeDist[idx + 1] + 1f)
+                if (y < h - 1) d = min(d, edgeDist[idx + w] + 1f)
+                edgeDist[idx] = d
+            }
+        }
+
+        // 3. Height map blending smooth edge dome (0..0.60) + local luminance micro-detail (0..0.40)
+        val heightMap = FloatArray(total)
+        for (i in 0 until total) {
+            if (!opaque[i]) continue
+            val dome = (edgeDist[i] / 3f).coerceIn(0f, 1f)
+            heightMap[i] = dome * 0.60f + luma[i] * 0.40f
+        }
+
+        // 4. Sobel normal shading against studio overhead-front key light
+        val out = IntArray(total)
+        System.arraycopy(pixels, 0, out, 0, total)
+        val lightMag = sqrt(LIGHT_X * LIGHT_X + LIGHT_Y * LIGHT_Y + LIGHT_Z * LIGHT_Z)
+        val lx = LIGHT_X / lightMag
+        val ly = LIGHT_Y / lightMag
+        val lz = LIGHT_Z / lightMag
+
+        for (y in 1 until h - 1) {
+            val row = y * w
+            for (x in 1 until w - 1) {
+                val idx = row + x
+                if (!opaque[idx]) continue
+                val tl = heightMap[idx - w - 1]
+                val tc = heightMap[idx - w]
+                val tr = heightMap[idx - w + 1]
+                val ml = heightMap[idx - 1]
+                val mr = heightMap[idx + 1]
+                val bl = heightMap[idx + w - 1]
+                val bc = heightMap[idx + w]
+                val br = heightMap[idx + w + 1]
+
+                val gx = (tr + 2f * mr + br) - (tl + 2f * ml + bl)
+                val gy = (bl + 2f * bc + br) - (tl + 2f * tc + tr)
+
+                // Scale slope moderately so micro-textures feel crisp without harsh plastic banding
+                val nx = -gx * 1.15f
+                val ny = -gy * 1.15f
+                val nz = 1.0f
+                val invLen = 1f / sqrt(nx * nx + ny * ny + nz * nz)
+                val ndotl = (nx * lx + ny * ly + nz * lz) * invLen
+                val delta = ndotl - lz
+
+                val shadeGain = when {
+                    delta >= 0f -> 1f + (delta * 0.34f).coerceAtMost(0.13f)
+                    else -> 1f + (delta * 0.28f).coerceAtLeast(-0.12f)
+                }
+
+                // Subtle extra ambient occlusion along underside chamfer facing away from overhead light
+                val bevelAo = if (edgeDist[idx] <= 2.2f && ny > 0.12f) {
+                    (1f - (ny * 0.08f).coerceAtMost(0.06f))
+                } else {
+                    1f
+                }
+                val factor = shadeGain * bevelAo
+                val c = pixels[idx]
+                val a = (c ushr 24) and 0xFF
+                var r = ((c ushr 16) and 0xFF) * factor
+                var g = ((c ushr 8) and 0xFF) * factor
+                var b = (c and 0xFF) * factor
+
+                // Gentle specular crest lift on strong upward-facing ridges (preserves hue cleanly)
+                if (delta > 0.08f) {
+                    val specLift = ((delta - 0.08f) * 28f).coerceAtMost(14f)
+                    r += specLift
+                    g += specLift
+                    b += specLift
+                }
+
+                val ri = max(0, min(255, r.roundToInt()))
+                val gi = max(0, min(255, g.roundToInt()))
+                val bi = max(0, min(255, b.roundToInt()))
+                out[idx] = (a shl 24) or (ri shl 16) or (gi shl 8) or bi
+            }
+        }
+
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
+}

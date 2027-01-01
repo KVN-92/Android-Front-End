@@ -975,7 +975,7 @@ object ConsoleDetailsViewportBudget {
             else -> 6f
         }
         val showStats = isFullScreenShowcase && hasStatsLine
-        val numItems = 4 + (if (showStats) 1 else 0) + (if (clampedBestCount > 0) 1 else 0)
+        val numItems = (if (hideLogoHeader) 3 else 4) + (if (showStats) 1 else 0) + (if (clampedBestCount > 0) 1 else 0)
 
         val metaFontSp = when {
             isFullScreenShowcase && safeH >= 420f -> 15f
@@ -999,9 +999,9 @@ object ConsoleDetailsViewportBudget {
         var bestGameCardH = when {
             clampedBestCount == 0 -> 0f
             bestGamesLayoutMode == ConsoleBestGamesLayoutMode.FOUR_ACROSS ->
-                if (hideLogoHeader) (safeH * 0.30f).coerceIn(82f, 142f) else (safeH * 0.22f).coerceIn(66f, 108f)
+                if (hideLogoHeader) (safeH * 0.33f).coerceIn(88f, 156f) else (safeH * 0.22f).coerceIn(66f, 108f)
             bestGamesLayoutMode == ConsoleBestGamesLayoutMode.GRID_2X2 ->
-                if (hideLogoHeader) (safeH * 0.16f).coerceIn(54f, 82f) else (safeH * 0.11f).coerceIn(38f, 56f)
+                if (hideLogoHeader) (safeH * 0.175f).coerceIn(56f, 88f) else (safeH * 0.11f).coerceIn(38f, 56f)
             else -> (safeH * 0.082f).coerceIn(30f, 42f)
         }
 
@@ -1020,16 +1020,17 @@ object ConsoleDetailsViewportBudget {
         val minSynH = synopsisLineH * 2f
 
         val baseLogoSlotH = when {
-            hideLogoHeader && isFullScreenShowcase -> (safeH * 0.11f).coerceIn(30f, 46f)
-            hideLogoHeader -> (safeH * 0.09f).coerceIn(26f, 38f)
+            hideLogoHeader -> 0f
             isFullScreenShowcase -> (safeH * 0.20f).coerceIn(50f, 102f)
             else -> (safeH * 0.16f).coerceIn(40f, 74f)
         }
+        val minHeaderH = if (hideLogoHeader) 0f else baseLogoSlotH.coerceAtMost(32f)
+        val targetHeaderH = if (hideLogoHeader) 0f else baseLogoSlotH.coerceAtMost(34f)
 
         var gapsH = (numItems - 1) * itemSpacing
         var bestBlockH = bestBlockHeight(bestGameCardH)
         var remainForHeaderAndSyn = usableH - gapsH - metaH - statsH - dividerH - bestBlockH
-        if (remainForHeaderAndSyn < baseLogoSlotH.coerceAtMost(32f) + minSynH) {
+        if (remainForHeaderAndSyn < minHeaderH + minSynH) {
             itemSpacing = itemSpacing.coerceAtMost(3f)
             gapsH = (numItems - 1) * itemSpacing
             if (clampedBestCount > 0 && rowsCount > 0) {
@@ -1038,7 +1039,7 @@ object ConsoleDetailsViewportBudget {
                     ConsoleBestGamesLayoutMode.GRID_2X2 -> 32f
                     ConsoleBestGamesLayoutMode.STACKED -> 24f
                 }
-                val deficit = (baseLogoSlotH.coerceAtMost(34f) + minSynH) -
+                val deficit = (targetHeaderH + minSynH) -
                     (usableH - gapsH - metaH - statsH - dividerH - bestBlockH)
                 if (deficit > 0f) {
                     bestGameCardH = (bestGameCardH - deficit / rowsCount).coerceAtLeast(minCardH)
@@ -1048,9 +1049,13 @@ object ConsoleDetailsViewportBudget {
             remainForHeaderAndSyn = usableH - gapsH - metaH - statsH - dividerH - bestBlockH
         }
 
-        val logoSlotH = baseLogoSlotH
-            .coerceAtMost((remainForHeaderAndSyn - minSynH).coerceAtLeast(24f))
-            .coerceAtMost((usableH - gapsH - metaH - statsH - dividerH - bestBlockH).coerceAtLeast(22f))
+        val logoSlotH = if (hideLogoHeader) {
+            0f
+        } else {
+            baseLogoSlotH
+                .coerceAtMost((remainForHeaderAndSyn - minSynH).coerceAtLeast(24f))
+                .coerceAtMost((usableH - gapsH - metaH - statsH - dividerH - bestBlockH).coerceAtLeast(22f))
+        }
         val synAvailH = (usableH - gapsH - metaH - statsH - dividerH - bestBlockH - logoSlotH).coerceAtLeast(0f)
         val maxLinesCap = if (hideLogoHeader && isFullScreenShowcase) 8 else 6
         val synMaxLines = (synAvailH / synopsisLineH).toInt()
@@ -1058,7 +1063,7 @@ object ConsoleDetailsViewportBudget {
         val actualSynH = synMaxLines * synopsisLineH
         val totalUsed = topPad + bottomPad + gapsH + logoSlotH + metaH + statsH + dividerH + actualSynH + bestBlockH
         val defaultSlotH = DetailsLogoSizing.slotHeightDp(isFullScreenShowcase, isCompactHeight).coerceAtLeast(1f)
-        val logoScale = (logoSlotH / defaultSlotH).coerceIn(0.48f, 1.05f)
+        val logoScale = if (hideLogoHeader) 1f else (logoSlotH / defaultSlotH).coerceIn(0.48f, 1.05f)
 
         return ConsoleDetailsLayoutBudget(
             topPaddingDp = topPad,
@@ -1389,36 +1394,7 @@ fun ConsoleDetailsCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(budget.itemSpacingDp.dp)
                 ) {
-                    if (hideLogoHeader) {
-                        val headingFontSize = when {
-                            isFullScreenShowcase && isCompactHeight -> 22.sp
-                            isFullScreenShowcase -> 27.sp
-                            isCompactHeight -> 19.sp
-                            else -> 22.sp
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(budget.logoSlotHeightDp.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = active.title,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFamily = CollectorDisplayFontFamily,
-                                    fontSize = headingFontSize,
-                                    lineHeight = (headingFontSize.value + 4f).sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.25).sp
-                                ),
-                                color = theme.textStrong,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("console_details_title")
-                            )
-                        }
-                    } else {
+                    if (!hideLogoHeader) {
                         ConsoleLogoOrTitleHeader(
                             active = active,
                             activeLogoReq = activeLogoReq,

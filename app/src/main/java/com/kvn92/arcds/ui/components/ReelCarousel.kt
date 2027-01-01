@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -153,10 +155,10 @@ object ReelCarouselMath {
     const val CONSOLE_HERO_MAX_WIDTH_FRAC_VERTICAL = 0.72f
     const val CONSOLE_HERO_HEIGHT_FRAC_VERTICAL = 0.40f
 
-    const val GAMES_HORIZONTAL_TRACK_SHIFT_FRAC = 0.035f
-    const val CONSOLE_HORIZONTAL_TRACK_SHIFT_FRAC = 0.035f
-    const val GAMES_TOP_LOGO_PADDING_HORIZONTAL_DP = 34f
-    const val GAMES_TOP_LOGO_PADDING_VERTICAL_DP = 22f
+    const val GAMES_HORIZONTAL_TRACK_SHIFT_FRAC = 0.085f
+    const val CONSOLE_HORIZONTAL_TRACK_SHIFT_FRAC = 0.085f
+    const val GAMES_TOP_LOGO_PADDING_HORIZONTAL_DP = 16f
+    const val GAMES_TOP_LOGO_PADDING_VERTICAL_DP = 12f
 
     fun flanksPerSide(isConsoleDeck: Boolean = false): Int =
         if (isConsoleDeck) CONSOLE_FLANKS_PER_SIDE else FLANKS_PER_SIDE
@@ -186,8 +188,18 @@ object ReelCarouselMath {
     }
 
     /**
-     * Shifts the top carousel logo down toward the hero card while guaranteeing zero overlap
-     * with the focused card's top edge across compact and tall viewports.
+     * Returns the vertical height (in dp) from the top edge of the carousel viewport down to the
+     * top edge of the focused card so the top logo sits dead-centered in that band.
+     */
+    fun solveTopLogoBandHeightDp(
+        viewportHeightDp: Float,
+        heroHeightDp: Float,
+        verticalTrackShiftDp: Float
+    ): Float = ((viewportHeightDp - heroHeightDp) * 0.5f + verticalTrackShiftDp).coerceAtLeast(28f)
+
+    /**
+     * Places the top carousel logo vertically dead-centered between the top of the screen and the
+     * top edge of the focused card while guaranteeing zero overlap across compact viewports.
      */
     fun solveTopLogoPlacementDp(
         viewportHeightDp: Float,
@@ -195,14 +207,19 @@ object ReelCarouselMath {
         verticalTrackShiftDp: Float,
         isHorizontal: Boolean,
         logoSlotHeightDp: Float,
-        preferredTopPadDp: Float = if (isHorizontal) GAMES_TOP_LOGO_PADDING_HORIZONTAL_DP else GAMES_TOP_LOGO_PADDING_VERTICAL_DP,
-        minTopPadDp: Float = if (isHorizontal) 14f else 10f,
-        minClearanceDp: Float = if (isHorizontal) 12f else 10f
+        preferredTopPadDp: Float = -1f,
+        minTopPadDp: Float = if (isHorizontal) 8f else 6f,
+        minClearanceDp: Float = if (isHorizontal) 8f else 6f
     ): Float {
-        val cardTopDp = (viewportHeightDp - heroHeightDp) * 0.5f + verticalTrackShiftDp
+        val cardTopDp = solveTopLogoBandHeightDp(viewportHeightDp, heroHeightDp, verticalTrackShiftDp)
+        val centeredTopDp = if (preferredTopPadDp >= 0f) {
+            preferredTopPadDp
+        } else {
+            (cardTopDp - logoSlotHeightDp) * 0.5f
+        }
         val maxAllowedTopDp = (cardTopDp - logoSlotHeightDp - minClearanceDp)
             .coerceAtLeast(minTopPadDp)
-        return preferredTopPadDp.coerceIn(minTopPadDp, maxAllowedTopDp)
+        return centeredTopDp.coerceIn(minTopPadDp, maxAllowedTopDp)
     }
 
     /**
@@ -268,7 +285,7 @@ object ReelCarouselMath {
         )
     }
 
-    const val MAX_TILT_DEG = 40f
+    const val MAX_TILT_DEG = 50f
     const val COVER_FLOW_SPRING_DAMPING = 0.62f
     const val COVER_FLOW_SPRING_STIFFNESS = 195f
     const val SPOTLIGHT_FADE_OUT_MS = 135
@@ -288,7 +305,7 @@ object ReelCarouselMath {
     const val SHADE_MAX = 0.88f
     const val SCROLL_STAGE_DIM_CENTER = 0.52f
     const val SCROLL_STAGE_DIM_WING_BOOST = 0.16f
-    const val REFLECTION_HEIGHT_FRACTION = 0.24f
+    const val REFLECTION_HEIGHT_FRACTION = 0.20f
     const val REFLECTION_GAP_DP = 2f
     const val REFLECTION_TOP_ALPHA = 0.42f
 
@@ -477,7 +494,7 @@ object ReelCarouselMath {
                 heroW to heroH
             }
         } else if (isHorizontal) {
-            val hFrac = if (reserveTopLogo) 0.58f else 0.63f
+            val hFrac = if (reserveTopLogo) 0.56f else 0.63f
             val heroH = minOf(safeH * hFrac, (safeW * 0.44f) / aspect).coerceAtLeast(72f)
             val heroW = (heroH * aspect).coerceAtLeast(72f)
             heroW to heroH
@@ -1235,7 +1252,8 @@ fun Reel3DCarouselStage(
                     widthPx = prewarmW,
                     heightPx = prewarmH,
                     radius = 8,
-                    allowRgb565 = !isConsoleDeck
+                    allowRgb565 = !isConsoleDeck,
+                    transformations = if (isConsoleDeck) listOf(ConsoleHardware3DReliefTransformation) else emptyList()
                 )
             }
 
@@ -1379,28 +1397,27 @@ private fun CarouselTopLogoOverlay(
     } else {
         viewportWidthDp * 0.84f
     }
-    val maxLogoHeightCap = if (isHorizontal) {
-        viewportHeightDp * 0.18f
-    } else {
-        viewportHeightDp * 0.15f
-    }
-    val slotHeightCap = minOf(logoPreset.maxHeightDp, maxLogoHeightCap)
-    val topLogoPadDp = ReelCarouselMath.solveTopLogoPlacementDp(
+    val topBandHeightDp = ReelCarouselMath.solveTopLogoBandHeightDp(
         viewportHeightDp = viewportHeightDp,
         heroHeightDp = heroHeightDp,
-        verticalTrackShiftDp = verticalTrackShiftDp,
-        isHorizontal = isHorizontal,
-        logoSlotHeightDp = slotHeightCap
-    ).dp
+        verticalTrackShiftDp = verticalTrackShiftDp
+    )
+    val bandClearance = if (isHorizontal) 16f else 12f
+    val maxLogoHeightCap = minOf(
+        if (isHorizontal) viewportHeightDp * 0.18f else viewportHeightDp * 0.15f,
+        (topBandHeightDp - bandClearance).coerceAtLeast(20f)
+    )
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .padding(top = topLogoPadDp, start = 20.dp, end = 20.dp)
+            .fillMaxWidth()
+            .height(topBandHeightDp.dp)
+            .padding(horizontal = 20.dp)
             .graphicsLayer { alpha = (1f - zoomProgressProvider() * 0.92f).coerceIn(0f, 1f) }
     ) {
         if (focusedItem == null) return@Box
-        TopToBottomCurtainLogoTransition(
+        SmoothLogoCrossfadeTransition(
             targetKey = focusedItem.id,
             targetState = focusedItem,
             reduceMotion = reduceMotion,
@@ -1718,6 +1735,31 @@ private fun ReelCarouselCardSlot(
             1f to Color.Black.copy(alpha = 0.25f)
         )
     }
+    val consoleSideWallBaseColor = remember(baseBg, isLightTheme) {
+        lerp(baseBg, Color.Black, if (isLightTheme) 0.24f else 0.44f)
+    }
+    val consoleSideWallBrush = remember(consoleSideWallBaseColor, item.accent, geometry.isHorizontal, isLightTheme) {
+        val highlight = lerp(consoleSideWallBaseColor, lerp(Color.White, item.accent, 0.35f), if (isLightTheme) 0.22f else 0.30f)
+        val deep = lerp(consoleSideWallBaseColor, Color.Black, if (isLightTheme) 0.18f else 0.34f)
+        val stops = arrayOf(
+            0.00f to deep,
+            0.22f to highlight,
+            0.52f to consoleSideWallBaseColor,
+            0.84f to deep,
+            1.00f to lerp(deep, Color.Black, 0.20f)
+        )
+        if (geometry.isHorizontal) {
+            Brush.verticalGradient(colorStops = stops)
+        } else {
+            Brush.horizontalGradient(colorStops = stops)
+        }
+    }
+    val consoleFrontBevelStroke = remember(densityVal) {
+        Stroke(width = (1.2f * densityVal).coerceAtLeast(1f))
+    }
+    val consoleFrontBevelColor = remember(item.accent, isLightTheme) {
+        lerp(Color.White, item.accent, 0.28f).copy(alpha = if (isLightTheme) 0.55f else 1f)
+    }
 
     val lightingRenderer = rememberCardSurfaceLightingRenderer(
         accent = item.accent,
@@ -1857,25 +1899,34 @@ private fun ReelCarouselCardSlot(
                     isConsoleDeck = geometry.isConsoleDeck
                 )
 
-                // Clean thin (<= 5.2dp) seamless solid edge rim for tilted Console / Folder cards (zero double box)
+                // True seamless tangent-bridged ~14dp 3D extruded rounded block for Console / Folder cards (zero double box)
                 if (item.isConsole && spec == null) {
-                    val edgePx = ReelCarouselMath.solveThinCardEdgePx(angleDeg, densityVal)
-                    if (edgePx > 0.5f) {
+                    val extrudePx = ConsoleHardware3DReliefMath.solveLocalPlaneExtrusionPx(angleDeg, densityVal)
+                    if (extrudePx > 0.5f) {
                         val sinSign = if (angleDeg >= 0f) 1f else -1f
-                        val edgeDx = if (geometry.isHorizontal) -sinSign * edgePx else 0f
-                        val edgeDy = if (geometry.isHorizontal) 0f else sinSign * edgePx
-                        val edgeColor = lerp(baseBg, Color.Black, if (isLightTheme) 0.22f else 0.45f)
-                        val rimColor = if (shadeAlpha > 0.01f) {
-                            lerp(edgeColor, Color.Black, (shadeAlpha * 0.65f).coerceIn(0f, 0.85f))
-                        } else {
-                            edgeColor
-                        }
+                        val localDx = if (geometry.isHorizontal) -sinSign * extrudePx else 0f
+                        val localDy = if (geometry.isHorizontal) 0f else sinSign * extrudePx
+                        val hullLeft = minOf(0f, localDx)
+                        val hullTop = minOf(0f, localDy)
+                        val hullWidth = size.width + abs(localDx)
+                        val hullHeight = size.height + abs(localDy)
+                        val hullCorner = CornerRadius(cardCornerRadiusPx, cardCornerRadiusPx)
                         drawRoundRect(
-                            color = rimColor,
-                            topLeft = Offset(edgeDx, edgeDy),
-                            size = Size(size.width, size.height),
-                            cornerRadius = CornerRadius(cardCornerRadiusPx, cardCornerRadiusPx)
+                            brush = consoleSideWallBrush,
+                            topLeft = Offset(hullLeft, hullTop),
+                            size = Size(hullWidth, hullHeight),
+                            cornerRadius = hullCorner
                         )
+                        val wallShadowAlpha = (shadeAlpha * 0.84f + shadowSample.spineShadowBoost * 0.80f)
+                            .coerceIn(0f, 0.95f)
+                        if (wallShadowAlpha > 0.005f) {
+                            drawRoundRect(
+                                color = Color.Black.copy(alpha = wallShadowAlpha),
+                                topLeft = Offset(hullLeft, hullTop),
+                                size = Size(hullWidth, hullHeight),
+                                cornerRadius = hullCorner
+                            )
+                        }
                     }
                     return@drawBehind
                 }
@@ -2239,6 +2290,11 @@ private fun ReelCarouselCardSlot(
                             lightLeanY = shadowSample.shadowDirY
                         )
                         val shouldRecord = frontFaceLayer != null && abs(offset) < 4.5f && alphaVal >= 0.05f
+                        val bevelAlpha = if (item.isConsole) {
+                            (lightSample.rimEdgeAlpha * (1f - shadeAlpha * 0.90f)).coerceIn(0f, 0.50f)
+                        } else {
+                            0f
+                        }
                         if (shouldRecord) {
                             val layerSize = IntSize(
                                 width = size.width.roundToInt().coerceAtLeast(1),
@@ -2253,6 +2309,14 @@ private fun ReelCarouselCardSlot(
                                     isHorizontal = true,
                                     shadow = shadowSample
                                 )
+                                if (bevelAlpha > 0.01f) {
+                                    drawRoundRect(
+                                        color = consoleFrontBevelColor,
+                                        alpha = bevelAlpha,
+                                        cornerRadius = CornerRadius(cardCornerRadiusPx, cardCornerRadiusPx),
+                                        style = consoleFrontBevelStroke
+                                    )
+                                }
                             }
                             drawLayer(frontFaceLayer)
                         } else {
@@ -2264,6 +2328,14 @@ private fun ReelCarouselCardSlot(
                                 isHorizontal = geometry.isHorizontal,
                                 shadow = shadowSample
                             )
+                            if (bevelAlpha > 0.01f) {
+                                drawRoundRect(
+                                    color = consoleFrontBevelColor,
+                                    alpha = bevelAlpha,
+                                    cornerRadius = CornerRadius(cardCornerRadiusPx, cardCornerRadiusPx),
+                                    style = consoleFrontBevelStroke
+                                )
+                            }
                         }
                     }
                     .combinedClickable(
@@ -2291,6 +2363,9 @@ private fun ReelCarouselCardSlot(
                     item = item,
                     targetDecodeWidthPx = targetDecodeSize.first,
                     targetDecodeHeightPx = targetDecodeSize.second,
+                    isHorizontal = geometry.isHorizontal,
+                    isLightTheme = isLightTheme,
+                    reduceMotion = geometry.reduceMotion,
                     offsetProvider = {
                         CardSurfaceLightingMath.offsetForIndex(
                             index = slotIndex,
@@ -2298,7 +2373,8 @@ private fun ReelCarouselCardSlot(
                             count = geometry.count,
                             infiniteLoop = geometry.infiniteLoop
                         )
-                    }
+                    },
+                    spotlightIntensityProvider = { currentSpotlightIntensity() }
                 )
             }
 
@@ -2422,10 +2498,16 @@ private fun ReelCardArtwork(
     item: ReelCardItem,
     targetDecodeWidthPx: Int,
     targetDecodeHeightPx: Int,
-    offsetProvider: () -> Float = { 0f }
+    isHorizontal: Boolean = true,
+    isLightTheme: Boolean = false,
+    reduceMotion: Boolean = false,
+    offsetProvider: () -> Float = { 0f },
+    spotlightIntensityProvider: () -> Float = { 1f }
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current.density
     val currentOffset by rememberUpdatedState(offsetProvider)
+    val currentSpotlight by rememberUpdatedState(spotlightIntensityProvider)
     var loadedAspect by remember(item.imageUrl) { mutableStateOf<Float?>(null) }
     val artScale = when {
         item.isConsole || item.fitArtwork -> ContentScale.Fit
@@ -2438,17 +2520,10 @@ private fun ReelCardArtwork(
         }
         else -> ContentScale.Crop
     }
-    val artModifier = if (item.isConsole) {
+    val baseArtModifier = if (item.isConsole) {
         Modifier
             .fillMaxWidth(0.84f)
             .fillMaxHeight(0.80f)
-            .graphicsLayer {
-                val off = currentOffset()
-                val focusWeight = (1f - abs(off)).coerceIn(0f, 1f)
-                val s = 1f + 0.03f * focusWeight
-                scaleX = s
-                scaleY = s
-            }
     } else {
         Modifier.fillMaxSize()
     }
@@ -2459,6 +2534,11 @@ private fun ReelCardArtwork(
                 .size(targetDecodeWidthPx, targetDecodeHeightPx)
                 .precision(Precision.INEXACT)
                 .allowRgb565(!item.isConsole)
+                .apply {
+                    if (item.isConsole) {
+                        transformations(ConsoleHardware3DReliefTransformation)
+                    }
+                }
                 .crossfade(false)
                 .build()
         }
@@ -2470,53 +2550,196 @@ private fun ReelCardArtwork(
                 .size(targetDecodeWidthPx, targetDecodeHeightPx)
                 .precision(Precision.INEXACT)
                 .allowRgb565(!item.isConsole)
+                .apply {
+                    if (item.isConsole) {
+                        transformations(ConsoleHardware3DReliefTransformation)
+                    }
+                }
                 .crossfade(false)
                 .build()
         }
     }
 
-    when {
-        urlRequest != null -> AsyncImage(
-            model = urlRequest,
-            contentDescription = item.title,
-            contentScale = artScale,
-            onSuccess = { state ->
-                val sz = state.painter.intrinsicSize
-                if (sz.width > 0f && sz.height > 0f) {
-                    loadedAspect = sz.width / sz.height
-                }
-            },
-            modifier = artModifier
+    val shadowTint = remember { ColorFilter.tint(Color.Black, BlendMode.SrcIn) }
+    val depthRimTint = remember(item.solidBackgroundColor, isLightTheme) {
+        val base = item.solidBackgroundColor ?: Color(0xFF0D1017)
+        ColorFilter.tint(lerp(base, Color.Black, if (isLightTheme) 0.30f else 0.56f), BlendMode.SrcIn)
+    }
+    val specularRimTint = remember(item.accent) {
+        ColorFilter.tint(lerp(Color.White, item.accent, 0.25f), BlendMode.SrcIn)
+    }
+
+    fun reliefSample(): HardwareReliefSample {
+        val off = currentOffset()
+        val tilt = ReelCarouselMath.tiltAngleDegrees(off, isHorizontal, reduceMotion)
+        return ConsoleHardware3DReliefMath.sampleForCarousel(
+            offset = off,
+            tiltDeg = tilt,
+            spotlightIntensity = currentSpotlight(),
+            isHorizontal = isHorizontal,
+            isLightTheme = isLightTheme,
+            reduceMotion = reduceMotion
         )
-        resRequest != null -> AsyncImage(
-            model = resRequest,
-            contentDescription = item.title,
-            contentScale = artScale,
-            modifier = artModifier
-        )
-        item.isConsole && item.consoleId != null -> Box(
-            modifier = artModifier,
-            contentAlignment = Alignment.Center
+    }
+
+    @Composable
+    fun ConsoleReliefLayers(
+        drawLayerContent: @Composable (layerModifier: Modifier, tintOverride: ColorFilter?, isPrimary: Boolean) -> Unit
+    ) {
+        if (!item.isConsole) {
+            drawLayerContent(baseArtModifier, null, true)
+            return
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize()
         ) {
-            ConsoleHardwareEmblem(
-                consoleId = item.consoleId,
-                primaryAccent = Color.White.copy(alpha = 0.92f),
-                secondaryAccent = item.accent,
-                strokeAlpha = 0.90f,
-                modifier = Modifier.fillMaxSize(0.72f)
+            // 1. Light-steered grounded drop shadow
+            drawLayerContent(
+                baseArtModifier.graphicsLayer {
+                    val s = reliefSample()
+                    alpha = s.shadowAlpha
+                    translationX = s.shadowOffsetXDp * density
+                    translationY = s.shadowOffsetYDp * density
+                    scaleX = s.foregroundScale * 1.02f
+                    scaleY = s.foregroundScale * 0.96f
+                },
+                shadowTint,
+                false
+            )
+            // 2. 3D underside depth occlusion rim
+            drawLayerContent(
+                baseArtModifier.graphicsLayer {
+                    val s = reliefSample()
+                    alpha = s.depthRimAlpha
+                    translationX = s.depthRimOffsetXDp * density
+                    translationY = s.depthRimOffsetYDp * density
+                    scaleX = s.foregroundScale
+                    scaleY = s.foregroundScale
+                },
+                depthRimTint,
+                false
+            )
+            // 3. Spotlight-reactive top/inner specular catchlight rim (0f on shadowed outer wings)
+            drawLayerContent(
+                baseArtModifier.graphicsLayer {
+                    val s = reliefSample()
+                    alpha = s.specularRimAlpha
+                    translationX = s.specularRimOffsetXDp * density
+                    translationY = s.specularRimOffsetYDp * density
+                    scaleX = s.foregroundScale
+                    scaleY = s.foregroundScale
+                },
+                specularRimTint,
+                false
+            )
+            // 4. Foreground 3D-textured hardware with live tilt parallax & focus lift
+            drawLayerContent(
+                baseArtModifier.graphicsLayer {
+                    val s = reliefSample()
+                    translationX = s.parallaxXDp * density
+                    translationY = s.parallaxYDp * density
+                    scaleX = s.foregroundScale
+                    scaleY = s.foregroundScale
+                },
+                null,
+                true
             )
         }
-        item.silhouette != null -> Box(
-            modifier = artModifier,
-            contentAlignment = Alignment.Center
-        ) {
-            ConsoleSilhouetteEmblem(
-                silhouette = item.silhouette,
-                primaryAccent = Color.White.copy(alpha = 0.92f),
-                secondaryAccent = item.accent,
-                strokeAlpha = 0.90f,
-                modifier = Modifier.fillMaxSize(0.68f)
+    }
+
+    when {
+        urlRequest != null -> ConsoleReliefLayers { layerMod, filter, isPrimary ->
+            AsyncImage(
+                model = urlRequest,
+                contentDescription = if (isPrimary) item.title else null,
+                contentScale = artScale,
+                colorFilter = filter,
+                onSuccess = if (isPrimary) {
+                    { state ->
+                        val sz = state.painter.intrinsicSize
+                        if (sz.width > 0f && sz.height > 0f) {
+                            loadedAspect = sz.width / sz.height
+                        }
+                    }
+                } else {
+                    null
+                },
+                modifier = layerMod
             )
+        }
+        resRequest != null -> ConsoleReliefLayers { layerMod, filter, isPrimary ->
+            AsyncImage(
+                model = resRequest,
+                contentDescription = if (isPrimary) item.title else null,
+                contentScale = artScale,
+                colorFilter = filter,
+                modifier = layerMod
+            )
+        }
+        item.isConsole && item.consoleId != null -> ConsoleReliefLayers { layerMod, filter, _ ->
+            val isShadow = filter === shadowTint
+            val isDepth = filter === depthRimTint
+            val isSpec = filter === specularRimTint
+            Box(
+                modifier = layerMod,
+                contentAlignment = Alignment.Center
+            ) {
+                ConsoleHardwareEmblem(
+                    consoleId = item.consoleId,
+                    primaryAccent = when {
+                        isShadow -> Color.Black
+                        isDepth -> lerp(item.solidBackgroundColor ?: Color(0xFF0D1017), Color.Black, 0.56f)
+                        isSpec -> lerp(Color.White, item.accent, 0.25f)
+                        else -> Color.White.copy(alpha = 0.92f)
+                    },
+                    secondaryAccent = when {
+                        isShadow -> Color.Black
+                        isDepth -> lerp(item.solidBackgroundColor ?: Color(0xFF0D1017), Color.Black, 0.45f)
+                        isSpec -> lerp(Color.White, item.accent, 0.25f)
+                        else -> item.accent
+                    },
+                    strokeAlpha = when {
+                        isShadow -> 0.55f
+                        isDepth -> 0.50f
+                        isSpec -> 0.45f
+                        else -> 0.90f
+                    },
+                    modifier = Modifier.fillMaxSize(0.72f)
+                )
+            }
+        }
+        item.silhouette != null -> ConsoleReliefLayers { layerMod, filter, _ ->
+            val isShadow = filter === shadowTint
+            val isDepth = filter === depthRimTint
+            val isSpec = filter === specularRimTint
+            Box(
+                modifier = layerMod,
+                contentAlignment = Alignment.Center
+            ) {
+                ConsoleSilhouetteEmblem(
+                    silhouette = item.silhouette,
+                    primaryAccent = when {
+                        isShadow -> Color.Black
+                        isDepth -> lerp(item.solidBackgroundColor ?: Color(0xFF0D1017), Color.Black, 0.56f)
+                        isSpec -> lerp(Color.White, item.accent, 0.25f)
+                        else -> Color.White.copy(alpha = 0.92f)
+                    },
+                    secondaryAccent = when {
+                        isShadow -> Color.Black
+                        isDepth -> lerp(item.solidBackgroundColor ?: Color(0xFF0D1017), Color.Black, 0.45f)
+                        isSpec -> lerp(Color.White, item.accent, 0.25f)
+                        else -> item.accent
+                    },
+                    strokeAlpha = when {
+                        isShadow -> 0.55f
+                        isDepth -> 0.50f
+                        isSpec -> 0.45f
+                        else -> 0.90f
+                    },
+                    modifier = Modifier.fillMaxSize(0.68f)
+                )
+            }
         }
         else -> Box(
             modifier = Modifier
