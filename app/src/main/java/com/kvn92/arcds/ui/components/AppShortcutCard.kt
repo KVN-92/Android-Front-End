@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +36,18 @@ import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 
+private val AppCardTileShape6 = RoundedCornerShape(6.dp)
+private val AppCardIconShape8 = RoundedCornerShape(8.dp)
+private val AppCardIconFrameShape14 = RoundedCornerShape(14.dp)
+private val AppCardIconShape12 = RoundedCornerShape(12.dp)
+private val AppCardBannerScrimBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color.Black.copy(alpha = 0.06f),
+        Color.Black.copy(alpha = 0.24f),
+        Color.Black.copy(alpha = 0.84f)
+    )
+)
+
 @Composable
 fun AppShortcutCard(
     appInfo: InstalledAppInfo,
@@ -49,6 +62,32 @@ fun AppShortcutCard(
     val accent = if (appInfo.shortcut.isGame) Color(0xFF2DD4BF) else LauncherColors.FocusCyan
     val iconBoxSize = if (tileHeight != null) (tileHeight * 0.50f).coerceIn(28.dp, 58.dp) else 52.dp
     val iconSize = iconBoxSize * 0.90f
+    val elevatedBg = theme.backgroundElevated
+    val surfaceVariantBg = theme.surfaceVariant
+    val cleanTileBgBrush = remember(accent, focused, elevatedBg) {
+        Brush.verticalGradient(
+            colors = listOf(
+                accent.copy(alpha = if (focused) 0.16f else 0.06f),
+                elevatedBg.copy(alpha = 0.88f)
+            )
+        )
+    }
+    val standardTileBgBrush = remember(accent, focused) {
+        Brush.verticalGradient(
+            colors = listOf(
+                accent.copy(alpha = if (focused) 0.14f else 0.05f),
+                Color.Transparent
+            )
+        )
+    }
+    val iconWellBgBrush = remember(accent, focused, surfaceVariantBg) {
+        Brush.radialGradient(
+            colors = listOf(
+                accent.copy(alpha = if (focused) 0.30f else 0.14f),
+                surfaceVariantBg
+            )
+        )
+    }
 
     FocusFrame(
         focused = focused,
@@ -64,18 +103,11 @@ fun AppShortcutCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (tileHeight != null) Modifier.height(tileHeight) else Modifier)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                accent.copy(alpha = if (focused) 0.16f else 0.06f),
-                                theme.backgroundElevated.copy(alpha = 0.88f)
-                            )
-                        )
-                    )
+                    .background(cleanTileBgBrush)
                     .border(
                         width = 0.75.dp,
                         color = if (focused) accent.copy(alpha = 0.55f) else theme.glassRimLight.copy(alpha = 0.35f),
-                        shape = RoundedCornerShape(6.dp)
+                        shape = AppCardTileShape6
                     )
             ) {
                 if (appInfo.banner != null) {
@@ -88,15 +120,7 @@ fun AppShortcutCard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Black.copy(alpha = 0.06f),
-                                        Color.Black.copy(alpha = 0.24f),
-                                        Color.Black.copy(alpha = 0.84f)
-                                    )
-                                )
-                            )
+                            .background(AppCardBannerScrimBrush)
                     )
                     Text(
                         text = appInfo.shortcut.label,
@@ -131,7 +155,7 @@ fun AppShortcutCard(
                                     contentDescription = appInfo.shortcut.label,
                                     modifier = Modifier
                                         .size(iconSize)
-                                        .clip(RoundedCornerShape(8.dp))
+                                        .clip(AppCardIconShape8)
                                 )
                             } else {
                                 Icon(
@@ -200,14 +224,7 @@ fun AppShortcutCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (tileHeight != null) Modifier.height(tileHeight) else Modifier)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                accent.copy(alpha = if (focused) 0.14f else 0.05f),
-                                Color.Transparent
-                            )
-                        )
-                    )
+                    .background(standardTileBgBrush)
                     .padding(horizontal = 10.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -215,19 +232,12 @@ fun AppShortcutCard(
                 Box(
                     modifier = Modifier
                         .size(iconBoxSize)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    accent.copy(alpha = if (focused) 0.30f else 0.14f),
-                                    theme.surfaceVariant
-                                )
-                            )
-                        )
+                        .clip(AppCardIconFrameShape14)
+                        .background(iconWellBgBrush)
                         .border(
                             1.dp,
                             if (focused) accent.copy(alpha = 0.5f) else theme.glassBorder,
-                            RoundedCornerShape(14.dp)
+                            AppCardIconFrameShape14
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -237,7 +247,7 @@ fun AppShortcutCard(
                             contentDescription = appInfo.shortcut.label,
                             modifier = Modifier
                                 .size(iconSize)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(AppCardIconShape12)
                         )
                     } else {
                         Icon(

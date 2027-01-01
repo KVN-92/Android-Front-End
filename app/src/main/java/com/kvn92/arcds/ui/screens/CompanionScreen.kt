@@ -56,6 +56,7 @@ import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.viewmodel.AppsFilter
 import com.kvn92.arcds.viewmodel.CompanionUiState
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -204,7 +205,7 @@ fun CompanionScreen(
         !uiState.reduceMotion &&
         !browsingContext.settingsState.preferences.batterySaverMode
     val companionMenuBlurDp by animateDpAsState(
-        targetValue = if (canLiveBlurCompanion && leftPagesMenuState.isPresenting) 16.dp else 0.dp,
+        targetValue = if (canLiveBlurCompanion && leftPagesMenuState.isPresenting) 10.dp else 0.dp,
         animationSpec = if (uiState.reduceMotion) {
             snap()
         } else {
@@ -215,6 +216,7 @@ fun CompanionScreen(
         },
         label = "companionStageMenuBlur"
     )
+    val quantizedCompanionBlurDp = ((companionMenuBlurDp.value / 2f).roundToInt() * 2).dp
     val companionMenuTintProgress by animateFloatAsState(
         targetValue = if (leftPagesMenuState.isPresenting) 1f else 0f,
         animationSpec = if (uiState.reduceMotion) {
@@ -242,8 +244,8 @@ fun CompanionScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (companionMenuBlurDp > 0.25.dp) {
-                        Modifier.blur(companionMenuBlurDp)
+                    if (quantizedCompanionBlurDp > 0.dp) {
+                        Modifier.blur(quantizedCompanionBlurDp)
                     } else {
                         Modifier
                     }
@@ -265,7 +267,7 @@ fun CompanionScreen(
                         wallpaperUrl = null,
                         animatedBackground = animatedBackground,
                         backgroundMotion = backgroundMotion,
-                        pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER,
+                        pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER || leftPagesMenuState.isPresenting,
                         backdropBrightnessPercent = companionBackdropBrightness,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -286,7 +288,7 @@ fun CompanionScreen(
                     wallpaperUrl = null,
                     animatedBackground = animatedBackground,
                     backgroundMotion = backgroundMotion,
-                    pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER,
+                    pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER || leftPagesMenuState.isPresenting,
                     backdropBrightnessPercent = companionBackdropBrightness,
                     modifier = Modifier.fillMaxSize()
                 )

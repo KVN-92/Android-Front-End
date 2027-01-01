@@ -568,7 +568,9 @@ object FullAppStressScoring {
         val totalSeconds = (remainingMs.coerceAtLeast(0L) + 999L) / 1000L
         val minutes = totalSeconds / 60L
         val seconds = totalSeconds % 60L
-        return String.format(Locale.US, "%02d:%02d", minutes, seconds)
+        val mStr = if (minutes < 10L) "0$minutes" else minutes.toString()
+        val sStr = if (seconds < 10L) "0$seconds" else seconds.toString()
+        return "$mStr:$sStr"
     }
 
     fun formatSignedDelta(value: Float, unit: String, decimals: Int = 1): String {

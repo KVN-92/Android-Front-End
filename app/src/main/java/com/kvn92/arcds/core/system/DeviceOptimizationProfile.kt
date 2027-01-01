@@ -216,8 +216,8 @@ data class EffectiveOptimizationConfig(
     val videoAutoPlayAllowed: Boolean = true,
     val videoSettleDelayMs: Long = 2_000L,
     val scraperParallelWorkers: Int = 6,
-    val coilMemoryCachePercent: Double = 0.24,
-    val coilDecodeParallelism: Int = 6,
+    val coilMemoryCachePercent: Double = 0.15,
+    val coilDecodeParallelism: Int = 3,
     val thumbnailPrebakeYieldMs: Long = 6L,
     val deviceSummary: String = "Android Handheld"
 ) {
@@ -400,13 +400,13 @@ object DeviceOptimizationResolver {
             DeviceHardwareTier.LITE_HANDHELD -> 3
         }
         val coilPercent = when (effectiveTier) {
-            DeviceHardwareTier.HIGH_END -> 0.24
-            DeviceHardwareTier.BALANCED -> 0.20
-            DeviceHardwareTier.LITE_HANDHELD -> 0.14
+            DeviceHardwareTier.HIGH_END -> 0.15
+            DeviceHardwareTier.BALANCED -> 0.14
+            DeviceHardwareTier.LITE_HANDHELD -> 0.12
         }
         val coilParallel = when (effectiveTier) {
-            DeviceHardwareTier.HIGH_END -> 6
-            DeviceHardwareTier.BALANCED -> 4
+            DeviceHardwareTier.HIGH_END -> 3
+            DeviceHardwareTier.BALANCED -> 2
             DeviceHardwareTier.LITE_HANDHELD -> 2
         }
         val prebakeYieldMs = when (effectiveTier) {

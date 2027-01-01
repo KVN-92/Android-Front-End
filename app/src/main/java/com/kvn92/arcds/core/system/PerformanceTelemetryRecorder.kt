@@ -414,11 +414,11 @@ class PerformanceTelemetryRecorder(
     }
 
     @Suppress("DEPRECATION")
-    fun recordTrimMemory(level: Int) {
+    fun recordTrimMemory(level: Int, captureAndWriteReport: Boolean = true) {
         val isPressureLevel = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
             level == ComponentCallbacks2.TRIM_MEMORY_COMPLETE
-        if (!isPressureLevel) return
+        if (!isPressureLevel || !captureAndWriteReport) return
         val levelName = when (level) {
             ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> "TRIM_MEMORY_RUNNING_LOW"
             ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> "TRIM_MEMORY_RUNNING_CRITICAL"

@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.81] - 2027-01-01
+
+### Performance
+- **Single-Decode 3D Console Relief Layers (Carousel & Grid):** Replaced 4× duplicate `AsyncImage` composables per console card in `ReelCarousel` (`ConsoleReliefPainterBox`) and `InterchangeableLibraryRenderer` (`GridHardwareReliefLayers`) with a single `rememberAsyncImagePainter` drawn across shadow, depth rim, specular rim, and foreground passes in `drawBehind` (skipping specular when `<= 0.01f`). Added `.allowHardware(false)` on console requests, tightened console decode bounds to `384–576 × 288–448` (`448×384` in Grid), and narrowed offscreen reflection cutoffs from `4.5f` to `2.6f`.
+- **In-Place 3D Relief Bitmap Transform:** Reduced `ConsoleHardware3DReliefTransformation.transform()` from 6 full-image arrays to 3 (`IntArray`, `ByteArray`, `FloatArray`), switched to integer chamfer bevel scanning, shaded Sobel normals in-place into `pixels[]`, and reused mutable `ARGB_8888` input bitmaps.
+- **Debounced Prewarm & Cleaner Cold Boot:** Added `settleDelayMs = 220L` (`240L` in Carousel) and `skipInnerRadius = 4` to `ArtworkPrefetchCoordinator.prewarmCarouselWindow` with `radius = 6`, and removed the mismatched untransformed `512×384` console WebP prewarm loop from `AppContainer.prewarmColdBootAsync()`.
+- **Isolated 60 FPS Pulse Recompositions & Formatting:** Isolated pulsing dots in `FullAppStressTestOverlays` (`StressLivePulseDot`) and `LeftPagesMenuOverlay` (`LeftBladeActivityPulseDot`) so alpha animation stays in `graphicsLayer`, deferred `TopEdgeDownloadLightBar`'s `indeterminateShiftState` read to `Canvas` draw phase, and replaced `String.format` calls in `FullAppStressScoring.formatCountdown` and the live GPU chip with allocation-free formatting.
+- **Shared AGSL `RuntimeShader` Cache:** Introduced `SharedAgslShaders` in `CardSurfaceLighting` so `AgslCardLightingBackend` and `AgslStageSpotlightBackend` reuse lazily compiled shaders and paints across all cards and focus changes, with clean gradient fallback when unavailable.
+- **Throttled `DUAL_SPOTLIGHTS` & Quantized Dual-Display Blur:** Routed `effectiveTargetFps <= 30` (including `DUAL_SPOTLIGHTS`) through `delay(sleepMs)` in `AtmosphericBackdrop` instead of `withFrameNanos`, capped/quantized live blurs to `12.dp` (Primary) and `10.dp` (Companion) in `2.dp` steps, and paused occluded backdrops while twin blades, search overlay, or the left pages menu are open.
+- **Apps Screen Allocation Cleanup:** Hoisted static `RoundedCornerShape`s and banner scrim brush in `AppShortcutCard`, remembered per-card accent gradient brushes, deferred `rightPaneAlphaState`/`railEdgeFocusState`/`highlightAlphaState` reads to draw/`graphicsLayer` phases in `AppsScreen`, and reused the category highlight brush via `drawBehind`.
+- **Tuned Coil Limits & Telemetry Overhead:** Lowered `DeviceOptimizationProfile` Coil memory cache (`0.15 / 0.14 / 0.12`) and decode parallelism (`3 / 2 / 2`), added a `4s` cooldown and main-thread fast path to `DeveloperTelemetryHub.captureActiveAppThreadStacks`, disabled duplicate report writes inside `AppContainer.simulateLowMemoryTrim()`, and relaxed stress test polling cadence from `700ms` (every 4th tick) to `850ms` (every 5th tick).
+
 ## [v0.1.0-alpha.80] - 2027-01-01
 
 ### Changed

@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -94,6 +95,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.kvn92.arcds.core.artwork.ArtworkPrefetchCoordinator
@@ -235,8 +238,8 @@ object ReelCarouselMath {
         isConsole: Boolean
     ): Pair<Int, Int> {
         return if (isConsole) {
-            val w = quantizeDecodeSize(cardWidthPx.coerceIn(384f, 768f))
-            val h = quantizeDecodeSize(cardHeightPx.coerceIn(288f, 640f))
+            val w = quantizeDecodeSize(cardWidthPx.coerceIn(384f, 576f))
+            val h = quantizeDecodeSize(cardHeightPx.coerceIn(288f, 448f))
             w to h
         } else {
             val maxEdge = 512f
@@ -1251,9 +1254,11 @@ fun Reel3DCarouselStage(
                     centerIndex = visualCenterIndex,
                     widthPx = prewarmW,
                     heightPx = prewarmH,
-                    radius = 8,
+                    radius = 6,
                     allowRgb565 = !isConsoleDeck,
-                    transformations = if (isConsoleDeck) listOf(ConsoleHardware3DReliefTransformation) else emptyList()
+                    transformations = if (isConsoleDeck) listOf(ConsoleHardware3DReliefTransformation) else emptyList(),
+                    settleDelayMs = 240L,
+                    skipInnerRadius = 4
                 )
             }
 
@@ -2289,7 +2294,7 @@ private fun ReelCarouselCardSlot(
                             lightLeanX = shadowSample.shadowDirX,
                             lightLeanY = shadowSample.shadowDirY
                         )
-                        val shouldRecord = frontFaceLayer != null && abs(offset) < 4.5f && alphaVal >= 0.05f
+                        val shouldRecord = frontFaceLayer != null && abs(offset) < 2.6f && alphaVal >= 0.05f
                         val bevelAlpha = if (item.isConsole) {
                             (lightSample.rimEdgeAlpha * (1f - shadeAlpha * 0.90f)).coerceIn(0f, 0.50f)
                         } else {
@@ -2378,7 +2383,7 @@ private fun ReelCarouselCardSlot(
                 )
             }
 
-            // Single-render glossy mirrored floor reflection reusing frontFaceLayer (skipped past |offset| >= 4.5f)
+            // Single-render glossy mirrored floor reflection reusing frontFaceLayer (skipped past |offset| >= 2.6f)
             if (frontFaceLayer != null) {
                 val cardReflHeightDp = remember(cardHeightPx, densityVal) {
                     with(density) { (cardHeightPx * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION).toDp() }
@@ -2397,7 +2402,7 @@ private fun ReelCarouselCardSlot(
                                 infiniteLoop = geometry.infiniteLoop
                             )
                             val alphaVal = ReelCarouselMath.alphaFor(off, isConsoleDeck = geometry.isConsoleDeck)
-                            if (abs(off) >= 4.5f || alphaVal < 0.05f) {
+                            if (abs(off) >= 2.6f || alphaVal < 0.05f) {
                                 compositingStrategy = CompositingStrategy.Auto
                                 alpha = 0f
                                 return@graphicsLayer
@@ -2430,7 +2435,7 @@ private fun ReelCarouselCardSlot(
                                     count = geometry.count,
                                     infiniteLoop = geometry.infiniteLoop
                                 )
-                                if (abs(off) >= 4.5f || ReelCarouselMath.alphaFor(off, isConsoleDeck = geometry.isConsoleDeck) < 0.05f) {
+                                if (abs(off) >= 2.6f || ReelCarouselMath.alphaFor(off, isConsoleDeck = geometry.isConsoleDeck) < 0.05f) {
                                     return@onDrawBehind
                                 }
                                 withTransform({
@@ -2536,6 +2541,7 @@ private fun ReelCardArtwork(
                 .allowRgb565(!item.isConsole)
                 .apply {
                     if (item.isConsole) {
+                        allowHardware(false)
                         transformations(ConsoleHardware3DReliefTransformation)
                     }
                 }
@@ -2552,6 +2558,7 @@ private fun ReelCardArtwork(
                 .allowRgb565(!item.isConsole)
                 .apply {
                     if (item.isConsole) {
+                        allowHardware(false)
                         transformations(ConsoleHardware3DReliefTransformation)
                     }
                 }
@@ -2649,34 +2656,47 @@ private fun ReelCardArtwork(
     }
 
     when {
-        urlRequest != null -> ConsoleReliefLayers { layerMod, filter, isPrimary ->
-            AsyncImage(
-                model = urlRequest,
-                contentDescription = if (isPrimary) item.title else null,
-                contentScale = artScale,
-                colorFilter = filter,
-                onSuccess = if (isPrimary) {
-                    { state ->
-                        val sz = state.painter.intrinsicSize
-                        if (sz.width > 0f && sz.height > 0f) {
-                            loadedAspect = sz.width / sz.height
-                        }
-                    }
-                } else {
-                    null
-                },
-                modifier = layerMod
-            )
-        }
-        resRequest != null -> ConsoleReliefLayers { layerMod, filter, isPrimary ->
-            AsyncImage(
-                model = resRequest,
-                contentDescription = if (isPrimary) item.title else null,
-                contentScale = artScale,
-                colorFilter = filter,
-                modifier = layerMod
-            )
-        }
+        urlRequest != null && item.isConsole -> ConsoleReliefPainterBox(
+            request = urlRequest,
+            contentDescription = item.title,
+            contentScale = artScale,
+            shadowTint = shadowTint,
+            depthRimTint = depthRimTint,
+            specularRimTint = specularRimTint,
+            density = density,
+            reliefSample = ::reliefSample,
+            onSuccessAspect = { loadedAspect = it },
+            modifier = baseArtModifier
+        )
+        urlRequest != null -> AsyncImage(
+            model = urlRequest,
+            contentDescription = item.title,
+            contentScale = artScale,
+            onSuccess = { state ->
+                val sz = state.painter.intrinsicSize
+                if (sz.width > 0f && sz.height > 0f) {
+                    loadedAspect = sz.width / sz.height
+                }
+            },
+            modifier = baseArtModifier
+        )
+        resRequest != null && item.isConsole -> ConsoleReliefPainterBox(
+            request = resRequest,
+            contentDescription = item.title,
+            contentScale = artScale,
+            shadowTint = shadowTint,
+            depthRimTint = depthRimTint,
+            specularRimTint = specularRimTint,
+            density = density,
+            reliefSample = ::reliefSample,
+            modifier = baseArtModifier
+        )
+        resRequest != null -> AsyncImage(
+            model = resRequest,
+            contentDescription = item.title,
+            contentScale = artScale,
+            modifier = baseArtModifier
+        )
         item.isConsole && item.consoleId != null -> ConsoleReliefLayers { layerMod, filter, _ ->
             val isShadow = filter === shadowTint
             val isDepth = filter === depthRimTint
@@ -2769,6 +2789,107 @@ private fun ReelCardArtwork(
             }
         }
     }
+}
+
+@Composable
+private fun ConsoleReliefPainterBox(
+    request: ImageRequest,
+    contentDescription: String,
+    contentScale: ContentScale,
+    shadowTint: ColorFilter,
+    depthRimTint: ColorFilter,
+    specularRimTint: ColorFilter,
+    density: Float,
+    reliefSample: () -> HardwareReliefSample,
+    onSuccessAspect: ((Float) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val painter = rememberAsyncImagePainter(
+        model = request,
+        contentScale = contentScale,
+        onSuccess = { state ->
+            val sz = state.painter.intrinsicSize
+            if (onSuccessAspect != null && sz.isSpecified && sz.width > 0f && sz.height > 0f) {
+                onSuccessAspect(sz.width / sz.height)
+            }
+        }
+    )
+    Box(
+        modifier = modifier
+            .semantics { this.contentDescription = contentDescription }
+            .drawBehind {
+                if (painter.state !is AsyncImagePainter.State.Success) return@drawBehind
+                val srcSize = painter.intrinsicSize
+                if (!srcSize.isSpecified || srcSize.width <= 0f || srcSize.height <= 0f) return@drawBehind
+                val sf = contentScale.computeScaleFactor(srcSize, size)
+                val drawW = srcSize.width * sf.scaleX
+                val drawH = srcSize.height * sf.scaleY
+                val drawSize = Size(drawW, drawH)
+                val left = (size.width - drawW) * 0.5f
+                val top = (size.height - drawH) * 0.5f
+                val pivot = Offset(size.width * 0.5f, size.height * 0.5f)
+                val s = reliefSample()
+
+                fun drawPass(
+                    txDp: Float,
+                    tyDp: Float,
+                    sx: Float,
+                    sy: Float,
+                    passAlpha: Float,
+                    filter: ColorFilter?
+                ) {
+                    if (passAlpha <= 0.004f) return
+                    withTransform({
+                        translate(left = txDp * density, top = tyDp * density)
+                        scale(scaleX = sx, scaleY = sy, pivot = pivot)
+                        translate(left = left, top = top)
+                    }) {
+                        with(painter) {
+                            draw(size = drawSize, alpha = passAlpha, colorFilter = filter)
+                        }
+                    }
+                }
+
+                // 1. Light-steered grounded drop shadow
+                drawPass(
+                    s.shadowOffsetXDp,
+                    s.shadowOffsetYDp,
+                    s.foregroundScale * 1.02f,
+                    s.foregroundScale * 0.96f,
+                    s.shadowAlpha,
+                    shadowTint
+                )
+                // 2. 3D underside depth occlusion rim
+                drawPass(
+                    s.depthRimOffsetXDp,
+                    s.depthRimOffsetYDp,
+                    s.foregroundScale,
+                    s.foregroundScale,
+                    s.depthRimAlpha,
+                    depthRimTint
+                )
+                // 3. Spotlight-reactive top/inner specular catchlight rim
+                if (s.specularRimAlpha > 0.01f) {
+                    drawPass(
+                        s.specularRimOffsetXDp,
+                        s.specularRimOffsetYDp,
+                        s.foregroundScale,
+                        s.foregroundScale,
+                        s.specularRimAlpha,
+                        specularRimTint
+                    )
+                }
+                // 4. Foreground 3D-textured hardware with live tilt parallax & focus lift
+                drawPass(
+                    s.parallaxXDp,
+                    s.parallaxYDp,
+                    s.foregroundScale,
+                    s.foregroundScale,
+                    1f,
+                    null
+                )
+            }
+    )
 }
 
 

@@ -1252,10 +1252,10 @@ class FullAppStressTestRunner(
         val samplerJob = appScope.launch(Dispatchers.Default) {
             var tick = 0
             while (isActive) {
-                delay(700L)
+                delay(850L)
                 tick++
                 val sample = runCatching {
-                    if (tick % 4 == 0) {
+                    if (tick % 5 == 0) {
                         performanceTelemetryRecorder.captureImmediateSample()
                     } else {
                         performanceTelemetryRecorder.captureLightweightSample()

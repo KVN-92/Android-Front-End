@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +80,7 @@ import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.arcds.ui.theme.LauncherColors
 import kotlinx.coroutines.flow.SharedFlow
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val StressHudSurface = Color(0xEC060A12)
 private val StressModalSurface = Color(0xF5070B14)
@@ -134,11 +136,9 @@ fun FullAppStressTestOverlays(
 }
 
 @Composable
-private fun FullAppStressFloatingHud(
-    state: FullAppStressUiState
-) {
+private fun StressLivePulseDot(color: Color) {
     val pulseTransition = rememberInfiniteTransition(label = "stress_hud_pulse")
-    val pulseAlpha by pulseTransition.animateFloat(
+    val pulseAlphaState = pulseTransition.animateFloat(
         initialValue = 0.35f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -147,6 +147,19 @@ private fun FullAppStressFloatingHud(
         ),
         label = "stress_dot_alpha"
     )
+    Box(
+        modifier = Modifier
+            .size(8.dp)
+            .graphicsLayer { alpha = pulseAlphaState.value }
+            .clip(CircleShape)
+            .background(color)
+    )
+}
+
+@Composable
+private fun FullAppStressFloatingHud(
+    state: FullAppStressUiState
+) {
     val accentBorder = if (state.holdAbortProgress > 0.02f) {
         LauncherColors.StatusRed
     } else if (state.recordedIssueCount > 0) {
@@ -170,13 +183,8 @@ private fun FullAppStressFloatingHud(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Pulsing live dot + phase indicator
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(accentBorder.copy(alpha = pulseAlpha))
-            )
+            // Isolated pulsing live dot so 60 FPS alpha never recomposes the HUD or runs String.format
+            StressLivePulseDot(color = accentBorder)
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -247,7 +255,8 @@ private fun FullAppStressFloatingHud(
             )
             HudMetricChip(
                 label = if (state.liveGpuMs > 0f) {
-                    String.format(Locale.US, "GPU %.1fms", state.liveGpuMs)
+                    val tenths = (state.liveGpuMs * 10f).roundToInt()
+                    "GPU ${tenths / 10}.${tenths % 10}ms"
                 } else {
                     "GPU --"
                 },

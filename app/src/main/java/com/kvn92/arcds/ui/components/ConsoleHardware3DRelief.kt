@@ -221,7 +221,7 @@ object ConsoleHardware3DReliefTransformation : Transformation {
         val h = input.height
         if (w < 8 || h < 8) return input
 
-        val src = if (input.config == Bitmap.Config.ARGB_8888 && !input.isMutable) {
+        val src = if (input.config == Bitmap.Config.ARGB_8888) {
             input
         } else {
             input.copy(Bitmap.Config.ARGB_8888, false) ?: return input
@@ -231,66 +231,69 @@ object ConsoleHardware3DReliefTransformation : Transformation {
         src.getPixels(pixels, 0, w, 0, 0, w, h)
         if (src !== input) src.recycle()
 
-        // 1. Alpha mask + luminance buffer
-        val opaque = BooleanArray(total)
-        val luma = FloatArray(total)
+        // 1. Alpha mask (edge distance seed) + luminance buffer (3 arrays total instead of 6)
+        val edgeDist = ByteArray(total)
+        val heightMap = FloatArray(total)
         var anyOpaque = false
         for (i in 0 until total) {
             val c = pixels[i]
             val a = (c ushr 24) and 0xFF
             if (a > 12) {
-                opaque[i] = true
+                edgeDist[i] = 3
                 anyOpaque = true
                 val r = (c ushr 16) and 0xFF
                 val g = (c ushr 8) and 0xFF
                 val b = c and 0xFF
-                luma[i] = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+                heightMap[i] = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
             }
         }
         if (!anyOpaque) return input
 
-        // 2. Bounded 3-pixel bevel distance map (chamfer 3-pass fast scan)
-        val edgeDist = FloatArray(total)
-        for (i in 0 until total) {
-            edgeDist[i] = if (opaque[i]) 3f else 0f
-        }
+        // 2. Bounded 3-pixel integer chamfer bevel distance map
         for (y in 0 until h) {
             val row = y * w
             for (x in 0 until w) {
                 val idx = row + x
-                if (!opaque[idx]) continue
-                var d = edgeDist[idx]
+                var d = edgeDist[idx].toInt()
+                if (d == 0) continue
                 if (x == 0 || y == 0 || x == w - 1 || y == h - 1) {
-                    d = min(d, 1f)
+                    d = 1
+                } else {
+                    val left = edgeDist[idx - 1].toInt() + 1
+                    if (left < d) d = left
+                    val up = edgeDist[idx - w].toInt() + 1
+                    if (up < d) d = up
                 }
-                if (x > 0) d = min(d, edgeDist[idx - 1] + 1f)
-                if (y > 0) d = min(d, edgeDist[idx - w] + 1f)
-                edgeDist[idx] = d
+                edgeDist[idx] = d.toByte()
             }
         }
         for (y in h - 1 downTo 0) {
             val row = y * w
             for (x in w - 1 downTo 0) {
                 val idx = row + x
-                if (!opaque[idx]) continue
-                var d = edgeDist[idx]
-                if (x < w - 1) d = min(d, edgeDist[idx + 1] + 1f)
-                if (y < h - 1) d = min(d, edgeDist[idx + w] + 1f)
-                edgeDist[idx] = d
+                var d = edgeDist[idx].toInt()
+                if (d == 0) continue
+                if (x < w - 1) {
+                    val right = edgeDist[idx + 1].toInt() + 1
+                    if (right < d) d = right
+                }
+                if (y < h - 1) {
+                    val down = edgeDist[idx + w].toInt() + 1
+                    if (down < d) d = down
+                }
+                edgeDist[idx] = d.toByte()
             }
         }
 
-        // 3. Height map blending smooth edge dome (0..0.60) + local luminance micro-detail (0..0.40)
-        val heightMap = FloatArray(total)
+        // 3. Height map blending smooth edge dome (0..0.60) + local luminance micro-detail (0..0.40) in-place
+        val domeScale = 0.60f / 3f
         for (i in 0 until total) {
-            if (!opaque[i]) continue
-            val dome = (edgeDist[i] / 3f).coerceIn(0f, 1f)
-            heightMap[i] = dome * 0.60f + luma[i] * 0.40f
+            val ed = edgeDist[i].toInt()
+            if (ed == 0) continue
+            heightMap[i] = (ed * domeScale) + heightMap[i] * 0.40f
         }
 
-        // 4. Sobel normal shading against studio overhead-front key light
-        val out = IntArray(total)
-        System.arraycopy(pixels, 0, out, 0, total)
+        // 4. Sobel normal shading written in-place into pixels[] (no neighbor reads from pixels[])
         val lightMag = sqrt(LIGHT_X * LIGHT_X + LIGHT_Y * LIGHT_Y + LIGHT_Z * LIGHT_Z)
         val lx = LIGHT_X / lightMag
         val ly = LIGHT_Y / lightMag
@@ -300,7 +303,8 @@ object ConsoleHardware3DReliefTransformation : Transformation {
             val row = y * w
             for (x in 1 until w - 1) {
                 val idx = row + x
-                if (!opaque[idx]) continue
+                val ed = edgeDist[idx].toInt()
+                if (ed == 0) continue
                 val tl = heightMap[idx - w - 1]
                 val tc = heightMap[idx - w]
                 val tr = heightMap[idx - w + 1]
@@ -327,7 +331,7 @@ object ConsoleHardware3DReliefTransformation : Transformation {
                 }
 
                 // Subtle extra ambient occlusion along underside chamfer facing away from overhead light
-                val bevelAo = if (edgeDist[idx] <= 2.2f && ny > 0.12f) {
+                val bevelAo = if (ed <= 2 && ny > 0.12f) {
                     (1f - (ny * 0.08f).coerceAtMost(0.06f))
                 } else {
                     1f
@@ -350,10 +354,15 @@ object ConsoleHardware3DReliefTransformation : Transformation {
                 val ri = max(0, min(255, r.roundToInt()))
                 val gi = max(0, min(255, g.roundToInt()))
                 val bi = max(0, min(255, b.roundToInt()))
-                out[idx] = (a shl 24) or (ri shl 16) or (gi shl 8) or bi
+                pixels[idx] = (a shl 24) or (ri shl 16) or (gi shl 8) or bi
             }
         }
 
-        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+        return if (input.isMutable && input.config == Bitmap.Config.ARGB_8888) {
+            input.setPixels(pixels, 0, w, 0, 0, w, h)
+            input
+        } else {
+            Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+        }
     }
 }

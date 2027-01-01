@@ -132,15 +132,20 @@ object ArtworkPrefetchCoordinator {
         heightPx: Int,
         radius: Int = 8,
         allowRgb565: Boolean = true,
-        transformations: List<coil.transform.Transformation> = emptyList()
+        transformations: List<coil.transform.Transformation> = emptyList(),
+        settleDelayMs: Long = 220L,
+        skipInnerRadius: Int = 0
     ) {
         if (urls.isEmpty() || widthPx <= 0 || heightPx <= 0) return
+        if (settleDelayMs > 0L) {
+            delay(settleDelayMs)
+        }
         val appContext = context.applicationContext ?: context
         val count = urls.size
         val safeCenter = ((centerIndex % count) + count) % count
         val targets = buildList {
             for (delta in -radius..radius) {
-                if (delta == 0) continue
+                if (delta == 0 || kotlin.math.abs(delta) <= skipInnerRadius) continue
                 val idx = ((safeCenter + delta) % count + count) % count
                 urls.getOrNull(idx)?.let { item ->
                     if (item is String && item.isBlank()) return@let

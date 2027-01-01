@@ -95,6 +95,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -113,6 +114,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,7 +125,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.kvn92.arcds.core.system.MultiDiscGrouper
 import com.kvn92.arcds.data.model.AccentColorSource
 import com.kvn92.arcds.data.model.AlphabetBarState
@@ -1588,72 +1594,84 @@ private fun ConsoleTileCard(
                 scale: ContentScale,
                 artPad: androidx.compose.ui.unit.Dp
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AsyncImage(
-                        model = model,
-                        contentDescription = null,
-                        contentScale = scale,
-                        colorFilter = hardwareShadowTint,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(artPad)
-                            .graphicsLayer {
-                                alpha = reliefSample.shadowAlpha
-                                translationX = reliefSample.shadowOffsetXDp * innerDensity
-                                translationY = reliefSample.shadowOffsetYDp * innerDensity
-                                scaleX = reliefSample.foregroundScale * 1.015f
-                                scaleY = reliefSample.foregroundScale * 0.965f
-                            }
-                    )
-                    AsyncImage(
-                        model = model,
-                        contentDescription = null,
-                        contentScale = scale,
-                        colorFilter = hardwareDepthTint,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(artPad)
-                            .graphicsLayer {
-                                alpha = reliefSample.depthRimAlpha
-                                translationX = reliefSample.depthRimOffsetXDp * innerDensity
-                                translationY = reliefSample.depthRimOffsetYDp * innerDensity
-                                scaleX = reliefSample.foregroundScale
-                                scaleY = reliefSample.foregroundScale
-                            }
-                    )
-                    if (reliefSample.specularRimAlpha > 0.01f) {
-                        AsyncImage(
-                            model = model,
-                            contentDescription = null,
-                            contentScale = scale,
-                            colorFilter = hardwareSpecTint,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(artPad)
-                                .graphicsLayer {
-                                    alpha = reliefSample.specularRimAlpha
-                                    translationX = reliefSample.specularRimOffsetXDp * innerDensity
-                                    translationY = reliefSample.specularRimOffsetYDp * innerDensity
-                                    scaleX = reliefSample.foregroundScale
-                                    scaleY = reliefSample.foregroundScale
+                val painter = rememberAsyncImagePainter(
+                    model = model,
+                    contentScale = scale
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(artPad)
+                        .then(if (scale == ContentScale.Crop) Modifier.clipToBounds() else Modifier)
+                        .semantics { contentDescription = item.title }
+                        .drawBehind {
+                            if (painter.state !is AsyncImagePainter.State.Success) return@drawBehind
+                            val srcSize = painter.intrinsicSize
+                            if (!srcSize.isSpecified || srcSize.width <= 0f || srcSize.height <= 0f) return@drawBehind
+                            val sf = scale.computeScaleFactor(srcSize, size)
+                            val drawW = srcSize.width * sf.scaleX
+                            val drawH = srcSize.height * sf.scaleY
+                            val drawSize = Size(drawW, drawH)
+                            val left = (size.width - drawW) * 0.5f
+                            val top = (size.height - drawH) * 0.5f
+                            val pivot = Offset(size.width * 0.5f, size.height * 0.5f)
+
+                            fun drawPass(
+                                txDp: Float,
+                                tyDp: Float,
+                                sx: Float,
+                                sy: Float,
+                                passAlpha: Float,
+                                filter: ColorFilter?
+                            ) {
+                                if (passAlpha <= 0.004f) return
+                                withTransform({
+                                    translate(left = txDp * innerDensity, top = tyDp * innerDensity)
+                                    scale(scaleX = sx, scaleY = sy, pivot = pivot)
+                                    translate(left = left, top = top)
+                                }) {
+                                    with(painter) {
+                                        draw(size = drawSize, alpha = passAlpha, colorFilter = filter)
+                                    }
                                 }
-                        )
-                    }
-                    AsyncImage(
-                        model = model,
-                        contentDescription = item.title,
-                        contentScale = scale,
-                        colorFilter = unfocusedFilter,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(artPad)
-                            .graphicsLayer {
-                                translationY = reliefSample.parallaxYDp * innerDensity
-                                scaleX = reliefSample.foregroundScale
-                                scaleY = reliefSample.foregroundScale
                             }
-                    )
-                }
+
+                            drawPass(
+                                reliefSample.shadowOffsetXDp,
+                                reliefSample.shadowOffsetYDp,
+                                reliefSample.foregroundScale * 1.015f,
+                                reliefSample.foregroundScale * 0.965f,
+                                reliefSample.shadowAlpha,
+                                hardwareShadowTint
+                            )
+                            drawPass(
+                                reliefSample.depthRimOffsetXDp,
+                                reliefSample.depthRimOffsetYDp,
+                                reliefSample.foregroundScale,
+                                reliefSample.foregroundScale,
+                                reliefSample.depthRimAlpha,
+                                hardwareDepthTint
+                            )
+                            if (reliefSample.specularRimAlpha > 0.01f) {
+                                drawPass(
+                                    reliefSample.specularRimOffsetXDp,
+                                    reliefSample.specularRimOffsetYDp,
+                                    reliefSample.foregroundScale,
+                                    reliefSample.foregroundScale,
+                                    reliefSample.specularRimAlpha,
+                                    hardwareSpecTint
+                                )
+                            }
+                            drawPass(
+                                0f,
+                                reliefSample.parallaxYDp,
+                                reliefSample.foregroundScale,
+                                reliefSample.foregroundScale,
+                                1f,
+                                unfocusedFilter
+                            )
+                        }
+                )
             }
 
             when {
@@ -1661,9 +1679,12 @@ private fun ConsoleTileCard(
                     val photoRequest = remember(photoUrl, context) {
                         ImageRequest.Builder(context)
                             .data(photoUrl)
+                            .size(448, 384)
+                            .precision(Precision.INEXACT)
                             .allowRgb565(false)
+                            .allowHardware(false)
                             .transformations(ConsoleHardware3DReliefTransformation)
-                            .crossfade(true)
+                            .crossfade(false)
                             .build()
                     }
                     val artScale = if (config.boxArtFitMode == BoxArtFitMode.FILL_CROP) ContentScale.Crop else ContentScale.Fit
@@ -1674,9 +1695,12 @@ private fun ConsoleTileCard(
                     val resRequest = remember(bundledArtRes, context) {
                         ImageRequest.Builder(context)
                             .data(bundledArtRes)
+                            .size(448, 384)
+                            .precision(Precision.INEXACT)
                             .allowRgb565(false)
+                            .allowHardware(false)
                             .transformations(ConsoleHardware3DReliefTransformation)
-                            .crossfade(true)
+                            .crossfade(false)
                             .build()
                     }
                     GridHardwareReliefLayers(model = resRequest, scale = ContentScale.Fit, artPad = 10.dp)

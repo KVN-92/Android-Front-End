@@ -352,12 +352,26 @@ private const val CARD_SURFACE_LIGHTING_AGSL = """
 """
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private object SharedAgslShaders {
+    val cardSurfaceShader: RuntimeShader? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        runCatching { RuntimeShader(CARD_SURFACE_LIGHTING_AGSL) }.getOrNull()
+    }
+    val cardSurfacePaint: Paint by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        Paint(Paint.ANTI_ALIAS_FLAG)
+    }
+    val stageSpotlightShader: RuntimeShader? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        runCatching { RuntimeShader(STAGE_SPOTLIGHT_BEAM_AGSL) }.getOrNull()
+    }
+    val stageSpotlightPaint: Paint by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        Paint(Paint.ANTI_ALIAS_FLAG)
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class AgslCardLightingBackend(
     accent: Color,
     isLightTheme: Boolean
 ) {
-    private val shader = RuntimeShader(CARD_SURFACE_LIGHTING_AGSL)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val accentR = accent.red
     private val accentG = accent.green
     private val accentB = accent.blue
@@ -371,6 +385,8 @@ private class AgslCardLightingBackend(
         dimColor: Color,
         shadow: CardShadowSample?
     ) {
+        val shader = SharedAgslShaders.cardSurfaceShader ?: return
+        val paint = SharedAgslShaders.cardSurfacePaint
         val w = scope.size.width
         val h = scope.size.height
         if (w < 1f || h < 1f) return
@@ -1016,8 +1032,8 @@ fun rememberCardSurfaceLightingRenderer(
 ): CardSurfaceLightingRenderer {
     val density = LocalDensity.current.density
     return remember(accent, isLightTheme, density) {
-        val backend = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { AgslCardLightingBackend(accent = accent, isLightTheme = isLightTheme) }.getOrNull()
+        val backend = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && SharedAgslShaders.cardSurfaceShader != null) {
+            AgslCardLightingBackend(accent = accent, isLightTheme = isLightTheme)
         } else {
             null
         }
@@ -1089,8 +1105,6 @@ private class AgslStageSpotlightBackend(
     accent: Color,
     isLightTheme: Boolean
 ) {
-    private val shader = RuntimeShader(STAGE_SPOTLIGHT_BEAM_AGSL)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val beamTint = lerp(Color.White, accent, 0.25f)
     private val isLightFlag = if (isLightTheme) 1f else 0f
 
@@ -1103,6 +1117,8 @@ private class AgslStageSpotlightBackend(
         intensity: Float,
         isHorizontal: Boolean
     ) {
+        val shader = SharedAgslShaders.stageSpotlightShader ?: return
+        val paint = SharedAgslShaders.stageSpotlightPaint
         val w = scope.size.width
         val h = scope.size.height
         if (w < 2f || h < 2f || intensity <= 0.004f) return
@@ -1235,8 +1251,8 @@ fun rememberStageSpotlightRenderer(
     isLightTheme: Boolean
 ): StageSpotlightBackdropRenderer {
     return remember(accent, isLightTheme) {
-        val backend = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { AgslStageSpotlightBackend(accent = accent, isLightTheme = isLightTheme) }.getOrNull()
+        val backend = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && SharedAgslShaders.stageSpotlightShader != null) {
+            AgslStageSpotlightBackend(accent = accent, isLightTheme = isLightTheme)
         } else {
             null
         }

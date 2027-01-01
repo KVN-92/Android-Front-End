@@ -172,7 +172,7 @@ fun TopEdgeDownloadLightBar(
     val isVisible = active != null || flareAlpha.value > 0.005f
     if (!isVisible) return
 
-    val indeterminateShift by if (active?.isIndeterminate == true && !reduceMotion) {
+    val indeterminateShiftState = if (active?.isIndeterminate == true && !reduceMotion) {
         rememberInfiniteTransition(label = "topBeamSweep").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
@@ -199,7 +199,7 @@ fun TopEdgeDownloadLightBar(
         if (active != null) {
             if (active.isIndeterminate) {
                 val segmentWidth = w * 0.28f
-                val startX = (w + segmentWidth) * indeterminateShift - segmentWidth
+                val startX = (w + segmentWidth) * indeterminateShiftState.value - segmentWidth
                 val clampedStart = startX.coerceIn(0f, w)
                 val clampedEnd = (startX + segmentWidth).coerceIn(0f, w)
                 if (clampedEnd > clampedStart) {

@@ -476,6 +476,24 @@ class DeveloperTelemetryHub(
 
     // ─── Active App Thread Stack Capture for CPU / Hitch Root-Cause Attribution ────────────
     fun captureActiveAppThreadStacks(maxThreads: Int = 6, maxFramesPerThread: Int = 18): String = runCatching {
+        val nowMs = System.currentTimeMillis()
+        val lastMs = lastFullStackDumpWallMs
+        val withinCooldown = lastMs > 0L && (nowMs - lastMs) in 0L until FULL_STACK_DUMP_COOLDOWN_MS
+        if (maxThreads <= 1 || withinCooldown) {
+            val mainThread = runCatching { android.os.Looper.getMainLooper()?.thread }.getOrNull()
+            if (mainThread != null) {
+                val frames = mainThread.stackTrace
+                return@runCatching buildString {
+                    appendLine("activeAppThreads(captured=1, mode=main_only_throttled):")
+                    appendLine("  thread='${mainThread.name}' id=${mainThread.id} state=${mainThread.state} prio=${mainThread.priority}")
+                    frames.take(maxFramesPerThread).forEach { frame ->
+                        appendLine("    at $frame")
+                    }
+                }.trimEnd()
+            }
+        }
+        lastFullStackDumpWallMs = nowMs
+
         val all = Thread.getAllStackTraces()
         val relevant = all.entries
             .filter { (t, frames) ->
@@ -518,6 +536,9 @@ class DeveloperTelemetryHub(
 
     companion object {
         private const val MAX_ARTWORK_META_CACHE = 160
+        private const val FULL_STACK_DUMP_COOLDOWN_MS = 4_000L
+        @Volatile
+        private var lastFullStackDumpWallMs: Long = 0L
         private val TIME_FMT_LOCK = Any()
         private val TIME_FMT = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     }

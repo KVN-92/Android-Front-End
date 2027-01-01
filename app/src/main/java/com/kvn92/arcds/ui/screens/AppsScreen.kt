@@ -59,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -94,6 +95,8 @@ import com.kvn92.arcds.viewmodel.AppsFilter
 import com.kvn92.arcds.viewmodel.AppsPaneFocus
 import com.kvn92.arcds.viewmodel.AppsUiState
 
+private val AppsCategoryIndicatorShape = RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp)
+
 @Composable
 fun AppsScreen(
     uiState: AppsUiState,
@@ -128,7 +131,7 @@ fun AppsScreen(
         animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
         label = "appsRailExpandedAlpha"
     )
-    val rightPaneAlpha by animateFloatAsState(
+    val rightPaneAlphaState = animateFloatAsState(
         targetValue = if (isRailExpanded) theme.inactivePaneAlpha else 1f,
         animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
         label = "appsRightPaneAlpha"
@@ -162,12 +165,21 @@ fun AppsScreen(
             label = "appsRailWidth"
         )
         val railCurveShape = remember { XboxCurvedBladeShape(rightCurveDepthDp = 14.dp) }
-        val railEdgeFocus by animateFloatAsState(
+        val railEdgeFocusState = animateFloatAsState(
             targetValue = if (isRailExpanded) 1f else 0f,
             animationSpec = tween(durationMillis = animDurationMs, easing = FastOutSlowInEasing),
             label = "appsRailEdgeFocus"
         )
         val railSurfaceBrush = remember(theme) { theme.railSurfaceBrush() }
+        val categoryHighlightBrush = remember(accent) {
+            Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0.0f to accent.copy(alpha = 0.30f),
+                    0.55f to accent.copy(alpha = 0.10f),
+                    1.0f to Color.Transparent
+                )
+            )
+        }
 
         Row(modifier = Modifier.fillMaxSize()) {
             // Full-height top-to-bottom 14dp curved left rail matching SettingsScreen
@@ -179,10 +191,11 @@ fun AppsScreen(
                     .background(railSurfaceBrush)
                     .drawWithContent {
                         drawContent()
+                        val edgeFocus = railEdgeFocusState.value
                         drawRightCurvedHighlight(
                             curveDepthPx = 14.dp.toPx(),
-                            color = accent.copy(alpha = 0.42f + 0.46f * railEdgeFocus),
-                            strokeWidthPx = (1.1.dp + 0.75.dp * railEdgeFocus).toPx()
+                            color = accent.copy(alpha = 0.42f + 0.46f * edgeFocus),
+                            strokeWidthPx = (1.1.dp + 0.75.dp * edgeFocus).toPx()
                         )
                     }
                     .testTag("apps_rail_divider")
@@ -249,7 +262,7 @@ fun AppsScreen(
                                 animationSpec = tween(durationMillis = popAnimMs, easing = FastOutSlowInEasing),
                                 label = "appsCategoryPop_${category.name}"
                             )
-                            val highlightAlpha by animateFloatAsState(
+                            val highlightAlphaState = animateFloatAsState(
                                 targetValue = when {
                                     (selected && isRailExpanded) || isHovered -> 1f
                                     selected -> 0.72f
@@ -273,32 +286,29 @@ fun AppsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
-                                    .background(
-                                        if (highlightAlpha > 0.01f) {
-                                            Brush.horizontalGradient(
-                                                colorStops = arrayOf(
-                                                    0.0f to accent.copy(alpha = 0.30f * highlightAlpha),
-                                                    0.55f to accent.copy(alpha = 0.10f * highlightAlpha),
-                                                    1.0f to Color.Transparent
-                                                )
+                                    .drawBehind {
+                                        val hAlpha = highlightAlphaState.value
+                                        if (hAlpha > 0.01f) {
+                                            drawRect(
+                                                brush = categoryHighlightBrush,
+                                                alpha = hAlpha
                                             )
-                                        } else {
-                                            Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
                                         }
-                                    )
+                                    }
                                     .hoverable(interactionSource)
                                     .consoleClickable { onSelectCategory(category, true) }
                                     .testTag("apps_category_${category.name.lowercase()}"),
                                 contentAlignment = Alignment.CenterStart
                             ) {
-                                if (highlightAlpha > 0.02f) {
+                                if (highlightAlphaState.value > 0.02f) {
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.CenterStart)
                                             .width(3.dp)
                                             .height(22.dp)
-                                            .clip(RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
-                                            .background(accent.copy(alpha = 0.95f * highlightAlpha))
+                                            .graphicsLayer { alpha = 0.95f * highlightAlphaState.value }
+                                            .clip(AppsCategoryIndicatorShape)
+                                            .background(accent)
                                     )
                                 }
 
@@ -379,7 +389,7 @@ fun AppsScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .graphicsLayer { alpha = rightPaneAlpha }
+                    .graphicsLayer { alpha = rightPaneAlphaState.value }
             ) {
                 if (!uiState.isLoading || showDrawerControls || isTouchOnlyMode) {
                     Row(

@@ -449,15 +449,21 @@ fun AnimatedBackgroundLayer(
     LaunchedEffect(shouldAnimate, isPhysicsControllers, resolvedStyle, effectiveTargetFps, targetFrameIntervalNs) {
         if (!shouldAnimate || isPhysicsControllers) return@LaunchedEffect
         val isDualSpotlights = resolvedStyle == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
-        if (effectiveTargetFps <= 24 && !isDualSpotlights) {
+        if (effectiveTargetFps <= 30) {
             val sleepMs = BackgroundFramePacing.delayMsForFps(effectiveTargetFps)
             var lastTickNs = System.nanoTime()
             while (isActive) {
                 delay(sleepMs)
-                val nowNs = System.nanoTime()
-                val dtMs = ((nowNs - lastTickNs) / 1_000_000f).coerceIn(0f, 180f)
-                lastTickNs = nowNs
-                phaseState.floatValue = (phaseState.floatValue + dtMs / 22_000f) % 1f
+                if (isDualSpotlights) {
+                    phaseState.floatValue = DualSpotlightTrajectory.phaseForUptimeMs(
+                        android.os.SystemClock.uptimeMillis()
+                    )
+                } else {
+                    val nowNs = System.nanoTime()
+                    val dtMs = ((nowNs - lastTickNs) / 1_000_000f).coerceIn(0f, 180f)
+                    lastTickNs = nowNs
+                    phaseState.floatValue = (phaseState.floatValue + dtMs / 22_000f) % 1f
+                }
             }
         } else {
             var lastRenderedNanos = 0L

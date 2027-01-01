@@ -349,25 +349,6 @@ fun LeftPagesMenuOverlay(
         0f
     }
 
-    val shouldAnimateActivityPulse = !reduceMotion &&
-        state.isVisible &&
-        (hasActiveDownloadsOrScrape || hasAppUpdateReady)
-    val activityPulseAlpha = if (shouldAnimateActivityPulse) {
-        val infinite = rememberInfiniteTransition(label = "leftBladeActivityPulse")
-        val anim by infinite.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 950, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "leftBladeActivityBorderAlpha"
-        )
-        anim
-    } else {
-        0.85f
-    }
-
     val canLiveBlurStage = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         !reduceMotion &&
         !batterySaverMode
@@ -603,7 +584,6 @@ fun LeftPagesMenuOverlay(
                                     isConfirmingPulse = isConfirmingThis,
                                     confirmFlash = confirmFlash,
                                     isPulsingActivity = isPulsingActivity,
-                                    activityPulseAlpha = activityPulseAlpha,
                                     isLight = isLight,
                                     reduceMotion = reduceMotion,
                                     onHover = { onHoverHubTouch(hub) },
@@ -720,7 +700,6 @@ private fun LeftBladePageRow(
     isConfirmingPulse: Boolean,
     confirmFlash: Float,
     isPulsingActivity: Boolean,
-    activityPulseAlpha: Float,
     isLight: Boolean,
     reduceMotion: Boolean,
     onHover: () -> Unit,
@@ -821,12 +800,7 @@ private fun LeftBladePageRow(
             },
             trailingContent = {
                 if (isPulsingActivity) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = activityPulseAlpha))
-                    )
+                    LeftBladeActivityPulseDot(accent = accent, reduceMotion = reduceMotion)
                 } else if (isCurrentActiveHub && !isActive) {
                     Box(
                         modifier = Modifier
@@ -838,6 +812,37 @@ private fun LeftBladePageRow(
             }
         )
     }
+}
+
+@Composable
+private fun LeftBladeActivityPulseDot(accent: Color, reduceMotion: Boolean) {
+    if (reduceMotion) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .graphicsLayer { alpha = 0.85f }
+                .clip(CircleShape)
+                .background(accent)
+        )
+        return
+    }
+    val infinite = rememberInfiniteTransition(label = "leftBladeActivityPulse")
+    val pulseAlphaState = infinite.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 950, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "leftBladeActivityBorderAlpha"
+    )
+    Box(
+        modifier = Modifier
+            .size(8.dp)
+            .graphicsLayer { alpha = pulseAlphaState.value }
+            .clip(CircleShape)
+            .background(accent)
+    )
 }
 
 private val SolidColorTransparent = Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))

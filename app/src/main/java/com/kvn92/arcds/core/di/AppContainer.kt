@@ -705,7 +705,10 @@ class AppContainer(context: Context) {
         val beforeMem = appContext.imageLoader.memoryCache?.size ?: 0
         withContext(Dispatchers.Main.immediate) {
             onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
-            performanceTelemetryRecorder.recordTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            performanceTelemetryRecorder.recordTrimMemory(
+                level = ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW,
+                captureAndWriteReport = false
+            )
         }
         delay(120L)
         val after = performanceTelemetryRecorder.captureImmediateSample()
@@ -823,31 +826,15 @@ class AppContainer(context: Context) {
     private val coldBootPrewarmStarted = AtomicBoolean(false)
 
     /**
-     * Concurrently warms DataStore preferences, Room SQLite handle, Coil ImageLoader, and the
-     * first 6 bundled console hardware WebPs off the main thread during cold launch.
+     * Concurrently warms DataStore preferences, Room SQLite handle, and the Coil ImageLoader
+     * instance off the main thread during cold launch without decoding mismatched untransformed assets.
      */
     fun prewarmColdBootAsync() {
         if (!coldBootPrewarmStarted.compareAndSet(false, true)) return
         appScope.launch(Dispatchers.IO) {
             runCatching { preferencesDataSource.preferencesFlow.first() }
             runCatching { database.consoleDao().getAllOnce() }
-            runCatching {
-                val loader = appContext.imageLoader
-                val initialIds = listOf("nes", "snes", "n64", "gb", "gbc", "gba")
-                initialIds.forEach { cid ->
-                    val res = com.kvn92.arcds.ui.components.ConsoleBundledArtwork.hardwareArtRes(cid)
-                        ?: return@forEach
-                    val req = coil.request.ImageRequest.Builder(appContext)
-                        .data(res)
-                        .size(512, 384)
-                        .precision(coil.size.Precision.INEXACT)
-                        .allowRgb565(false)
-                        .allowHardware(true)
-                        .crossfade(false)
-                        .build()
-                    loader.enqueue(req)
-                }
-            }
+            runCatching { appContext.imageLoader }
         }
     }
 
