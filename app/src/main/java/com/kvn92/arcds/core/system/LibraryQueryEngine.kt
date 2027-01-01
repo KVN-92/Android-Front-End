@@ -33,7 +33,8 @@ object LibraryQueryEngine {
     fun filterLocalLibrary(
         consoles: List<ConsoleInfo>,
         games: List<GameItem>,
-        catalogConsolesById: Map<String, ConsoleInfo> = emptyMap()
+        catalogConsolesById: Map<String, ConsoleInfo> = emptyMap(),
+        includeAllCatalogConsoles: Boolean = false
     ): Pair<List<ConsoleInfo>, List<GameItem>> {
         val localGames = games.filter(::isLocalGame)
         val counts = localGames.groupingBy { it.consoleId }.eachCount()
@@ -41,7 +42,7 @@ object LibraryQueryEngine {
         val localConsoles = buildList {
             consoles.forEach { console ->
                 val count = counts[console.id] ?: 0
-                if (count > 0 && seenIds.add(console.id)) {
+                if ((count > 0 || includeAllCatalogConsoles) && seenIds.add(console.id)) {
                     val safeLogo = console.logoUrl?.takeUnless {
                         console.id in catalogConsolesById && isRemoteHttpUrl(it)
                     }
@@ -53,6 +54,13 @@ object LibraryQueryEngine {
                     catalogConsolesById[consoleId]?.let { spec ->
                         seenIds.add(consoleId)
                         add(spec.copy(gameCount = count))
+                    }
+                }
+            }
+            if (includeAllCatalogConsoles) {
+                catalogConsolesById.forEach { (consoleId, spec) ->
+                    if (seenIds.add(consoleId)) {
+                        add(spec.copy(gameCount = counts[consoleId] ?: 0))
                     }
                 }
             }

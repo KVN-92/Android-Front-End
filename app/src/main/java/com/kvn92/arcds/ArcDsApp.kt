@@ -26,8 +26,8 @@ class ArcDsApp : Application(), ImageLoaderFactory {
         LauncherPreferencesDataSource.migrateLegacyPreferencesIfNeeded(this)
         container = AppContainer(this)
         container.developerLogRecorder.installUncaughtExceptionHandler()
-        container.systemBridge.startMonitoring()
         container.dualScreenEngine.startListening()
+        container.prewarmColdBootAsync()
     }
 
     override fun onTrimMemory(level: Int) {

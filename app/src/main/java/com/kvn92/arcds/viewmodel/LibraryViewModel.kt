@@ -387,7 +387,8 @@ class LibraryViewModel(
                 val (consoles, games) = LibraryQueryEngine.filterLocalLibrary(
                     consoles = rawConsoles,
                     games = rawGames,
-                    catalogConsolesById = catalogConsolesById
+                    catalogConsolesById = catalogConsolesById,
+                    includeAllCatalogConsoles = prefs.effectiveDevShowAllConsoles
                 )
                 val hasScanned = consoles.isNotEmpty() || games.isNotEmpty()
                 val continuePlaying = LibraryQueryEngine.resolveContinuePlaying(games, maxItems = 4)
@@ -426,7 +427,7 @@ class LibraryViewModel(
                 val previewCoverUrls = LibraryPreviewCoverHelper.buildPreviewCoverUrls(deckItems, games)
                 val gamesByConsole = games.groupBy { it.consoleId }
                 val bestGamesByConsoleId = consoles.associate { console ->
-                    console.id to com.kvn92.arcds.ui.components.ConsoleBestGamesResolver.resolveForConsole(
+                    console.id to com.kvn92.arcds.ui.components.ConsoleBestGamesResolver.resolveCandidatePoolForConsole(
                         consoleId = console.id,
                         ownedGamesInConsole = gamesByConsole[console.id].orEmpty(),
                         prefer3dBoxArt = prefs.prefer3dBoxArt

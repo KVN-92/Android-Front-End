@@ -140,10 +140,19 @@ object ConsoleBestGamesResolver {
         consoleId: String?,
         ownedGamesInConsole: List<GameItem> = emptyList(),
         prefer3dBoxArt: Boolean = true
+    ): List<ConsoleBestGameShowcase> = resolveCandidatePoolForConsole(
+        consoleId = consoleId,
+        ownedGamesInConsole = ownedGamesInConsole,
+        prefer3dBoxArt = prefer3dBoxArt
+    )
+
+    fun resolveCandidatePoolForConsole(
+        consoleId: String?,
+        ownedGamesInConsole: List<GameItem> = emptyList(),
+        prefer3dBoxArt: Boolean = true
     ): List<ConsoleBestGameShowcase> {
         if (consoleId.isNullOrBlank()) return emptyList()
         val curated = BuiltInConsoleCatalog.bestGamesFor(consoleId)
-        if (curated.isEmpty()) return emptyList()
         val normalizedOwned = if (ownedGamesInConsole.isEmpty()) {
             emptyList()
         } else {
@@ -152,7 +161,8 @@ object ConsoleBestGamesResolver {
                 Triple(game, norm, significantTokens(norm))
             }
         }
-        return curated.map { entry ->
+        val matchedOwnedIds = HashSet<String>()
+        val catalogEntries = curated.map { entry ->
             val targetNorm = normalizeTitle(entry.title)
             val targetTokens = significantTokens(targetNorm)
             val match = normalizedOwned.firstOrNull { (_, ownedNorm, ownedTokens) ->
@@ -164,6 +174,7 @@ object ConsoleBestGamesResolver {
                     else -> false
                 }
             }?.first
+            if (match != null) matchedOwnedIds.add(match.id)
             ConsoleBestGameShowcase(
                 title = entry.title,
                 releaseYear = entry.releaseYear,
@@ -172,12 +183,107 @@ object ConsoleBestGamesResolver {
                 ownedGame = match
             )
         }
+        val extraOwnedTopRated = ownedGamesInConsole
+            .asSequence()
+            .filter { game ->
+                !game.isHidden &&
+                    game.id !in matchedOwnedIds &&
+                    ((game.metacriticScore ?: 0) >= 82 || (game.rating ?: 0f) >= 4.0f)
+            }
+            .sortedWith(
+                compareByDescending<GameItem> { it.metacriticScore ?: ((it.rating ?: 0f) * 20f).toInt() }
+                    .thenByDescending { it.rating ?: 0f }
+                    .thenBy { it.displayTitle.lowercase() }
+            )
+            .take(4)
+            .map { game ->
+                ConsoleBestGameShowcase(
+                    title = game.displayTitle,
+                    releaseYear = game.releaseYear ?: 0,
+                    genre = game.genre?.takeIf { it.isNotBlank() } ?: "Library Pick",
+                    boxArtUrl = game.preferredBoxArt(prefer3dBoxArt)?.takeIf { it.isNotBlank() },
+                    ownedGame = game
+                )
+            }
+            .toList()
+
+        val seenNorms = HashSet<String>()
+        return (extraOwnedTopRated + catalogEntries).filter { entry ->
+            val key = normalizeTitle(entry.title).ifEmpty { entry.title.lowercase() }
+            seenNorms.add(key)
+        }
+    }
+
+    fun selectRotatingFour(
+        pool: List<ConsoleBestGameShowcase>,
+        previousTitles: Set<String> = emptySet(),
+        seed: Int = 0
+    ): List<ConsoleBestGameShowcase> {
+        if (pool.isEmpty()) return emptyList()
+        val seen = HashSet<String>()
+        val deduped = pool.filter { entry ->
+            val key = normalizeTitle(entry.title).ifEmpty { entry.title.lowercase() }
+            seen.add(key)
+        }
+        if (deduped.size <= 4) return deduped
+        val prevNorm = previousTitles.map { normalizeTitle(it).ifEmpty { it.lowercase() } }.toSet()
+        val fresh = deduped.filter {
+            val key = normalizeTitle(it.title).ifEmpty { it.title.lowercase() }
+            key !in prevNorm
+        }
+        val reused = deduped.filter {
+            val key = normalizeTitle(it.title).ifEmpty { it.title.lowercase() }
+            key in prevNorm
+        }
+        val rng = kotlin.random.Random(seed)
+        val shuffledFresh = fresh.shuffled(rng)
+        if (shuffledFresh.size >= 4) {
+            return shuffledFresh.take(4)
+        }
+        return (shuffledFresh + reused.shuffled(rng)).take(4)
     }
 
     private fun significantTokens(normalized: String): Set<String> =
         normalized.split(' ')
             .filter { it.length >= 2 && it !in STOP_WORDS }
             .toSet()
+}
+
+/**
+ * Tracks the last 4 Essential Games shown for each console so revisiting a console
+ * rotates in 4 fresh acclaimed picks without repeating the previous set back-to-back.
+ */
+object ConsoleEssentialRotationTracker {
+    private val lastShownByConsoleId = ConcurrentHashMap<String, Set<String>>()
+    private val visitCounterByConsoleId = ConcurrentHashMap<String, Int>()
+    private val lastSelectedEntriesByVisit = ConcurrentHashMap<String, Pair<Int, List<ConsoleBestGameShowcase>>>()
+
+    fun nextFourForConsole(
+        consoleId: String?,
+        pool: List<ConsoleBestGameShowcase>
+    ): List<ConsoleBestGameShowcase> {
+        if (pool.isEmpty()) return emptyList()
+        val key = consoleId?.trim()?.lowercase()?.removePrefix("romm_").orEmpty()
+        if (key.isEmpty()) return pool.take(4)
+        val prevTitles = lastShownByConsoleId[key].orEmpty()
+        val visit = (visitCounterByConsoleId[key] ?: 0) + 1
+        visitCounterByConsoleId[key] = visit
+        val seed = key.hashCode() * 31 + visit * 997
+        val picked = ConsoleBestGamesResolver.selectRotatingFour(
+            pool = pool,
+            previousTitles = prevTitles,
+            seed = seed
+        )
+        lastShownByConsoleId[key] = picked.map { it.title }.toSet()
+        lastSelectedEntriesByVisit[key] = visit to picked
+        return picked
+    }
+
+    fun resetForTest() {
+        lastShownByConsoleId.clear()
+        visitCounterByConsoleId.clear()
+        lastSelectedEntriesByVisit.clear()
+    }
 }
 
 /**
@@ -496,23 +602,49 @@ object AlphaTrimTransformation : Transformation {
             val pixels = IntArray(w * h)
             src.getPixels(pixels, 0, w, 0, 0, w, h)
 
-            var minX = w
-            var minY = h
-            var maxX = -1
-            var maxY = -1
-
-            var rowOffset = 0
-            for (y in 0 until h) {
+            var minY = -1
+            topScan@ for (y in 0 until h) {
+                val rowOffset = y * w
                 for (x in 0 until w) {
-                    val alpha = pixels[rowOffset + x] ushr 24
-                    if (alpha > ALPHA_THRESHOLD) {
-                        if (x < minX) minX = x
-                        if (x > maxX) maxX = x
-                        if (y < minY) minY = y
-                        if (y > maxY) maxY = y
+                    if ((pixels[rowOffset + x] ushr 24) > ALPHA_THRESHOLD) {
+                        minY = y
+                        break@topScan
                     }
                 }
-                rowOffset += w
+            }
+            if (minY < 0) {
+                return input
+            }
+
+            var maxY = minY
+            bottomScan@ for (y in (h - 1) downTo minY) {
+                val rowOffset = y * w
+                for (x in 0 until w) {
+                    if ((pixels[rowOffset + x] ushr 24) > ALPHA_THRESHOLD) {
+                        maxY = y
+                        break@bottomScan
+                    }
+                }
+            }
+
+            var minX = 0
+            leftScan@ for (x in 0 until w) {
+                for (y in minY..maxY) {
+                    if ((pixels[y * w + x] ushr 24) > ALPHA_THRESHOLD) {
+                        minX = x
+                        break@leftScan
+                    }
+                }
+            }
+
+            var maxX = w - 1
+            rightScan@ for (x in (w - 1) downTo minX) {
+                for (y in minY..maxY) {
+                    if ((pixels[y * w + x] ushr 24) > ALPHA_THRESHOLD) {
+                        maxX = x
+                        break@rightScan
+                    }
+                }
             }
 
             if (maxX < minX || maxY < minY) {
@@ -773,6 +905,12 @@ fun PrewarmConsoleDetailsLogos(
     }
 }
 
+enum class ConsoleBestGamesLayoutMode {
+    FOUR_ACROSS,
+    GRID_2X2,
+    STACKED
+}
+
 /**
  * Pure-Kotlin vertical layout budget solver ensuring [ConsoleDetailsCard] always fits cleanly
  * on a single screen (both Dual-Screen Screen 2 and Single-Screen 50/50 split) with zero scrolling
@@ -794,7 +932,9 @@ data class ConsoleDetailsLayoutBudget(
     val bestGameCardHeightDp: Float,
     val bestGamesUseSingleRow: Boolean,
     val bestGamesGapDp: Float,
-    val totalUsedHeightDp: Float
+    val totalUsedHeightDp: Float,
+    val bestGamesLayoutMode: ConsoleBestGamesLayoutMode = ConsoleBestGamesLayoutMode.FOUR_ACROSS,
+    val hideLogoHeader: Boolean = false
 )
 
 object ConsoleDetailsViewportBudget {
@@ -803,21 +943,27 @@ object ConsoleDetailsViewportBudget {
         availHeightDp: Float,
         isFullScreenShowcase: Boolean,
         hasStatsLine: Boolean,
-        bestGamesCount: Int
+        bestGamesCount: Int,
+        hideLogoHeader: Boolean = false
     ): ConsoleDetailsLayoutBudget {
         val safeW = availWidthDp.coerceAtLeast(180f)
         val safeH = availHeightDp.coerceAtLeast(180f)
         val isCompactHeight = safeH < 340f
-        val bestGamesUseSingleRow = safeW >= 480f
-        val clampedBestCount = bestGamesCount.coerceIn(0, 3)
+        val clampedBestCount = bestGamesCount.coerceIn(0, 4)
+        val bestGamesLayoutMode = when {
+            safeW >= 560f -> ConsoleBestGamesLayoutMode.FOUR_ACROSS
+            safeW >= 340f -> ConsoleBestGamesLayoutMode.GRID_2X2
+            else -> ConsoleBestGamesLayoutMode.STACKED
+        }
+        val bestGamesUseSingleRow = bestGamesLayoutMode == ConsoleBestGamesLayoutMode.FOUR_ACROSS
 
         val topPad = if (isFullScreenShowcase) {
-            (safeH * 0.045f).coerceIn(8f, 22f)
+            (safeH * (if (hideLogoHeader) 0.055f else 0.045f)).coerceIn(10f, 28f)
         } else {
             (safeH * 0.025f).coerceIn(5f, 12f)
         }
         val bottomPad = if (isFullScreenShowcase) {
-            (safeH * 0.028f).coerceIn(6f, 14f)
+            (safeH * 0.032f).coerceIn(8f, 18f)
         } else {
             (safeH * 0.022f).coerceIn(5f, 12f)
         }
@@ -825,30 +971,38 @@ object ConsoleDetailsViewportBudget {
         var itemSpacing = when {
             safeH < 340f -> 4f
             safeH < 420f -> 6f
-            isFullScreenShowcase -> 9f
-            else -> 7f
+            isFullScreenShowcase -> if (hideLogoHeader) 10f else 9f
+            else -> 6f
         }
         val showStats = isFullScreenShowcase && hasStatsLine
         val numItems = 4 + (if (showStats) 1 else 0) + (if (clampedBestCount > 0) 1 else 0)
 
         val metaFontSp = when {
-            isFullScreenShowcase && safeH >= 420f -> 15.5f
-            isFullScreenShowcase -> 13.5f
-            safeH < 360f -> 11.5f
-            else -> 13f
+            isFullScreenShowcase && safeH >= 420f -> 15f
+            isFullScreenShowcase -> 13f
+            safeH < 360f -> 11f
+            else -> 12.5f
         }
         val metaH = metaFontSp + 6f
-        val statsFontSp = if (showStats) (if (safeH >= 420f) 13.5f else 11.5f) else 0f
+        val statsFontSp = if (showStats) (if (safeH >= 420f) 13f else 11.5f) else 0f
         val statsH = if (showStats) statsFontSp + 6f else 0f
         val dividerH = 1f
 
         val bestGamesHeaderH = if (clampedBestCount > 0) (if (safeH < 360f) 14f else 16f) else 0f
-        val bestGamesGap = if (clampedBestCount > 0) (if (safeH < 360f) 4f else 6f) else 0f
-        val rowsCount = if (clampedBestCount == 0) 0 else if (bestGamesUseSingleRow) 1 else clampedBestCount
+        val bestGamesGap = if (clampedBestCount > 0) (if (safeH < 360f) 5f else 8f) else 0f
+        val rowsCount = when {
+            clampedBestCount == 0 -> 0
+            bestGamesLayoutMode == ConsoleBestGamesLayoutMode.FOUR_ACROSS -> 1
+            bestGamesLayoutMode == ConsoleBestGamesLayoutMode.GRID_2X2 -> (clampedBestCount + 1) / 2
+            else -> clampedBestCount
+        }
         var bestGameCardH = when {
             clampedBestCount == 0 -> 0f
-            bestGamesUseSingleRow -> (safeH * 0.13f).coerceIn(44f, 62f)
-            else -> (safeH * 0.092f).coerceIn(34f, 46f)
+            bestGamesLayoutMode == ConsoleBestGamesLayoutMode.FOUR_ACROSS ->
+                if (hideLogoHeader) (safeH * 0.30f).coerceIn(82f, 142f) else (safeH * 0.22f).coerceIn(66f, 108f)
+            bestGamesLayoutMode == ConsoleBestGamesLayoutMode.GRID_2X2 ->
+                if (hideLogoHeader) (safeH * 0.16f).coerceIn(54f, 82f) else (safeH * 0.11f).coerceIn(38f, 56f)
+            else -> (safeH * 0.082f).coerceIn(30f, 42f)
         }
 
         fun bestBlockHeight(cardH: Float): Float =
@@ -856,7 +1010,8 @@ object ConsoleDetailsViewportBudget {
             else bestGamesHeaderH + bestGamesGap + rowsCount * cardH + (rowsCount - 1) * bestGamesGap
 
         val synopsisFontSp = when {
-            isFullScreenShowcase && safeH >= 440f -> 14f
+            isFullScreenShowcase && hideLogoHeader && safeH >= 440f -> 14.5f
+            isFullScreenShowcase && safeH >= 440f -> 13.5f
             isFullScreenShowcase && safeH >= 360f -> 12.5f
             safeH < 360f -> 10.5f
             else -> 11.5f
@@ -864,35 +1019,42 @@ object ConsoleDetailsViewportBudget {
         val synopsisLineH = synopsisFontSp * 1.32f
         val minSynH = synopsisLineH * 2f
 
-        val baseLogoSlotH = if (isFullScreenShowcase) {
-            (safeH * 0.21f).coerceIn(54f, 108f)
-        } else {
-            (safeH * 0.17f).coerceIn(42f, 78f)
+        val baseLogoSlotH = when {
+            hideLogoHeader && isFullScreenShowcase -> (safeH * 0.11f).coerceIn(30f, 46f)
+            hideLogoHeader -> (safeH * 0.09f).coerceIn(26f, 38f)
+            isFullScreenShowcase -> (safeH * 0.20f).coerceIn(50f, 102f)
+            else -> (safeH * 0.16f).coerceIn(40f, 74f)
         }
 
         var gapsH = (numItems - 1) * itemSpacing
         var bestBlockH = bestBlockHeight(bestGameCardH)
-        var remainForLogoAndSyn = usableH - gapsH - metaH - statsH - dividerH - bestBlockH
-        if (remainForLogoAndSyn < 36f + minSynH) {
+        var remainForHeaderAndSyn = usableH - gapsH - metaH - statsH - dividerH - bestBlockH
+        if (remainForHeaderAndSyn < baseLogoSlotH.coerceAtMost(32f) + minSynH) {
             itemSpacing = itemSpacing.coerceAtMost(3f)
             gapsH = (numItems - 1) * itemSpacing
-            if (clampedBestCount > 0) {
-                val minCardH = if (bestGamesUseSingleRow) 28f else 26f
-                val deficit = (36f + minSynH) - (usableH - gapsH - metaH - statsH - dividerH - bestBlockH)
-                if (deficit > 0f && rowsCount > 0) {
+            if (clampedBestCount > 0 && rowsCount > 0) {
+                val minCardH = when (bestGamesLayoutMode) {
+                    ConsoleBestGamesLayoutMode.FOUR_ACROSS -> 58f
+                    ConsoleBestGamesLayoutMode.GRID_2X2 -> 32f
+                    ConsoleBestGamesLayoutMode.STACKED -> 24f
+                }
+                val deficit = (baseLogoSlotH.coerceAtMost(34f) + minSynH) -
+                    (usableH - gapsH - metaH - statsH - dividerH - bestBlockH)
+                if (deficit > 0f) {
                     bestGameCardH = (bestGameCardH - deficit / rowsCount).coerceAtLeast(minCardH)
                     bestBlockH = bestBlockHeight(bestGameCardH)
                 }
             }
-            remainForLogoAndSyn = usableH - gapsH - metaH - statsH - dividerH - bestBlockH
+            remainForHeaderAndSyn = usableH - gapsH - metaH - statsH - dividerH - bestBlockH
         }
 
         val logoSlotH = baseLogoSlotH
-            .coerceAtMost((remainForLogoAndSyn - minSynH).coerceAtLeast(32f))
-            .coerceAtMost((usableH - gapsH - metaH - statsH - dividerH - bestBlockH).coerceAtLeast(24f))
+            .coerceAtMost((remainForHeaderAndSyn - minSynH).coerceAtLeast(24f))
+            .coerceAtMost((usableH - gapsH - metaH - statsH - dividerH - bestBlockH).coerceAtLeast(22f))
         val synAvailH = (usableH - gapsH - metaH - statsH - dividerH - bestBlockH - logoSlotH).coerceAtLeast(0f)
+        val maxLinesCap = if (hideLogoHeader && isFullScreenShowcase) 8 else 6
         val synMaxLines = (synAvailH / synopsisLineH).toInt()
-            .coerceIn(if (synAvailH >= synopsisLineH) 1 else 0, 6)
+            .coerceIn(if (synAvailH >= synopsisLineH) 1 else 0, maxLinesCap)
         val actualSynH = synMaxLines * synopsisLineH
         val totalUsed = topPad + bottomPad + gapsH + logoSlotH + metaH + statsH + dividerH + actualSynH + bestBlockH
         val defaultSlotH = DetailsLogoSizing.slotHeightDp(isFullScreenShowcase, isCompactHeight).coerceAtLeast(1f)
@@ -913,7 +1075,9 @@ object ConsoleDetailsViewportBudget {
             bestGameCardHeightDp = bestGameCardH,
             bestGamesUseSingleRow = bestGamesUseSingleRow,
             bestGamesGapDp = bestGamesGap,
-            totalUsedHeightDp = totalUsed
+            totalUsedHeightDp = totalUsed,
+            bestGamesLayoutMode = bestGamesLayoutMode,
+            hideLogoHeader = hideLogoHeader
         )
     }
 }
@@ -925,17 +1089,16 @@ private data class SettledConsoleDetailsFrame(
 
 /**
  * Frameless OLED Console Details showcase (zero outer box or border):
- * - Unified compact optical logo scale across all 55 consoles, built-in folders (All Games /
- *   Favourites / Recent), and custom Collections (matching icon + uppercase name lockup).
- * - Larger, scannable `Manufacturer • Release Year • Game Totals` metadata line (`16sp / 17.5sp`).
- * - Axis-matched directional glide (`HORIZONTAL` on Dual-Screen Screen 2, `VERTICAL` on Single Screen),
- *   adaptive rapid-scroll settle debounce, strict console-ID keying, and cached frame-0 logo aspect ratios.
+ * - Unified compact optical logo scale across all 55 consoles (or bold title when [hideLogoHeader]
+ *   is true on Dual-Screen Screen 2 because Screen 1 already crowns the carousel with the console logo).
+ * - Rotates 4 fresh acclaimed Essential Games on every console visit.
  */
 @Composable
 fun ConsoleDetailsCard(
     data: ConsoleDetailsCardData,
     reduceMotion: Boolean,
     isFullScreenShowcase: Boolean = false,
+    hideLogoHeader: Boolean = false,
     transitionAxis: ConsoleDetailsTransitionAxis = ConsoleDetailsTransitionAxis.VERTICAL,
     transitionDirection: Int = 1,
     debounceRapidChanges: Boolean = true,
@@ -962,8 +1125,6 @@ fun ConsoleDetailsCard(
 
     LaunchedEffect(data, transitionDirection, reduceMotion, debounceRapidChanges) {
         if (data.id == settledFrame.data.id) {
-            // Live metadata refresh (e.g., emulator or playtime update) for the SAME console:
-            // update cleanly in place without re-running any slide transition.
             settledFrame = settledFrame.copy(data = data)
             lastRequestedId = data.id
             pendingDebounce = false
@@ -1000,13 +1161,6 @@ fun ConsoleDetailsCard(
             isCompactHeight -> 8.dp
             else -> 12.dp
         }
-        val verticalPadding = when {
-            isFullScreenShowcase && isCompactHeight -> 8.dp
-            isFullScreenShowcase -> 14.dp
-            isCompactHeight -> 6.dp
-            else -> 12.dp
-        }
-
         val glideEasing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
 
         AnimatedContent(
@@ -1053,18 +1207,27 @@ fun ConsoleDetailsCard(
                     (enter togetherWith exit).using(SizeTransform(clip = false))
                 }
             },
-            // Key strictly by console/folder identity so live metadata updates never double-slide.
             contentKey = { it.data.id },
             label = "consoleDetailsFramelessTransition",
             modifier = Modifier.fillMaxSize()
         ) { frame ->
             val active = frame.data
+            // Rotate 4 fresh acclaimed classics on each distinct console visit.
+            val rotatingFourBestGames = remember(active.id, active.bestGames) {
+                if (active.consoleId != null && active.bestGames.isNotEmpty()) {
+                    ConsoleEssentialRotationTracker.nextFourForConsole(active.consoleId, active.bestGames)
+                } else {
+                    emptyList()
+                }
+            }
+            val effectiveBestCount = if (active.consoleId != null) rotatingFourBestGames.size.coerceAtMost(4) else 0
             val budget = remember(
                 maxWidth,
                 maxHeight,
                 isFullScreenShowcase,
+                hideLogoHeader,
                 active.statsLineText,
-                active.bestGames.size,
+                effectiveBestCount,
                 active.consoleId
             ) {
                 ConsoleDetailsViewportBudget.solve(
@@ -1072,20 +1235,21 @@ fun ConsoleDetailsCard(
                     availHeightDp = maxHeight.value,
                     isFullScreenShowcase = isFullScreenShowcase,
                     hasStatsLine = !active.statsLineText.isNullOrBlank(),
-                    bestGamesCount = if (active.consoleId != null) active.bestGames.size.coerceAtMost(3) else 0
+                    bestGamesCount = effectiveBestCount,
+                    hideLogoHeader = hideLogoHeader
                 )
             }
             val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
-            val bundledConsoleLogoRes = remember(active.consoleId, logoVariant, theme.themePack) {
+            val bundledConsoleLogoRes = if (hideLogoHeader) null else remember(active.consoleId, logoVariant, theme.themePack) {
                 ConsoleBundledArtwork.logoRes(active.consoleId, logoVariant, theme.themePack)
             }
-            val bundledFolderLogoRes = remember(active.folderArtKey) {
+            val bundledFolderLogoRes = if (hideLogoHeader) null else remember(active.folderArtKey) {
                 ConsoleBundledArtwork.folderLogoRes(active.folderArtKey)
             }
             val bundledLogoRes = bundledConsoleLogoRes ?: bundledFolderLogoRes
             val isFolderWordmark = bundledConsoleLogoRes == null && bundledFolderLogoRes != null
             val isCustomCollectionFolder = active.folderArtKey == "folder_collection" && bundledLogoRes == null
-            val customLogoUrl = active.logoUrl?.takeIf { url ->
+            val customLogoUrl = if (hideLogoHeader) null else active.logoUrl?.takeIf { url ->
                 url.isNotBlank() && (
                     bundledLogoRes == null ||
                         (!url.startsWith("http://", ignoreCase = true) &&
@@ -1118,7 +1282,8 @@ fun ConsoleDetailsCard(
                     themePack = theme.themePack
                 )
             }
-            val activeLogoReq = remember(customLogoUrl, bundledLogoRes, logoTransformation, context) {
+            val activeLogoReq = remember(customLogoUrl, bundledLogoRes, logoTransformation, context, hideLogoHeader) {
+                if (hideLogoHeader) return@remember null
                 val target: Any? = customLogoUrl ?: bundledLogoRes
                 target?.let {
                     ImageRequest.Builder(context)
@@ -1132,7 +1297,6 @@ fun ConsoleDetailsCard(
                 }
             }
 
-            // Unified slightly smaller optical logo box shared identically by consoles and folders
             val defaultAr = if (isFolderWordmark) 7.0f else 3.8f
             val (boxW, boxH) = DetailsLogoSizing.computeBoxDp(
                 aspectRatio = loadedAspectRatio ?: defaultAr,
@@ -1225,22 +1389,53 @@ fun ConsoleDetailsCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(budget.itemSpacingDp.dp)
                 ) {
-                    ConsoleLogoOrTitleHeader(
-                        active = active,
-                        activeLogoReq = activeLogoReq,
-                        logoWidth = logoWidth,
-                        logoHeight = logoHeight,
-                        slotHeightDp = budget.logoSlotHeightDp.dp,
-                        logoColorFilter = logoColorFilter,
-                        logoVariant = logoVariant,
-                        isCustomCollectionFolder = isCustomCollectionFolder,
-                        isCompactHeight = isCompactHeight,
-                        isFullScreenShowcase = isFullScreenShowcase,
-                        onAspectRatioLoaded = { ratio ->
-                            ConsoleLogoAspectCache.put(aspectCacheKey, ratio)
-                            loadedAspectRatio = ratio
+                    if (hideLogoHeader) {
+                        val headingFontSize = when {
+                            isFullScreenShowcase && isCompactHeight -> 22.sp
+                            isFullScreenShowcase -> 27.sp
+                            isCompactHeight -> 19.sp
+                            else -> 22.sp
                         }
-                    )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(budget.logoSlotHeightDp.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = active.title,
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontSize = headingFontSize,
+                                    lineHeight = (headingFontSize.value + 4f).sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-0.25).sp
+                                ),
+                                color = theme.textStrong,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("console_details_title")
+                            )
+                        }
+                    } else {
+                        ConsoleLogoOrTitleHeader(
+                            active = active,
+                            activeLogoReq = activeLogoReq,
+                            logoWidth = logoWidth,
+                            logoHeight = logoHeight,
+                            slotHeightDp = budget.logoSlotHeightDp.dp,
+                            logoColorFilter = logoColorFilter,
+                            logoVariant = logoVariant,
+                            isCustomCollectionFolder = isCustomCollectionFolder,
+                            isCompactHeight = isCompactHeight,
+                            isFullScreenShowcase = isFullScreenShowcase,
+                            onAspectRatioLoaded = { ratio ->
+                                ConsoleLogoAspectCache.put(aspectCacheKey, ratio)
+                                loadedAspectRatio = ratio
+                            }
+                        )
+                    }
 
                     SingleLineAutoFitMetadataText(
                         text = metadataAnnotated,
@@ -1311,9 +1506,9 @@ fun ConsoleDetailsCard(
                         }
                     }
 
-                    if (active.consoleId != null && active.bestGames.isNotEmpty()) {
+                    if (active.consoleId != null && rotatingFourBestGames.isNotEmpty()) {
                         ConsoleBestGamesRow(
-                            bestGames = active.bestGames.take(3),
+                            bestGames = rotatingFourBestGames,
                             accent = readableAccent,
                             budget = budget,
                             isFullScreenShowcase = isFullScreenShowcase,
@@ -1336,7 +1531,107 @@ private fun ConsoleBestGamesRow(
 ) {
     val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
     val context = LocalContext.current
-    val cardShape = RoundedCornerShape(if (isFullScreenShowcase) 9.dp else 7.dp)
+    val cardShape = RoundedCornerShape(if (isFullScreenShowcase) 11.dp else 8.dp)
+
+    @Composable
+    fun PosterCard(idx: Int, entry: ConsoleBestGameShowcase, modifier: Modifier) {
+        val owned = entry.ownedGame
+        val clickableMod = if (owned != null && onBestGameClick != null) {
+            Modifier.clickable { onBestGameClick(owned) }
+        } else {
+            Modifier
+        }
+        val hasBoxArt = !entry.boxArtUrl.isNullOrBlank()
+        Column(
+            modifier = modifier
+                .height(budget.bestGameCardHeightDp.dp)
+                .clip(cardShape)
+                .background(
+                    if (theme.isLight) Color(0xFFE7EDF5).copy(alpha = 0.78f)
+                    else Color(0xFF0E131D).copy(alpha = 0.82f)
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (owned != null) accent.copy(alpha = 0.62f) else theme.hairlineBorder,
+                    shape = cardShape
+                )
+                .then(clickableMod)
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(
+                        if (hasBoxArt) Color.Black.copy(alpha = 0.24f)
+                        else accent.copy(alpha = if (theme.isLight) 0.14f else 0.18f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (hasBoxArt) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(entry.boxArtUrl)
+                            .size(220, 260)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = entry.title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(2.dp)
+                    )
+                } else {
+                    Text(
+                        text = "#${idx + 1}",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = accent
+                    )
+                }
+                if (owned != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                }
+            }
+            Text(
+                text = entry.title,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorDisplayFontFamily,
+                    fontSize = 10.5.sp,
+                    lineHeight = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = theme.textStrong,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = if (entry.releaseYear > 0) "${entry.releaseYear} • ${entry.genre}" else entry.genre,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontSize = 8.5.sp
+                ),
+                color = theme.textMuted,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 
     @Composable
     fun MiniCard(idx: Int, entry: ConsoleBestGameShowcase, modifier: Modifier) {
@@ -1363,7 +1658,7 @@ private fun ConsoleBestGamesRow(
                 )
                 .then(clickableMod)
                 .padding(cardPad),
-            horizontalArrangement = Arrangement.spacedBy(if (budget.bestGamesUseSingleRow) 7.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -1416,26 +1711,26 @@ private fun ConsoleBestGamesRow(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = CollectorDisplayFontFamily,
                         fontSize = when {
-                            budget.bestGameCardHeightDp >= 50f -> 11.5.sp
-                            budget.bestGameCardHeightDp >= 40f -> 10.5.sp
-                            else -> 9.5.sp
+                            budget.bestGameCardHeightDp >= 50f -> 11.sp
+                            budget.bestGameCardHeightDp >= 40f -> 10.sp
+                            else -> 9.2.sp
                         },
                         lineHeight = when {
-                            budget.bestGameCardHeightDp >= 50f -> 13.5.sp
-                            budget.bestGameCardHeightDp >= 40f -> 12.sp
-                            else -> 11.sp
+                            budget.bestGameCardHeightDp >= 50f -> 13.sp
+                            budget.bestGameCardHeightDp >= 40f -> 11.5.sp
+                            else -> 10.8.sp
                         },
                         fontWeight = FontWeight.Bold
                     ),
                     color = theme.textStrong,
-                    maxLines = if (budget.bestGamesUseSingleRow) 2 else 1,
+                    maxLines = if (budget.bestGameCardHeightDp >= 44f) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${entry.releaseYear} • ${entry.genre}",
+                    text = if (entry.releaseYear > 0) "${entry.releaseYear} • ${entry.genre}" else entry.genre,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = CollectorHudMonoFontFamily,
-                        fontSize = if (budget.bestGameCardHeightDp >= 46f) 9.sp else 8.sp
+                        fontSize = if (budget.bestGameCardHeightDp >= 46f) 8.8.sp else 8.sp
                     ),
                     color = theme.textMuted,
                     maxLines = 1,
@@ -1462,23 +1757,52 @@ private fun ConsoleBestGamesRow(
             color = accent.copy(alpha = 0.92f),
             maxLines = 1
         )
-        if (budget.bestGamesUseSingleRow) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(budget.bestGamesGapDp.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                bestGames.forEachIndexed { idx, entry ->
-                    MiniCard(idx = idx, entry = entry, modifier = Modifier.weight(1f))
+        when (budget.bestGamesLayoutMode) {
+            ConsoleBestGamesLayoutMode.FOUR_ACROSS -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(budget.bestGamesGapDp.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    bestGames.forEachIndexed { idx, entry ->
+                        PosterCard(idx = idx, entry = entry, modifier = Modifier.weight(1f))
+                    }
                 }
             }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(budget.bestGamesGapDp.dp)
-            ) {
-                bestGames.forEachIndexed { idx, entry ->
-                    MiniCard(idx = idx, entry = entry, modifier = Modifier.fillMaxWidth())
+            ConsoleBestGamesLayoutMode.GRID_2X2 -> {
+                val rows = bestGames.chunked(2)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(budget.bestGamesGapDp.dp)
+                ) {
+                    rows.forEachIndexed { rowIdx, rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(budget.bestGamesGapDp.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            rowItems.forEachIndexed { colIdx, entry ->
+                                MiniCard(
+                                    idx = rowIdx * 2 + colIdx,
+                                    entry = entry,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Box(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+            ConsoleBestGamesLayoutMode.STACKED -> {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(budget.bestGamesGapDp.dp)
+                ) {
+                    bestGames.forEachIndexed { idx, entry ->
+                        MiniCard(idx = idx, entry = entry, modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }
         }

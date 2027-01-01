@@ -894,286 +894,671 @@ class BuiltInConsoleCatalog : ConsoleCatalog {
         fun screenScraperSystemIdFor(consoleId: String): Int? =
             SCREEN_SCRAPER_SYSTEM_IDS[consoleId.lowercase().removePrefix("romm_")]
 
-        private val TOP_THREE_GAMES_BY_CONSOLE_ID: Map<String, List<CuratedConsoleGame>> = mapOf(
+        private val TOP_RATED_GAMES_BY_CONSOLE_ID: Map<String, List<CuratedConsoleGame>> = mapOf(
             "nes" to listOf(
                 CuratedConsoleGame("Super Mario Bros. 3", 1988, "Platformer"),
                 CuratedConsoleGame("The Legend of Zelda", 1986, "Action-Adventure"),
-                CuratedConsoleGame("Metroid", 1986, "Action-Adventure")
+                CuratedConsoleGame("Metroid", 1986, "Action-Adventure"),
+                CuratedConsoleGame("Super Mario Bros.", 1985, "Platformer"),
+                CuratedConsoleGame("Mega Man 2", 1988, "Action"),
+                CuratedConsoleGame("Castlevania III: Dracula's Curse", 1989, "Action"),
+                CuratedConsoleGame("Contra", 1987, "Run and Gun"),
+                CuratedConsoleGame("Punch-Out!!", 1987, "Sports"),
+                CuratedConsoleGame("Kirby's Adventure", 1993, "Platformer"),
+                CuratedConsoleGame("DuckTales", 1989, "Platformer")
             ),
             "snes" to listOf(
                 CuratedConsoleGame("Chrono Trigger", 1995, "RPG"),
                 CuratedConsoleGame("Super Metroid", 1994, "Action-Adventure"),
-                CuratedConsoleGame("The Legend of Zelda: A Link to the Past", 1991, "Action-Adventure")
+                CuratedConsoleGame("The Legend of Zelda: A Link to the Past", 1991, "Action-Adventure"),
+                CuratedConsoleGame("Super Mario World", 1990, "Platformer"),
+                CuratedConsoleGame("Final Fantasy VI", 1994, "RPG"),
+                CuratedConsoleGame("EarthBound", 1994, "RPG"),
+                CuratedConsoleGame("Donkey Kong Country 2", 1995, "Platformer"),
+                CuratedConsoleGame("Super Mario World 2: Yoshi's Island", 1995, "Platformer"),
+                CuratedConsoleGame("Super Mario Kart", 1992, "Racing"),
+                CuratedConsoleGame("Mega Man X", 1993, "Action")
             ),
             "n64" to listOf(
                 CuratedConsoleGame("The Legend of Zelda: Ocarina of Time", 1998, "Action-Adventure"),
                 CuratedConsoleGame("Super Mario 64", 1996, "Platformer"),
-                CuratedConsoleGame("GoldenEye 007", 1997, "FPS")
+                CuratedConsoleGame("GoldenEye 007", 1997, "FPS"),
+                CuratedConsoleGame("The Legend of Zelda: Majora's Mask", 2000, "Action-Adventure"),
+                CuratedConsoleGame("Banjo-Kazooie", 1998, "Platformer"),
+                CuratedConsoleGame("Star Fox 64", 1997, "Rail Shooter"),
+                CuratedConsoleGame("Paper Mario", 2000, "RPG"),
+                CuratedConsoleGame("Mario Kart 64", 1996, "Racing"),
+                CuratedConsoleGame("Perfect Dark", 2000, "FPS"),
+                CuratedConsoleGame("Super Smash Bros.", 1999, "Fighting")
             ),
             "gc" to listOf(
                 CuratedConsoleGame("Metroid Prime", 2002, "Action-Adventure"),
                 CuratedConsoleGame("Super Smash Bros. Melee", 2001, "Fighting"),
-                CuratedConsoleGame("The Legend of Zelda: The Wind Waker", 2002, "Action-Adventure")
+                CuratedConsoleGame("The Legend of Zelda: The Wind Waker", 2002, "Action-Adventure"),
+                CuratedConsoleGame("Resident Evil 4", 2005, "Survival Horror"),
+                CuratedConsoleGame("Paper Mario: The Thousand-Year Door", 2004, "RPG"),
+                CuratedConsoleGame("F-Zero GX", 2003, "Racing"),
+                CuratedConsoleGame("Super Mario Sunshine", 2002, "Platformer"),
+                CuratedConsoleGame("Pikmin 2", 2004, "Strategy"),
+                CuratedConsoleGame("Eternal Darkness: Sanity's Requiem", 2002, "Horror"),
+                CuratedConsoleGame("Luigi's Mansion", 2001, "Action-Adventure")
             ),
             "wii" to listOf(
                 CuratedConsoleGame("Super Mario Galaxy", 2007, "Platformer"),
                 CuratedConsoleGame("Super Mario Galaxy 2", 2010, "Platformer"),
-                CuratedConsoleGame("Xenoblade Chronicles", 2010, "RPG")
+                CuratedConsoleGame("Xenoblade Chronicles", 2010, "RPG"),
+                CuratedConsoleGame("The Legend of Zelda: Twilight Princess", 2006, "Action-Adventure"),
+                CuratedConsoleGame("Metroid Prime Trilogy", 2009, "Action-Adventure"),
+                CuratedConsoleGame("Mario Kart Wii", 2008, "Racing"),
+                CuratedConsoleGame("Donkey Kong Country Returns", 2010, "Platformer"),
+                CuratedConsoleGame("Sin & Punishment: Star Successor", 2009, "Rail Shooter"),
+                CuratedConsoleGame("Super Smash Bros. Brawl", 2008, "Fighting"),
+                CuratedConsoleGame("Muramasa: The Demon Blade", 2009, "Action RPG")
             ),
             "wiiu" to listOf(
                 CuratedConsoleGame("The Legend of Zelda: Breath of the Wild", 2017, "Action-Adventure"),
                 CuratedConsoleGame("Mario Kart 8", 2014, "Racing"),
-                CuratedConsoleGame("Super Mario 3D World", 2013, "Platformer")
+                CuratedConsoleGame("Super Mario 3D World", 2013, "Platformer"),
+                CuratedConsoleGame("Bayonetta 2", 2014, "Action"),
+                CuratedConsoleGame("Donkey Kong Country: Tropical Freeze", 2014, "Platformer"),
+                CuratedConsoleGame("Pikmin 3", 2013, "Strategy"),
+                CuratedConsoleGame("Super Mario Maker", 2015, "Platformer"),
+                CuratedConsoleGame("Xenoblade Chronicles X", 2015, "Action RPG"),
+                CuratedConsoleGame("Splatoon", 2015, "Shooter"),
+                CuratedConsoleGame("The Wonderful 101", 2013, "Action")
             ),
             "switch" to listOf(
                 CuratedConsoleGame("The Legend of Zelda: Tears of the Kingdom", 2023, "Action-Adventure"),
                 CuratedConsoleGame("Super Mario Odyssey", 2017, "Platformer"),
-                CuratedConsoleGame("Super Smash Bros. Ultimate", 2018, "Fighting")
+                CuratedConsoleGame("Super Smash Bros. Ultimate", 2018, "Fighting"),
+                CuratedConsoleGame("The Legend of Zelda: Breath of the Wild", 2017, "Action-Adventure"),
+                CuratedConsoleGame("Metroid Dread", 2021, "Action-Adventure"),
+                CuratedConsoleGame("Animal Crossing: New Horizons", 2020, "Simulation"),
+                CuratedConsoleGame("Fire Emblem: Three Houses", 2019, "Strategy RPG"),
+                CuratedConsoleGame("Mario Kart 8 Deluxe", 2017, "Racing"),
+                CuratedConsoleGame("Xenoblade Chronicles 3", 2022, "RPG"),
+                CuratedConsoleGame("Hollow Knight", 2018, "Metroidvania")
             ),
             "switch2" to listOf(
                 CuratedConsoleGame("Mario Kart World", 2025, "Racing"),
                 CuratedConsoleGame("Donkey Kong Bananza", 2025, "Platformer"),
-                CuratedConsoleGame("Metroid Prime 4: Beyond", 2025, "Action-Adventure")
+                CuratedConsoleGame("Metroid Prime 4: Beyond", 2025, "Action-Adventure"),
+                CuratedConsoleGame("Pokemon Legends: Z-A", 2025, "Action RPG"),
+                CuratedConsoleGame("Kirby Air Riders", 2025, "Racing"),
+                CuratedConsoleGame("Hyrule Warriors: Age of Imprisonment", 2025, "Action"),
+                CuratedConsoleGame("Cyberpunk 2077: Ultimate Edition", 2025, "Action RPG"),
+                CuratedConsoleGame("Elden Ring: Tarnished Edition", 2025, "Action RPG"),
+                CuratedConsoleGame("Hades II", 2025, "Roguelike"),
+                CuratedConsoleGame("Split Fiction", 2025, "Action-Adventure")
             ),
             "gb" to listOf(
                 CuratedConsoleGame("Tetris", 1989, "Puzzle"),
                 CuratedConsoleGame("The Legend of Zelda: Link's Awakening", 1993, "Action-Adventure"),
-                CuratedConsoleGame("Pokemon Red", 1996, "RPG")
+                CuratedConsoleGame("Pokemon Red", 1996, "RPG"),
+                CuratedConsoleGame("Super Mario Land 2: 6 Golden Coins", 1992, "Platformer"),
+                CuratedConsoleGame("Pokemon Yellow", 1998, "RPG"),
+                CuratedConsoleGame("Donkey Kong", 1994, "Puzzle Platformer"),
+                CuratedConsoleGame("Wario Land: Super Mario Land 3", 1994, "Platformer"),
+                CuratedConsoleGame("Metroid II: Return of Samus", 1991, "Action-Adventure"),
+                CuratedConsoleGame("Kirby's Dream Land 2", 1995, "Platformer"),
+                CuratedConsoleGame("Final Fantasy Legend II", 1990, "RPG")
             ),
             "gbc" to listOf(
                 CuratedConsoleGame("Pokemon Crystal", 2000, "RPG"),
                 CuratedConsoleGame("The Legend of Zelda: Oracle of Ages", 2001, "Action-Adventure"),
-                CuratedConsoleGame("Shantae", 2002, "Platformer")
+                CuratedConsoleGame("Shantae", 2002, "Platformer"),
+                CuratedConsoleGame("The Legend of Zelda: Oracle of Seasons", 2001, "Action-Adventure"),
+                CuratedConsoleGame("Pokemon Gold", 1999, "RPG"),
+                CuratedConsoleGame("Metal Gear Solid", 2000, "Stealth"),
+                CuratedConsoleGame("Wario Land 3", 2000, "Platformer"),
+                CuratedConsoleGame("Dragon Warrior III", 2001, "RPG"),
+                CuratedConsoleGame("Super Mario Bros. Deluxe", 1999, "Platformer"),
+                CuratedConsoleGame("Pokemon Trading Card Game", 1998, "Card")
             ),
             "gba" to listOf(
                 CuratedConsoleGame("Metroid Fusion", 2002, "Action-Adventure"),
                 CuratedConsoleGame("Advance Wars", 2001, "Strategy"),
-                CuratedConsoleGame("Pokemon Emerald", 2004, "RPG")
+                CuratedConsoleGame("Pokemon Emerald", 2004, "RPG"),
+                CuratedConsoleGame("Castlevania: Aria of Sorrow", 2003, "Action-Adventure"),
+                CuratedConsoleGame("The Legend of Zelda: The Minish Cap", 2004, "Action-Adventure"),
+                CuratedConsoleGame("Metroid: Zero Mission", 2004, "Action-Adventure"),
+                CuratedConsoleGame("Golden Sun", 2001, "RPG"),
+                CuratedConsoleGame("Fire Emblem", 2003, "Strategy RPG"),
+                CuratedConsoleGame("Mother 3", 2006, "RPG"),
+                CuratedConsoleGame("Mario & Luigi: Superstar Saga", 2003, "RPG")
             ),
             "nds" to listOf(
                 CuratedConsoleGame("Pokemon HeartGold", 2009, "RPG"),
                 CuratedConsoleGame("Mario Kart DS", 2005, "Racing"),
-                CuratedConsoleGame("Phoenix Wright: Ace Attorney", 2005, "Adventure")
+                CuratedConsoleGame("Phoenix Wright: Ace Attorney", 2005, "Adventure"),
+                CuratedConsoleGame("Castlevania: Dawn of Sorrow", 2005, "Action-Adventure"),
+                CuratedConsoleGame("The World Ends with You", 2007, "Action RPG"),
+                CuratedConsoleGame("Chrono Trigger", 2008, "RPG"),
+                CuratedConsoleGame("Pokemon Platinum", 2008, "RPG"),
+                CuratedConsoleGame("New Super Mario Bros.", 2006, "Platformer"),
+                CuratedConsoleGame("Radiant Historia", 2010, "RPG"),
+                CuratedConsoleGame("Advance Wars: Dual Strike", 2005, "Strategy")
             ),
             "3ds" to listOf(
                 CuratedConsoleGame("The Legend of Zelda: A Link Between Worlds", 2013, "Action-Adventure"),
                 CuratedConsoleGame("Fire Emblem Awakening", 2012, "Strategy RPG"),
-                CuratedConsoleGame("Super Mario 3D Land", 2011, "Platformer")
+                CuratedConsoleGame("Super Mario 3D Land", 2011, "Platformer"),
+                CuratedConsoleGame("The Legend of Zelda: Ocarina of Time 3D", 2011, "Action-Adventure"),
+                CuratedConsoleGame("Monster Hunter 4 Ultimate", 2014, "Action RPG"),
+                CuratedConsoleGame("Shin Megami Tensei IV", 2013, "RPG"),
+                CuratedConsoleGame("Metroid: Samus Returns", 2017, "Action-Adventure"),
+                CuratedConsoleGame("Mario Kart 7", 2011, "Racing"),
+                CuratedConsoleGame("Animal Crossing: New Leaf", 2012, "Simulation"),
+                CuratedConsoleGame("Kid Icarus: Uprising", 2012, "Action")
             ),
             "psx" to listOf(
                 CuratedConsoleGame("Castlevania: Symphony of the Night", 1997, "Action-Adventure"),
                 CuratedConsoleGame("Metal Gear Solid", 1998, "Stealth"),
-                CuratedConsoleGame("Final Fantasy VII", 1997, "RPG")
+                CuratedConsoleGame("Final Fantasy VII", 1997, "RPG"),
+                CuratedConsoleGame("Final Fantasy IX", 2000, "RPG"),
+                CuratedConsoleGame("Resident Evil 2", 1998, "Survival Horror"),
+                CuratedConsoleGame("Silent Hill", 1999, "Survival Horror"),
+                CuratedConsoleGame("Final Fantasy Tactics", 1997, "Strategy RPG"),
+                CuratedConsoleGame("Xenogears", 1998, "RPG"),
+                CuratedConsoleGame("Gran Turismo 2", 1999, "Racing"),
+                CuratedConsoleGame("Vagrant Story", 2000, "Action RPG")
             ),
             "ps2" to listOf(
                 CuratedConsoleGame("Shadow of the Colossus", 2005, "Action-Adventure"),
                 CuratedConsoleGame("Metal Gear Solid 3: Snake Eater", 2004, "Stealth"),
-                CuratedConsoleGame("Persona 4", 2008, "RPG")
+                CuratedConsoleGame("Persona 4", 2008, "RPG"),
+                CuratedConsoleGame("Silent Hill 2", 2001, "Survival Horror"),
+                CuratedConsoleGame("Grand Theft Auto: San Andreas", 2004, "Action"),
+                CuratedConsoleGame("God of War II", 2007, "Action"),
+                CuratedConsoleGame("Final Fantasy X", 2001, "RPG"),
+                CuratedConsoleGame("Okami", 2006, "Action-Adventure"),
+                CuratedConsoleGame("Devil May Cry 3", 2005, "Action"),
+                CuratedConsoleGame("Burnout 3: Takedown", 2004, "Racing")
             ),
             "psp" to listOf(
                 CuratedConsoleGame("God of War: Ghost of Sparta", 2010, "Action"),
                 CuratedConsoleGame("Persona 3 Portable", 2009, "RPG"),
-                CuratedConsoleGame("Metal Gear Solid: Peace Walker", 2010, "Stealth")
+                CuratedConsoleGame("Metal Gear Solid: Peace Walker", 2010, "Stealth"),
+                CuratedConsoleGame("Final Fantasy Tactics: The War of the Lions", 2007, "Strategy RPG"),
+                CuratedConsoleGame("Monster Hunter Freedom Unite", 2008, "Action RPG"),
+                CuratedConsoleGame("Crisis Core: Final Fantasy VII", 2007, "Action RPG"),
+                CuratedConsoleGame("Lumines", 2004, "Puzzle"),
+                CuratedConsoleGame("Daxter", 2006, "Platformer"),
+                CuratedConsoleGame("Tactics Ogre: Let Us Cling Together", 2010, "Strategy RPG"),
+                CuratedConsoleGame("Patapon 2", 2008, "Rhythm")
             ),
             "sms" to listOf(
                 CuratedConsoleGame("Phantasy Star", 1987, "RPG"),
                 CuratedConsoleGame("Wonder Boy III: The Dragon's Trap", 1989, "Action-Adventure"),
-                CuratedConsoleGame("Alex Kidd in Miracle World", 1986, "Platformer")
+                CuratedConsoleGame("Alex Kidd in Miracle World", 1986, "Platformer"),
+                CuratedConsoleGame("Sonic the Hedgehog", 1991, "Platformer"),
+                CuratedConsoleGame("Shinobi", 1988, "Action"),
+                CuratedConsoleGame("R-Type", 1988, "Shoot 'em Up"),
+                CuratedConsoleGame("Master of Darkness", 1992, "Action"),
+                CuratedConsoleGame("Castle of Illusion", 1990, "Platformer"),
+                CuratedConsoleGame("Psycho Fox", 1989, "Platformer"),
+                CuratedConsoleGame("Ys: The Vanished Omens", 1988, "Action RPG")
             ),
             "genesis" to listOf(
                 CuratedConsoleGame("Sonic the Hedgehog 2", 1992, "Platformer"),
                 CuratedConsoleGame("Streets of Rage 2", 1992, "Beat 'em Up"),
-                CuratedConsoleGame("Gunstar Heroes", 1993, "Run and Gun")
+                CuratedConsoleGame("Gunstar Heroes", 1993, "Run and Gun"),
+                CuratedConsoleGame("Sonic 3 & Knuckles", 1994, "Platformer"),
+                CuratedConsoleGame("Phantasy Star IV", 1993, "RPG"),
+                CuratedConsoleGame("Shinobi III", 1993, "Action"),
+                CuratedConsoleGame("Castlevania: Bloodlines", 1994, "Action"),
+                CuratedConsoleGame("Shining Force II", 1993, "Strategy RPG"),
+                CuratedConsoleGame("Contra: Hard Corps", 1994, "Run and Gun"),
+                CuratedConsoleGame("Ristar", 1995, "Platformer")
             ),
             "saturn" to listOf(
                 CuratedConsoleGame("Panzer Dragoon Saga", 1998, "RPG"),
                 CuratedConsoleGame("Radiant Silvergun", 1998, "Shoot 'em Up"),
-                CuratedConsoleGame("NiGHTS into Dreams...", 1996, "Action")
+                CuratedConsoleGame("NiGHTS into Dreams...", 1996, "Action"),
+                CuratedConsoleGame("Panzer Dragoon II Zwei", 1996, "Rail Shooter"),
+                CuratedConsoleGame("Sega Rally Championship", 1995, "Racing"),
+                CuratedConsoleGame("Virtua Fighter 2", 1995, "Fighting"),
+                CuratedConsoleGame("Guardian Heroes", 1996, "Beat 'em Up"),
+                CuratedConsoleGame("Saturn Bomberman", 1996, "Action"),
+                CuratedConsoleGame("Shining Force III", 1997, "Strategy RPG"),
+                CuratedConsoleGame("Dragon Force", 1996, "Strategy")
             ),
             "dreamcast" to listOf(
                 CuratedConsoleGame("Jet Set Radio", 2000, "Action"),
                 CuratedConsoleGame("Shenmue", 1999, "Adventure"),
-                CuratedConsoleGame("Soulcalibur", 1999, "Fighting")
+                CuratedConsoleGame("Soulcalibur", 1999, "Fighting"),
+                CuratedConsoleGame("Skies of Arcadia", 2000, "RPG"),
+                CuratedConsoleGame("Crazy Taxi", 2000, "Racing"),
+                CuratedConsoleGame("Marvel vs. Capcom 2", 2000, "Fighting"),
+                CuratedConsoleGame("Sonic Adventure 2", 2001, "Platformer"),
+                CuratedConsoleGame("Ikaruga", 2002, "Shoot 'em Up"),
+                CuratedConsoleGame("Power Stone 2", 2000, "Fighting"),
+                CuratedConsoleGame("Resident Evil Code: Veronica", 2000, "Survival Horror")
             ),
             "arcade" to listOf(
                 CuratedConsoleGame("Street Fighter II Turbo", 1992, "Fighting"),
                 CuratedConsoleGame("Metal Slug X", 1999, "Run and Gun"),
-                CuratedConsoleGame("Pac-Man", 1980, "Maze")
+                CuratedConsoleGame("Pac-Man", 1980, "Maze"),
+                CuratedConsoleGame("Street Fighter III: 3rd Strike", 1999, "Fighting"),
+                CuratedConsoleGame("Galaga", 1981, "Shooter"),
+                CuratedConsoleGame("Donkey Kong", 1981, "Platformer"),
+                CuratedConsoleGame("Cadillacs and Dinosaurs", 1993, "Beat 'em Up"),
+                CuratedConsoleGame("DoDonPachi", 1997, "Shoot 'em Up"),
+                CuratedConsoleGame("Teenage Mutant Ninja Turtles", 1989, "Beat 'em Up"),
+                CuratedConsoleGame("OutRun", 1986, "Racing")
             ),
             "psvita" to listOf(
                 CuratedConsoleGame("Persona 4 Golden", 2012, "RPG"),
                 CuratedConsoleGame("Gravity Rush", 2012, "Action-Adventure"),
-                CuratedConsoleGame("Tearaway", 2013, "Platformer")
+                CuratedConsoleGame("Tearaway", 2013, "Platformer"),
+                CuratedConsoleGame("Uncharted: Golden Abyss", 2011, "Action-Adventure"),
+                CuratedConsoleGame("WipEout 2048", 2012, "Racing"),
+                CuratedConsoleGame("Odin Sphere Leifthrasir", 2016, "Action RPG"),
+                CuratedConsoleGame("Ys VIII: Lacrimosa of Dana", 2016, "Action RPG"),
+                CuratedConsoleGame("Danganronpa: Trigger Happy Havoc", 2014, "Visual Novel"),
+                CuratedConsoleGame("Muramasa Rebirth", 2013, "Action RPG"),
+                CuratedConsoleGame("Soul Sacrifice Delta", 2014, "Action")
             ),
             "ps3" to listOf(
                 CuratedConsoleGame("The Last of Us", 2013, "Action-Adventure"),
                 CuratedConsoleGame("Demon's Souls", 2009, "Action RPG"),
-                CuratedConsoleGame("Uncharted 2: Among Thieves", 2009, "Action-Adventure")
+                CuratedConsoleGame("Uncharted 2: Among Thieves", 2009, "Action-Adventure"),
+                CuratedConsoleGame("Red Dead Redemption", 2010, "Action-Adventure"),
+                CuratedConsoleGame("Journey", 2012, "Adventure"),
+                CuratedConsoleGame("Metal Gear Solid 4", 2008, "Stealth"),
+                CuratedConsoleGame("Persona 5", 2016, "RPG"),
+                CuratedConsoleGame("God of War III", 2010, "Action"),
+                CuratedConsoleGame("Dark Souls", 2011, "Action RPG"),
+                CuratedConsoleGame("LittleBigPlanet 2", 2011, "Platformer")
             ),
             "fds" to listOf(
                 CuratedConsoleGame("The Legend of Zelda", 1986, "Action-Adventure"),
                 CuratedConsoleGame("Metroid", 1986, "Action-Adventure"),
-                CuratedConsoleGame("Castlevania", 1986, "Action")
+                CuratedConsoleGame("Castlevania", 1986, "Action"),
+                CuratedConsoleGame("Super Mario Bros.: The Lost Levels", 1986, "Platformer"),
+                CuratedConsoleGame("Zelda II: The Adventure of Link", 1987, "Action RPG"),
+                CuratedConsoleGame("Kid Icarus", 1986, "Action"),
+                CuratedConsoleGame("Doki Doki Panic", 1987, "Platformer"),
+                CuratedConsoleGame("Castlevania II: Simon's Quest", 1987, "Action-Adventure"),
+                CuratedConsoleGame("Shin Onigashima", 1987, "Adventure"),
+                CuratedConsoleGame("Nazo no Murasame Jo", 1986, "Action")
             ),
             "virtualboy" to listOf(
                 CuratedConsoleGame("Virtual Boy Wario Land", 1995, "Platformer"),
                 CuratedConsoleGame("Teleroboxer", 1995, "Fighting"),
-                CuratedConsoleGame("Red Alarm", 1995, "Shooter")
+                CuratedConsoleGame("Red Alarm", 1995, "Shooter"),
+                CuratedConsoleGame("Mario's Tennis", 1995, "Sports"),
+                CuratedConsoleGame("Galactic Pinball", 1995, "Pinball"),
+                CuratedConsoleGame("Jack Bros.", 1995, "Action"),
+                CuratedConsoleGame("Vertical Force", 1995, "Shoot 'em Up"),
+                CuratedConsoleGame("Mario Clash", 1995, "Arcade"),
+                CuratedConsoleGame("Panic Bomber", 1995, "Puzzle"),
+                CuratedConsoleGame("Golf", 1995, "Sports")
             ),
             "pokemini" to listOf(
                 CuratedConsoleGame("Pokemon Pinball mini", 2001, "Pinball"),
                 CuratedConsoleGame("Pokemon Puzzle Collection", 2001, "Puzzle"),
-                CuratedConsoleGame("Pokemon Tetris", 2002, "Puzzle")
+                CuratedConsoleGame("Pokemon Tetris", 2002, "Puzzle"),
+                CuratedConsoleGame("Pokemon Party mini", 2001, "Party"),
+                CuratedConsoleGame("Pokemon Zany Cards", 2001, "Card"),
+                CuratedConsoleGame("Pokemon Puzzle Collection Vol. 2", 2002, "Puzzle"),
+                CuratedConsoleGame("Pokemon Race mini", 2002, "Racing"),
+                CuratedConsoleGame("Pichu Bros. mini", 2002, "Party"),
+                CuratedConsoleGame("Togepi's Great Adventure", 2002, "Action"),
+                CuratedConsoleGame("Snorlax's Lunch Time", 2001, "Arcade")
             ),
             "gamegear" to listOf(
                 CuratedConsoleGame("Sonic the Hedgehog: Triple Trouble", 1994, "Platformer"),
                 CuratedConsoleGame("Shinobi II: The Silent Fury", 1992, "Action"),
-                CuratedConsoleGame("Defenders of Oasis", 1992, "RPG")
+                CuratedConsoleGame("Defenders of Oasis", 1992, "RPG"),
+                CuratedConsoleGame("GG Aleste II", 1993, "Shoot 'em Up"),
+                CuratedConsoleGame("Shining Force: The Sword of Hajya", 1993, "Strategy RPG"),
+                CuratedConsoleGame("Ristar", 1995, "Platformer"),
+                CuratedConsoleGame("Sonic Chaos", 1993, "Platformer"),
+                CuratedConsoleGame("Columns", 1990, "Puzzle"),
+                CuratedConsoleGame("Streets of Rage 2", 1993, "Beat 'em Up"),
+                CuratedConsoleGame("Sylvan Tale", 1995, "Action-Adventure")
             ),
             "segacd" to listOf(
                 CuratedConsoleGame("Sonic CD", 1993, "Platformer"),
                 CuratedConsoleGame("Lunar: Eternal Blue", 1994, "RPG"),
-                CuratedConsoleGame("Snatcher", 1994, "Adventure")
+                CuratedConsoleGame("Snatcher", 1994, "Adventure"),
+                CuratedConsoleGame("Lunar: The Silver Star", 1992, "RPG"),
+                CuratedConsoleGame("Shining Force CD", 1994, "Strategy RPG"),
+                CuratedConsoleGame("Popful Mail", 1994, "Action RPG"),
+                CuratedConsoleGame("Final Fight CD", 1993, "Beat 'em Up"),
+                CuratedConsoleGame("Robo Aleste", 1992, "Shoot 'em Up"),
+                CuratedConsoleGame("Dark Wizard", 1993, "Strategy"),
+                CuratedConsoleGame("Keio Flying Squadron", 1993, "Shoot 'em Up")
             ),
             "sega32x" to listOf(
                 CuratedConsoleGame("Knuckles' Chaotix", 1995, "Platformer"),
                 CuratedConsoleGame("Virtua Fighter", 1994, "Fighting"),
-                CuratedConsoleGame("Star Wars Arcade", 1994, "Shooter")
+                CuratedConsoleGame("Star Wars Arcade", 1994, "Shooter"),
+                CuratedConsoleGame("Virtua Racing Deluxe", 1994, "Racing"),
+                CuratedConsoleGame("Tempo", 1995, "Platformer"),
+                CuratedConsoleGame("Kolibri", 1995, "Shoot 'em Up"),
+                CuratedConsoleGame("After Burner Complete", 1994, "Rail Shooter"),
+                CuratedConsoleGame("Space Harrier", 1994, "Rail Shooter"),
+                CuratedConsoleGame("Shadow Squadron", 1995, "Shooter"),
+                CuratedConsoleGame("Doom", 1994, "FPS")
             ),
             "sg1000" to listOf(
                 CuratedConsoleGame("Girl's Garden", 1984, "Action"),
                 CuratedConsoleGame("Flicky", 1984, "Platformer"),
-                CuratedConsoleGame("Star Jacker", 1983, "Shooter")
+                CuratedConsoleGame("Star Jacker", 1983, "Shooter"),
+                CuratedConsoleGame("Zaxxon", 1985, "Shooter"),
+                CuratedConsoleGame("Wonder Boy", 1986, "Platformer"),
+                CuratedConsoleGame("Bank Panic", 1985, "Arcade"),
+                CuratedConsoleGame("Congo Bongo", 1983, "Action"),
+                CuratedConsoleGame("Choplifter", 1985, "Shooter"),
+                CuratedConsoleGame("Lode Runner", 1984, "Puzzle"),
+                CuratedConsoleGame("H.E.R.O.", 1985, "Action")
             ),
             "pcengine" to listOf(
                 CuratedConsoleGame("Bonk's Adventure", 1989, "Platformer"),
                 CuratedConsoleGame("Blazing Lazers", 1989, "Shoot 'em Up"),
-                CuratedConsoleGame("Neutopia", 1989, "Action-Adventure")
+                CuratedConsoleGame("Neutopia", 1989, "Action-Adventure"),
+                CuratedConsoleGame("Soldier Blade", 1992, "Shoot 'em Up"),
+                CuratedConsoleGame("Devil's Crush", 1990, "Pinball"),
+                CuratedConsoleGame("Bomberman '93", 1992, "Action"),
+                CuratedConsoleGame("Bonk's Revenge", 1991, "Platformer"),
+                CuratedConsoleGame("Splatterhouse", 1990, "Action"),
+                CuratedConsoleGame("Military Madness", 1989, "Strategy"),
+                CuratedConsoleGame("Air Zonk", 1992, "Shoot 'em Up")
             ),
             "pcenginecd" to listOf(
                 CuratedConsoleGame("Castlevania: Rondo of Blood", 1993, "Action"),
                 CuratedConsoleGame("Ys Book I & II", 1989, "Action RPG"),
-                CuratedConsoleGame("Lords of Thunder", 1993, "Shoot 'em Up")
+                CuratedConsoleGame("Lords of Thunder", 1993, "Shoot 'em Up"),
+                CuratedConsoleGame("Gate of Thunder", 1992, "Shoot 'em Up"),
+                CuratedConsoleGame("The Dynastic Hero", 1993, "Action RPG"),
+                CuratedConsoleGame("Ys IV: The Dawn of Ys", 1993, "Action RPG"),
+                CuratedConsoleGame("Ys III: Wanderers from Ys", 1991, "Action RPG"),
+                CuratedConsoleGame("Dungeon Explorer II", 1993, "Action RPG"),
+                CuratedConsoleGame("Sapphire", 1995, "Shoot 'em Up"),
+                CuratedConsoleGame("Snatcher", 1992, "Adventure")
             ),
             "neogeo" to listOf(
                 CuratedConsoleGame("Metal Slug 3", 2000, "Run and Gun"),
                 CuratedConsoleGame("The King of Fighters '98", 1998, "Fighting"),
-                CuratedConsoleGame("Garou: Mark of the Wolves", 1999, "Fighting")
+                CuratedConsoleGame("Garou: Mark of the Wolves", 1999, "Fighting"),
+                CuratedConsoleGame("Metal Slug X", 1999, "Run and Gun"),
+                CuratedConsoleGame("Samurai Shodown II", 1994, "Fighting"),
+                CuratedConsoleGame("The Last Blade 2", 1998, "Fighting"),
+                CuratedConsoleGame("Blazing Star", 1998, "Shoot 'em Up"),
+                CuratedConsoleGame("Windjammers", 1994, "Sports"),
+                CuratedConsoleGame("Neo Turf Masters", 1996, "Sports"),
+                CuratedConsoleGame("Pulstar", 1995, "Shoot 'em Up")
             ),
             "neogeocd" to listOf(
                 CuratedConsoleGame("Samurai Shodown II", 1994, "Fighting"),
                 CuratedConsoleGame("Metal Slug", 1996, "Run and Gun"),
-                CuratedConsoleGame("Pulstar", 1995, "Shoot 'em Up")
+                CuratedConsoleGame("Pulstar", 1995, "Shoot 'em Up"),
+                CuratedConsoleGame("The King of Fighters '97", 1997, "Fighting"),
+                CuratedConsoleGame("Crossed Swords II", 1995, "Action RPG"),
+                CuratedConsoleGame("Ironclad", 1996, "Shoot 'em Up"),
+                CuratedConsoleGame("Metal Slug 2", 1998, "Run and Gun"),
+                CuratedConsoleGame("The Last Blade", 1997, "Fighting"),
+                CuratedConsoleGame("Samurai Shodown RPG", 1997, "RPG"),
+                CuratedConsoleGame("Neo Drift Out", 1996, "Racing")
             ),
             "ngp" to listOf(
                 CuratedConsoleGame("King of Fighters R-1", 1998, "Fighting"),
                 CuratedConsoleGame("Samurai Shodown!", 1998, "Fighting"),
-                CuratedConsoleGame("Neo Turf Masters", 1999, "Sports")
+                CuratedConsoleGame("Neo Turf Masters", 1999, "Sports"),
+                CuratedConsoleGame("Pocket Tennis", 1998, "Sports"),
+                CuratedConsoleGame("Baseball Stars", 1998, "Sports"),
+                CuratedConsoleGame("Neo Geo Cup '98", 1998, "Sports"),
+                CuratedConsoleGame("Melon-chan no Seichou Nikki", 1998, "Simulation"),
+                CuratedConsoleGame("Master of Syougi", 1998, "Board"),
+                CuratedConsoleGame("Renketsu Puzzle Tsunagete Pon!", 1998, "Puzzle"),
+                CuratedConsoleGame("SNK Gals' Fighters", 2000, "Fighting")
             ),
             "ngpc" to listOf(
                 CuratedConsoleGame("SNK vs. Capcom: Match of the Millennium", 1999, "Fighting"),
                 CuratedConsoleGame("Metal Slug: 1st Mission", 1999, "Action"),
-                CuratedConsoleGame("Card Fighters' Clash", 1999, "Card")
+                CuratedConsoleGame("Card Fighters' Clash", 1999, "Card"),
+                CuratedConsoleGame("Metal Slug: 2nd Mission", 2000, "Action"),
+                CuratedConsoleGame("Sonic the Hedgehog Pocket Adventure", 1999, "Platformer"),
+                CuratedConsoleGame("The Last Blade: Beyond the Destiny", 2000, "Fighting"),
+                CuratedConsoleGame("Samurai Shodown! 2", 1999, "Fighting"),
+                CuratedConsoleGame("King of Fighters R-2", 1999, "Fighting"),
+                CuratedConsoleGame("Biomotor Unitron", 1999, "RPG"),
+                CuratedConsoleGame("Dark Arms: Beast Buster 1999", 1999, "Action RPG")
             ),
             "wonderswan" to listOf(
                 CuratedConsoleGame("Klonoa: Moonlight Museum", 1999, "Platformer"),
-                CuratedConsoleGame("Meteos", 2000, "Puzzle"),
-                CuratedConsoleGame("Gunpey", 1999, "Puzzle")
+                CuratedConsoleGame("Gunpey", 1999, "Puzzle"),
+                CuratedConsoleGame("Beatmania for WonderSwan", 1999, "Rhythm"),
+                CuratedConsoleGame("Rockman & Forte", 1999, "Action"),
+                CuratedConsoleGame("Puyo Puyo Tsuu", 1999, "Puzzle"),
+                CuratedConsoleGame("Buffers Evolution", 1999, "Action"),
+                CuratedConsoleGame("Terrors", 1999, "Horror"),
+                CuratedConsoleGame("Makaimura for WonderSwan", 1999, "Platformer"),
+                CuratedConsoleGame("Crazy Climber", 1999, "Arcade"),
+                CuratedConsoleGame("Chocobo no Fushigi na Dungeon", 1999, "RPG")
             ),
             "wonderswancolor" to listOf(
                 CuratedConsoleGame("Final Fantasy IV", 2002, "RPG"),
                 CuratedConsoleGame("Judgement Silversword", 2004, "Shoot 'em Up"),
-                CuratedConsoleGame("Golden Axe", 2002, "Beat 'em Up")
+                CuratedConsoleGame("Golden Axe", 2002, "Beat 'em Up"),
+                CuratedConsoleGame("Final Fantasy II", 2001, "RPG"),
+                CuratedConsoleGame("Final Fantasy", 2000, "RPG"),
+                CuratedConsoleGame("Riviera: The Promised Land", 2002, "RPG"),
+                CuratedConsoleGame("Mr. Driller", 2001, "Puzzle"),
+                CuratedConsoleGame("Kaze no Klonoa", 2001, "Platformer"),
+                CuratedConsoleGame("Dicing Knight.", 2004, "Action RPG"),
+                CuratedConsoleGame("One Piece: Grand Battle Swan Colosseum", 2002, "Fighting")
             ),
             "atari2600" to listOf(
                 CuratedConsoleGame("Pitfall!", 1982, "Platformer"),
                 CuratedConsoleGame("Yars' Revenge", 1982, "Shooter"),
-                CuratedConsoleGame("Adventure", 1980, "Action-Adventure")
+                CuratedConsoleGame("Adventure", 1980, "Action-Adventure"),
+                CuratedConsoleGame("River Raid", 1982, "Shoot 'em Up"),
+                CuratedConsoleGame("Missile Command", 1981, "Shooter"),
+                CuratedConsoleGame("Space Invaders", 1980, "Shooter"),
+                CuratedConsoleGame("Kaboom!", 1981, "Arcade"),
+                CuratedConsoleGame("Pitfall II: Lost Caverns", 1984, "Platformer"),
+                CuratedConsoleGame("H.E.R.O.", 1984, "Action"),
+                CuratedConsoleGame("Enduro", 1983, "Racing")
             ),
             "atari5200" to listOf(
                 CuratedConsoleGame("Star Raiders", 1982, "Space Sim"),
                 CuratedConsoleGame("Centipede", 1982, "Shooter"),
-                CuratedConsoleGame("Pac-Man", 1982, "Maze")
+                CuratedConsoleGame("Pac-Man", 1982, "Maze"),
+                CuratedConsoleGame("Berzerk", 1983, "Shooter"),
+                CuratedConsoleGame("Ms. Pac-Man", 1983, "Maze"),
+                CuratedConsoleGame("Qix", 1982, "Puzzle"),
+                CuratedConsoleGame("Robotron: 2084", 1983, "Shooter"),
+                CuratedConsoleGame("Defender", 1982, "Shooter"),
+                CuratedConsoleGame("Space Dungeon", 1983, "Shooter"),
+                CuratedConsoleGame("Montezuma's Revenge", 1984, "Platformer")
             ),
             "atari7800" to listOf(
                 CuratedConsoleGame("Ms. Pac-Man", 1986, "Maze"),
                 CuratedConsoleGame("Food Fight", 1986, "Action"),
-                CuratedConsoleGame("Ballblazer", 1987, "Sports")
+                CuratedConsoleGame("Ballblazer", 1987, "Sports"),
+                CuratedConsoleGame("Galaga", 1986, "Shooter"),
+                CuratedConsoleGame("Asteroids", 1987, "Shooter"),
+                CuratedConsoleGame("Robotron: 2084", 1987, "Shooter"),
+                CuratedConsoleGame("Centipede", 1986, "Shooter"),
+                CuratedConsoleGame("Joust", 1987, "Arcade"),
+                CuratedConsoleGame("Alien Brigade", 1990, "Shooter"),
+                CuratedConsoleGame("Midnight Mutants", 1990, "Action-Adventure")
             ),
             "atarilynx" to listOf(
                 CuratedConsoleGame("California Games", 1989, "Sports"),
                 CuratedConsoleGame("Chip's Challenge", 1989, "Puzzle"),
-                CuratedConsoleGame("Klax", 1990, "Puzzle")
+                CuratedConsoleGame("Klax", 1990, "Puzzle"),
+                CuratedConsoleGame("S.T.U.N. Runner", 1991, "Racing"),
+                CuratedConsoleGame("Toki", 1992, "Platformer"),
+                CuratedConsoleGame("Blue Lightning", 1989, "Shooter"),
+                CuratedConsoleGame("Rygar", 1990, "Action"),
+                CuratedConsoleGame("Ninja Gaiden", 1990, "Action"),
+                CuratedConsoleGame("Rampart", 1992, "Strategy"),
+                CuratedConsoleGame("Lemmings", 1993, "Puzzle")
             ),
             "atarijaguar" to listOf(
                 CuratedConsoleGame("Tempest 2000", 1994, "Shooter"),
                 CuratedConsoleGame("Alien vs Predator", 1994, "FPS"),
-                CuratedConsoleGame("Rayman", 1995, "Platformer")
+                CuratedConsoleGame("Rayman", 1995, "Platformer"),
+                CuratedConsoleGame("Doom", 1994, "FPS"),
+                CuratedConsoleGame("Wolfenstein 3D", 1994, "FPS"),
+                CuratedConsoleGame("Iron Soldier", 1994, "Action"),
+                CuratedConsoleGame("Defender 2000", 1995, "Shooter"),
+                CuratedConsoleGame("Cannon Fodder", 1995, "Strategy"),
+                CuratedConsoleGame("Power Drive Rally", 1995, "Racing"),
+                CuratedConsoleGame("NBA Jam Tournament Edition", 1996, "Sports")
             ),
             "colecovision" to listOf(
                 CuratedConsoleGame("Donkey Kong", 1982, "Platformer"),
                 CuratedConsoleGame("Zaxxon", 1982, "Shooter"),
-                CuratedConsoleGame("Montezuma's Revenge", 1984, "Platformer")
+                CuratedConsoleGame("Montezuma's Revenge", 1984, "Platformer"),
+                CuratedConsoleGame("Lady Bug", 1982, "Maze"),
+                CuratedConsoleGame("Venture", 1982, "Action"),
+                CuratedConsoleGame("Frenzy", 1983, "Shooter"),
+                CuratedConsoleGame("BurgerTime", 1984, "Arcade"),
+                CuratedConsoleGame("Mr. Do!", 1983, "Maze"),
+                CuratedConsoleGame("Smurf: Rescue in Gargamel's Castle", 1982, "Platformer"),
+                CuratedConsoleGame("Gorf", 1983, "Shooter")
             ),
             "intellivision" to listOf(
                 CuratedConsoleGame("Advanced Dungeons & Dragons", 1982, "Action-Adventure"),
                 CuratedConsoleGame("Astrosmash", 1981, "Shooter"),
-                CuratedConsoleGame("Burgertime", 1982, "Arcade")
+                CuratedConsoleGame("BurgerTime", 1982, "Arcade"),
+                CuratedConsoleGame("Tron: Deadly Discs", 1982, "Action"),
+                CuratedConsoleGame("Night Stalker", 1982, "Shooter"),
+                CuratedConsoleGame("Utopia", 1981, "Strategy"),
+                CuratedConsoleGame("B-17 Bomber", 1982, "Simulation"),
+                CuratedConsoleGame("Diner", 1987, "Arcade"),
+                CuratedConsoleGame("Thunder Castle", 1986, "Action"),
+                CuratedConsoleGame("Microsurgeon", 1982, "Action")
             ),
             "3do" to listOf(
                 CuratedConsoleGame("Road Rash", 1994, "Racing"),
                 CuratedConsoleGame("Star Control II", 1994, "Adventure"),
-                CuratedConsoleGame("The Need for Speed", 1994, "Racing")
+                CuratedConsoleGame("The Need for Speed", 1994, "Racing"),
+                CuratedConsoleGame("Return Fire", 1995, "Action"),
+                CuratedConsoleGame("Super Street Fighter II Turbo", 1994, "Fighting"),
+                CuratedConsoleGame("Alone in the Dark", 1994, "Horror"),
+                CuratedConsoleGame("Gex", 1995, "Platformer"),
+                CuratedConsoleGame("Space Hulk", 1995, "Strategy"),
+                CuratedConsoleGame("The Horde", 1994, "Strategy"),
+                CuratedConsoleGame("Wolfenstein 3D", 1995, "FPS")
             ),
             "msx" to listOf(
                 CuratedConsoleGame("Metal Gear 2: Solid Snake", 1990, "Stealth"),
                 CuratedConsoleGame("Gradius 2", 1987, "Shoot 'em Up"),
-                CuratedConsoleGame("Vampire Killer", 1986, "Action")
+                CuratedConsoleGame("Vampire Killer", 1986, "Action"),
+                CuratedConsoleGame("Metal Gear", 1987, "Stealth"),
+                CuratedConsoleGame("Space Manbow", 1989, "Shoot 'em Up"),
+                CuratedConsoleGame("Aleste 2", 1989, "Shoot 'em Up"),
+                CuratedConsoleGame("Snatcher", 1988, "Adventure"),
+                CuratedConsoleGame("SD Snatcher", 1990, "RPG"),
+                CuratedConsoleGame("Knightmare", 1986, "Shoot 'em Up"),
+                CuratedConsoleGame("The Maze of Galious", 1987, "Action-Adventure")
             ),
             "c64" to listOf(
                 CuratedConsoleGame("Impossible Mission", 1984, "Action"),
                 CuratedConsoleGame("The Last Ninja", 1987, "Action-Adventure"),
-                CuratedConsoleGame("Bubble Bobble", 1987, "Platformer")
+                CuratedConsoleGame("Bubble Bobble", 1987, "Platformer"),
+                CuratedConsoleGame("Wizball", 1987, "Shoot 'em Up"),
+                CuratedConsoleGame("Elite", 1985, "Space Sim"),
+                CuratedConsoleGame("Maniac Mansion", 1987, "Adventure"),
+                CuratedConsoleGame("International Karate+", 1987, "Fighting"),
+                CuratedConsoleGame("Turrican II", 1991, "Run and Gun"),
+                CuratedConsoleGame("Mayhem in Monsterland", 1993, "Platformer"),
+                CuratedConsoleGame("Archon", 1983, "Strategy")
             ),
             "amiga" to listOf(
                 CuratedConsoleGame("Another World", 1991, "Action-Adventure"),
                 CuratedConsoleGame("Sensible World of Soccer", 1994, "Sports"),
-                CuratedConsoleGame("Turrican II", 1991, "Run and Gun")
+                CuratedConsoleGame("Turrican II", 1991, "Run and Gun"),
+                CuratedConsoleGame("Lemmings", 1991, "Puzzle"),
+                CuratedConsoleGame("Speedball 2: Brutal Deluxe", 1990, "Sports"),
+                CuratedConsoleGame("The Secret of Monkey Island", 1990, "Adventure"),
+                CuratedConsoleGame("Cannon Fodder", 1993, "Strategy"),
+                CuratedConsoleGame("Flashback", 1992, "Platformer"),
+                CuratedConsoleGame("Syndicate", 1993, "Strategy"),
+                CuratedConsoleGame("Pinball Fantasies", 1992, "Pinball")
             ),
             "pico8" to listOf(
                 CuratedConsoleGame("Celeste Classic", 2015, "Platformer"),
                 CuratedConsoleGame("Pico Driller", 2018, "Puzzle"),
-                CuratedConsoleGame("Slipways", 2017, "Strategy")
+                CuratedConsoleGame("Slipways", 2017, "Strategy"),
+                CuratedConsoleGame("Just One Boss", 2018, "Action"),
+                CuratedConsoleGame("High Stakes", 2019, "Stealth"),
+                CuratedConsoleGame("Poom", 2020, "FPS"),
+                CuratedConsoleGame("Kalikan", 2019, "Shoot 'em Up"),
+                CuratedConsoleGame("Porklike", 2020, "Roguelike"),
+                CuratedConsoleGame("Mai-Chan's Sweet Buns", 2020, "Puzzle"),
+                CuratedConsoleGame("Combo Pool", 2017, "Arcade")
             ),
             "dos" to listOf(
                 CuratedConsoleGame("Doom", 1993, "FPS"),
                 CuratedConsoleGame("Duke Nukem 3D", 1996, "FPS"),
-                CuratedConsoleGame("Commander Keen 4", 1991, "Platformer")
+                CuratedConsoleGame("Commander Keen 4", 1991, "Platformer"),
+                CuratedConsoleGame("Doom II", 1994, "FPS"),
+                CuratedConsoleGame("X-COM: UFO Defense", 1994, "Strategy"),
+                CuratedConsoleGame("Quake", 1996, "FPS"),
+                CuratedConsoleGame("Fallout", 1997, "RPG"),
+                CuratedConsoleGame("SimCity 2000", 1993, "Simulation"),
+                CuratedConsoleGame("System Shock", 1994, "Action-Adventure"),
+                CuratedConsoleGame("Dungeon Keeper", 1997, "Strategy")
             ),
             "scummvm" to listOf(
                 CuratedConsoleGame("The Secret of Monkey Island", 1990, "Adventure"),
                 CuratedConsoleGame("Day of the Tentacle", 1993, "Adventure"),
-                CuratedConsoleGame("Indiana Jones and the Fate of Atlantis", 1992, "Adventure")
+                CuratedConsoleGame("Indiana Jones and the Fate of Atlantis", 1992, "Adventure"),
+                CuratedConsoleGame("Monkey Island 2: LeChuck's Revenge", 1991, "Adventure"),
+                CuratedConsoleGame("Grim Fandango", 1998, "Adventure"),
+                CuratedConsoleGame("Sam & Max Hit the Road", 1993, "Adventure"),
+                CuratedConsoleGame("Full Throttle", 1995, "Adventure"),
+                CuratedConsoleGame("The Curse of Monkey Island", 1997, "Adventure"),
+                CuratedConsoleGame("Broken Sword: The Shadow of the Templars", 1996, "Adventure"),
+                CuratedConsoleGame("Beneath a Steel Sky", 1994, "Adventure")
             ),
             "windows" to listOf(
                 CuratedConsoleGame("Half-Life 2", 2004, "FPS"),
                 CuratedConsoleGame("Portal 2", 2011, "Puzzle"),
-                CuratedConsoleGame("Baldur's Gate II", 2000, "RPG")
+                CuratedConsoleGame("Baldur's Gate II", 2000, "RPG"),
+                CuratedConsoleGame("Deus Ex", 2000, "Action RPG"),
+                CuratedConsoleGame("Disco Elysium", 2019, "RPG"),
+                CuratedConsoleGame("The Witcher 3: Wild Hunt", 2015, "Action RPG"),
+                CuratedConsoleGame("Stardew Valley", 2016, "Simulation"),
+                CuratedConsoleGame("Hades", 2020, "Roguelike"),
+                CuratedConsoleGame("Civilization V", 2010, "Strategy"),
+                CuratedConsoleGame("Fallout: New Vegas", 2010, "RPG")
             ),
             "xbox" to listOf(
                 CuratedConsoleGame("Halo: Combat Evolved", 2001, "FPS"),
                 CuratedConsoleGame("Ninja Gaiden Black", 2005, "Action"),
-                CuratedConsoleGame("Star Wars: Knights of the Old Republic", 2003, "RPG")
+                CuratedConsoleGame("Star Wars: Knights of the Old Republic", 2003, "RPG"),
+                CuratedConsoleGame("Halo 2", 2004, "FPS"),
+                CuratedConsoleGame("Jet Set Radio Future", 2002, "Action"),
+                CuratedConsoleGame("Panzer Dragoon Orta", 2002, "Rail Shooter"),
+                CuratedConsoleGame("Splinter Cell: Chaos Theory", 2005, "Stealth"),
+                CuratedConsoleGame("Fable", 2004, "Action RPG"),
+                CuratedConsoleGame("Forza Motorsport", 2005, "Racing"),
+                CuratedConsoleGame("Project Gotham Racing 2", 2003, "Racing")
             ),
             "xbox360" to listOf(
                 CuratedConsoleGame("Halo 3", 2007, "FPS"),
                 CuratedConsoleGame("Mass Effect 2", 2010, "Action RPG"),
-                CuratedConsoleGame("Forza Horizon", 2012, "Racing")
+                CuratedConsoleGame("Forza Horizon", 2012, "Racing"),
+                CuratedConsoleGame("Red Dead Redemption", 2010, "Action-Adventure"),
+                CuratedConsoleGame("BioShock", 2007, "FPS"),
+                CuratedConsoleGame("Gears of War 2", 2008, "Shooter"),
+                CuratedConsoleGame("Lost Odyssey", 2007, "RPG"),
+                CuratedConsoleGame("Halo: Reach", 2010, "FPS"),
+                CuratedConsoleGame("Elder Scrolls V: Skyrim", 2011, "Action RPG"),
+                CuratedConsoleGame("Alan Wake", 2010, "Action-Adventure")
             )
         )
 
         /**
-         * Returns the 3 curated iconic defining games for a real console ID or alias (supports `romm_` prefix).
+         * Returns the curated acclaimed classics pool for a real console ID or alias (supports `romm_` prefix).
          */
         fun bestGamesFor(consoleId: String?): List<CuratedConsoleGame> {
             val raw = consoleId?.trim()?.lowercase()?.removePrefix("romm_").orEmpty()
@@ -1182,7 +1567,7 @@ class BuiltInConsoleCatalog : ConsoleCatalog {
                 ?.info
                 ?.id
                 ?: raw
-            return TOP_THREE_GAMES_BY_CONSOLE_ID[resolvedId].orEmpty()
+            return TOP_RATED_GAMES_BY_CONSOLE_ID[resolvedId].orEmpty()
         }
 
         /**

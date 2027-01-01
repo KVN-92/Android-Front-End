@@ -90,6 +90,16 @@ class AppContainer(context: Context) {
     private val didInitialStartupScan = AtomicBoolean(false)
     private val libraryVmInitialized = AtomicBoolean(false)
     private val stressTestInitialized = AtomicBoolean(false)
+    private val perfRecorderInitialized = AtomicBoolean(false)
+    private val shizukuInitialized = AtomicBoolean(false)
+    private val ambientBgmInitialized = AtomicBoolean(false)
+    private val rommClientInitialized = AtomicBoolean(false)
+    private val raClientInitialized = AtomicBoolean(false)
+    private val artworkScraperInitialized = AtomicBoolean(false)
+    private val gridThumbInitialized = AtomicBoolean(false)
+    private val emulatorLauncherInitialized = AtomicBoolean(false)
+    private val romDownloadQueueInitialized = AtomicBoolean(false)
+    private val coldBootGate = ColdBootDeferralGate()
     private val _stressTestActive = kotlinx.coroutines.flow.MutableStateFlow(false)
     val stressTestActive: kotlinx.coroutines.flow.StateFlow<Boolean> = _stressTestActive
     val deviceCapabilities: DeviceHardwareCapabilities = DeviceOptimizationResolver.probeCapabilities(appContext)
@@ -125,216 +135,272 @@ class AppContainer(context: Context) {
     ).also { logRecorderForScope = it }
     val developerTelemetryHub: DeveloperTelemetryHub = DeveloperTelemetryHub(developerLogRecorder)
 
-    val httpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .addInterceptor { chain ->
-            val request = chain.request()
-            if (!developerTelemetryHub.traceNetworkMediaEnabled && !developerTelemetryHub.spikeProfilerEnabled) {
-                return@addInterceptor chain.proceed(request)
+    val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val request = chain.request()
+                if (!developerTelemetryHub.traceNetworkMediaEnabled && !developerTelemetryHub.spikeProfilerEnabled) {
+                    return@addInterceptor chain.proceed(request)
+                }
+                val startMs = SystemClock.elapsedRealtime()
+                val host = request.url.host.lowercase()
+                val subsystem = when {
+                    host.contains("github") -> "GitHub"
+                    host.contains("retroachievements") -> "RetroAchievements"
+                    host.contains("screenscraper") -> "ScreenScraper"
+                    host.contains("steamgriddb") -> "SteamGridDB"
+                    host.contains("thegamesdb") -> "TheGamesDB"
+                    else -> "RomM/HTTP"
+                }
+                val endpoint = "${request.url.host}${request.url.encodedPath}"
+                try {
+                    val response = chain.proceed(request)
+                    val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+                    developerTelemetryHub.traceNetworkCall(
+                        subsystem = subsystem,
+                        method = request.method,
+                        endpoint = endpoint,
+                        httpCode = response.code,
+                        durationMs = elapsed,
+                        responseBytes = response.body?.contentLength() ?: -1L
+                    )
+                    response
+                } catch (t: Throwable) {
+                    val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+                    developerTelemetryHub.traceNetworkCall(
+                        subsystem = subsystem,
+                        method = request.method,
+                        endpoint = endpoint,
+                        httpCode = -1,
+                        durationMs = elapsed,
+                        errorDetail = "${t.javaClass.simpleName}: ${t.message}"
+                    )
+                    throw t
+                }
             }
-            val startMs = SystemClock.elapsedRealtime()
-            val host = request.url.host.lowercase()
-            val subsystem = when {
-                host.contains("github") -> "GitHub"
-                host.contains("retroachievements") -> "RetroAchievements"
-                host.contains("screenscraper") -> "ScreenScraper"
-                host.contains("steamgriddb") -> "SteamGridDB"
-                host.contains("thegamesdb") -> "TheGamesDB"
-                else -> "RomM/HTTP"
-            }
-            val endpoint = "${request.url.host}${request.url.encodedPath}"
-            try {
-                val response = chain.proceed(request)
-                val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
-                developerTelemetryHub.traceNetworkCall(
-                    subsystem = subsystem,
-                    method = request.method,
-                    endpoint = endpoint,
-                    httpCode = response.code,
-                    durationMs = elapsed,
-                    responseBytes = response.body?.contentLength() ?: -1L
-                )
-                response
-            } catch (t: Throwable) {
-                val elapsed = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
-                developerTelemetryHub.traceNetworkCall(
-                    subsystem = subsystem,
-                    method = request.method,
-                    endpoint = endpoint,
-                    httpCode = -1,
-                    durationMs = elapsed,
-                    errorDetail = "${t.javaClass.simpleName}: ${t.message}"
-                )
-                throw t
-            }
-        }
-        .build()
+            .build()
+    }
 
     val dualScreenEngine = DualScreenEngine(appContext, telemetryHub = developerTelemetryHub)
-    val performanceTelemetryRecorder = PerformanceTelemetryRecorder(
-        context = appContext,
-        storageManager = appStorageManager,
-        developerLogRecorder = developerLogRecorder,
-        telemetryHub = developerTelemetryHub,
-        contextSummaryProvider = {
-            runCatching {
-                val live = developerTelemetryHub.currentContextSummary()
-                if (live.isNotBlank()) live else "hub=${sessionCoordinator.activeHub.value.name}"
-            }.getOrDefault("")
-        },
-        coilCacheStatsProvider = {
-            val mc = appContext.imageLoader.memoryCache
-            (mc?.size?.toLong() ?: 0L) to (mc?.maxSize?.toLong() ?: 0L)
-        },
-        activeDisplayCountProvider = { dualScreenEngine.activeDisplayCount() }
-    )
-    val artworkDiskCache = ArtworkDiskCache(
-        context = appContext,
-        storageManager = appStorageManager,
-        preferencesDataSource = preferencesDataSource
-    )
-    val romHashCalculator = RomHashCalculator(appContext)
-    val launchBoxCatalogIndexer = com.kvn92.arcds.data.remote.impl.LaunchBoxCatalogIndexer(
-        indexDir = java.io.File(appContext.filesDir, "launchbox_index/v1"),
-        httpClient = httpClient
-    )
-    val artworkScraper = LayeredArtworkScraper(
-        httpClient = httpClient,
-        diskCache = artworkDiskCache,
-        consoleCatalog = consoleCatalog,
-        preferencesDataSource = preferencesDataSource,
-        romHashCalculator = romHashCalculator,
-        onRomHashComputed = { gameId, md5 -> database.gameDao().setRomMd5Hash(gameId, md5) },
-        launchBoxIndexer = launchBoxCatalogIndexer
-    )
-    val shizukuController: ShizukuController = ShizukuController(
-        context = appContext,
-        preferencesDataSource = preferencesDataSource,
-        devLogs = developerLogRecorder,
-        onStatusMessage = { msg -> sessionCoordinator.postMessage(msg) }
-    )
-    val appUpdater = GitHubAppUpdater(
-        context = appContext,
-        httpClient = httpClient,
-        preferencesDataSource = preferencesDataSource,
-        appStorageManager = appStorageManager,
-        targetDisplayIdProvider = { dualScreenEngine.resolvePrimaryTopDisplayId() },
-        shizukuController = shizukuController,
-        telemetryHub = developerTelemetryHub
-    )
-    val rommClient = HttpRommClient(
-        context = appContext,
-        httpClient = httpClient,
-        diskCache = artworkDiskCache,
-        consoleCatalog = consoleCatalog,
-        preferencesDataSource = preferencesDataSource
-    )
-    val coilHttpClient: OkHttpClient = httpClient.newBuilder()
-        .dispatcher(
-            Dispatcher().apply {
-                maxRequests = 24
-                maxRequestsPerHost = 8
-            }
+    val performanceTelemetryRecorder: PerformanceTelemetryRecorder by lazy {
+        perfRecorderInitialized.set(true)
+        PerformanceTelemetryRecorder(
+            context = appContext,
+            storageManager = appStorageManager,
+            developerLogRecorder = developerLogRecorder,
+            telemetryHub = developerTelemetryHub,
+            contextSummaryProvider = {
+                runCatching {
+                    val live = developerTelemetryHub.currentContextSummary()
+                    if (live.isNotBlank()) live else "hub=${sessionCoordinator.activeHub.value.name}"
+                }.getOrDefault("")
+            },
+            coilCacheStatsProvider = {
+                val mc = appContext.imageLoader.memoryCache
+                (mc?.size?.toLong() ?: 0L) to (mc?.maxSize?.toLong() ?: 0L)
+            },
+            activeDisplayCountProvider = { dualScreenEngine.activeDisplayCount() }
         )
-        .addInterceptor { chain ->
-            val req = chain.request()
-            val urlStr = req.url.toString()
-            if (!rommClient.isRommHostUrl(urlStr) || req.header("Authorization") != null) {
-                return@addInterceptor chain.proceed(req)
-            }
-            val authedReq = req.newBuilder().apply {
-                rommClient.applyImageAuthHeaders(this)
-            }.build()
-            val firstResponse = chain.proceed(authedReq)
-            if (firstResponse.code == 401 && rommClient.refreshAuthForInterceptor()) {
-                firstResponse.close()
-                val retryReq = req.newBuilder().apply {
+    }
+    val artworkDiskCache: ArtworkDiskCache by lazy {
+        ArtworkDiskCache(
+            context = appContext,
+            storageManager = appStorageManager,
+            preferencesDataSource = preferencesDataSource
+        )
+    }
+    val romHashCalculator: RomHashCalculator by lazy { RomHashCalculator(appContext) }
+    val launchBoxCatalogIndexer: com.kvn92.arcds.data.remote.impl.LaunchBoxCatalogIndexer by lazy {
+        com.kvn92.arcds.data.remote.impl.LaunchBoxCatalogIndexer(
+            indexDir = java.io.File(appContext.filesDir, "launchbox_index/v1"),
+            httpClient = httpClient
+        )
+    }
+    val artworkScraper: LayeredArtworkScraper by lazy {
+        artworkScraperInitialized.set(true)
+        LayeredArtworkScraper(
+            httpClient = httpClient,
+            diskCache = artworkDiskCache,
+            consoleCatalog = consoleCatalog,
+            preferencesDataSource = preferencesDataSource,
+            romHashCalculator = romHashCalculator,
+            onRomHashComputed = { gameId, md5 -> database.gameDao().setRomMd5Hash(gameId, md5) },
+            launchBoxIndexer = launchBoxCatalogIndexer
+        )
+    }
+    val shizukuController: ShizukuController by lazy {
+        shizukuInitialized.set(true)
+        ShizukuController(
+            context = appContext,
+            preferencesDataSource = preferencesDataSource,
+            devLogs = developerLogRecorder,
+            onStatusMessage = { msg -> sessionCoordinator.postMessage(msg) }
+        )
+    }
+    val appUpdater: GitHubAppUpdater by lazy {
+        GitHubAppUpdater(
+            context = appContext,
+            httpClient = httpClient,
+            preferencesDataSource = preferencesDataSource,
+            appStorageManager = appStorageManager,
+            targetDisplayIdProvider = { dualScreenEngine.resolvePrimaryTopDisplayId() },
+            shizukuController = shizukuController,
+            telemetryHub = developerTelemetryHub
+        )
+    }
+    val rommClient: HttpRommClient by lazy {
+        rommClientInitialized.set(true)
+        HttpRommClient(
+            context = appContext,
+            httpClient = httpClient,
+            diskCache = artworkDiskCache,
+            consoleCatalog = consoleCatalog,
+            preferencesDataSource = preferencesDataSource
+        )
+    }
+    val coilHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .dispatcher(
+                Dispatcher().apply {
+                    maxRequests = 24
+                    maxRequestsPerHost = 8
+                }
+            )
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val urlStr = req.url.toString()
+                if (!rommClient.isRommHostUrl(urlStr) || req.header("Authorization") != null) {
+                    return@addInterceptor chain.proceed(req)
+                }
+                val authedReq = req.newBuilder().apply {
                     rommClient.applyImageAuthHeaders(this)
                 }.build()
-                return@addInterceptor chain.proceed(retryReq)
+                val firstResponse = chain.proceed(authedReq)
+                if (firstResponse.code == 401 && rommClient.refreshAuthForInterceptor()) {
+                    firstResponse.close()
+                    val retryReq = req.newBuilder().apply {
+                        rommClient.applyImageAuthHeaders(this)
+                    }.build()
+                    return@addInterceptor chain.proceed(retryReq)
+                }
+                firstResponse
             }
-            firstResponse
-        }
-        .build()
-    val gridThumbnailCache = GridThumbnailCache(appContext)
-    val gridThumbnailInterceptor = GridThumbnailCoilInterceptor(gridThumbnailCache, appScope)
-    val coverLoadPrioritizer = CoverLoadPrioritizer(coilHttpClient)
-    val retroAchievementsClient = HttpRetroAchievementsClient(
-        httpClient = httpClient,
-        preferencesDataSource = preferencesDataSource,
-        raCacheDao = database.raCacheDao(),
-        romHashCalculator = romHashCalculator
-    )
-    val obtainiumPackSyncService = ObtainiumPackSyncService(okHttpClient = httpClient)
+            .build()
+    }
+    val gridThumbnailCache: GridThumbnailCache by lazy {
+        gridThumbInitialized.set(true)
+        GridThumbnailCache(appContext)
+    }
+    val gridThumbnailInterceptor: GridThumbnailCoilInterceptor by lazy {
+        GridThumbnailCoilInterceptor(gridThumbnailCache, appScope)
+    }
+    val coverLoadPrioritizer: CoverLoadPrioritizer by lazy {
+        CoverLoadPrioritizer(coilHttpClient)
+    }
+    val retroAchievementsClient: HttpRetroAchievementsClient by lazy {
+        raClientInitialized.set(true)
+        HttpRetroAchievementsClient(
+            httpClient = httpClient,
+            preferencesDataSource = preferencesDataSource,
+            raCacheDao = database.raCacheDao(),
+            romHashCalculator = romHashCalculator
+        )
+    }
+    val obtainiumPackSyncService: ObtainiumPackSyncService by lazy {
+        ObtainiumPackSyncService(okHttpClient = httpClient)
+    }
 
     // Pass 2B completes all 5/5 remote service integrations.
-    val remoteServicesRegistry = RemoteServicesRegistry(
-        rommClient = rommClient,
-        retroAchievementsClient = retroAchievementsClient,
-        artworkScraper = artworkScraper,
-        consoleCatalog = consoleCatalog,
-        appUpdater = appUpdater
-    )
+    val remoteServicesRegistry: RemoteServicesRegistry by lazy {
+        RemoteServicesRegistry(
+            rommClient = rommClient,
+            retroAchievementsClient = retroAchievementsClient,
+            artworkScraper = artworkScraper,
+            consoleCatalog = consoleCatalog,
+            appUpdater = appUpdater
+        )
+    }
 
     val haptics = HapticFeedbackController(appContext)
     val inputRouter = ControllerInputRouter()
     val controllerPresenceMonitor = ControllerPresenceMonitor(appContext, appScope)
-    val systemBridge: AndroidSystemBridge = AndroidSystemBridge(
-        context = appContext,
-        shizukuController = shizukuController,
-        telemetryHub = developerTelemetryHub
-    )
-    val guideDocumentLoader = GuideDocumentLoader(appContext, appStorageManager, preferencesDataSource)
-    val videoSnapResolver = VideoSnapResolver(appContext, appStorageManager, preferencesDataSource)
-    val ambientBgmController = AmbientBgmController(
-        context = appContext,
-        defaultMusicDirProvider = { appStorageManager.defaultMusicDir() }
-    )
+    val systemBridge: AndroidSystemBridge by lazy {
+        AndroidSystemBridge(
+            context = appContext,
+            shizukuController = shizukuController,
+            telemetryHub = developerTelemetryHub
+        )
+    }
+    val guideDocumentLoader: GuideDocumentLoader by lazy {
+        GuideDocumentLoader(appContext, appStorageManager, preferencesDataSource)
+    }
+    val videoSnapResolver: VideoSnapResolver by lazy {
+        VideoSnapResolver(appContext, appStorageManager, preferencesDataSource)
+    }
+    val ambientBgmController: AmbientBgmController by lazy {
+        ambientBgmInitialized.set(true)
+        AmbientBgmController(
+            context = appContext,
+            defaultMusicDirProvider = { appStorageManager.defaultMusicDir() }
+        )
+    }
 
-    val safRomScanner = SafRomScanner(
-        context = appContext,
-        consoleCatalog = consoleCatalog,
-        consoleDao = database.consoleDao(),
-        gameDao = database.gameDao(),
-        preferencesDataSource = preferencesDataSource,
-        appStorageManager = appStorageManager,
-        artworkDiskCache = artworkDiskCache
-    )
-    val emulatorLauncher = EmulatorLauncher(
-        context = appContext,
-        emulatorProfileDao = database.emulatorProfileDao(),
-        consoleCatalog = consoleCatalog,
-        shizukuController = shizukuController,
-        preferencesDataSource = preferencesDataSource,
-        externalAppOnSecondaryProvider = { dualScreenEngine.state.value.externalAppOnSecondaryPackage },
-        secondaryDisplayIdProvider = { dualScreenEngine.state.value.secondaryDisplayId },
-        telemetryHub = developerTelemetryHub
-    )
-    val playSessionTracker = PlaySessionTracker(
-        gameDao = database.gameDao(),
-        shortcutDao = database.shortcutDao()
-    )
-    val backupManager = LauncherBackupManager(
-        context = appContext,
-        preferencesDataSource = preferencesDataSource,
-        gameDao = database.gameDao(),
-        emulatorProfileDao = database.emulatorProfileDao(),
-        shortcutDao = database.shortcutDao(),
-        collectionDao = database.collectionDao()
-    )
-    val saveSnapshotManager = SaveSnapshotManager(
-        context = appContext,
-        preferencesDataSource = preferencesDataSource,
-        backupManager = backupManager
-    )
+    val safRomScanner: SafRomScanner by lazy {
+        SafRomScanner(
+            context = appContext,
+            consoleCatalog = consoleCatalog,
+            consoleDao = database.consoleDao(),
+            gameDao = database.gameDao(),
+            preferencesDataSource = preferencesDataSource,
+            appStorageManager = appStorageManager,
+            artworkDiskCache = artworkDiskCache
+        )
+    }
+    val emulatorLauncher: EmulatorLauncher by lazy {
+        emulatorLauncherInitialized.set(true)
+        EmulatorLauncher(
+            context = appContext,
+            emulatorProfileDao = database.emulatorProfileDao(),
+            consoleCatalog = consoleCatalog,
+            shizukuController = shizukuController,
+            preferencesDataSource = preferencesDataSource,
+            externalAppOnSecondaryProvider = { dualScreenEngine.state.value.externalAppOnSecondaryPackage },
+            secondaryDisplayIdProvider = { dualScreenEngine.state.value.secondaryDisplayId },
+            telemetryHub = developerTelemetryHub
+        )
+    }
+    val playSessionTracker: PlaySessionTracker by lazy {
+        PlaySessionTracker(
+            gameDao = database.gameDao(),
+            shortcutDao = database.shortcutDao()
+        )
+    }
+    val backupManager: LauncherBackupManager by lazy {
+        LauncherBackupManager(
+            context = appContext,
+            preferencesDataSource = preferencesDataSource,
+            gameDao = database.gameDao(),
+            emulatorProfileDao = database.emulatorProfileDao(),
+            shortcutDao = database.shortcutDao(),
+            collectionDao = database.collectionDao()
+        )
+    }
+    val saveSnapshotManager: SaveSnapshotManager by lazy {
+        SaveSnapshotManager(
+            context = appContext,
+            preferencesDataSource = preferencesDataSource,
+            backupManager = backupManager
+        )
+    }
 
     val consoleKeyboardController = com.kvn92.arcds.viewmodel.ConsoleKeyboardController(
         onTick = haptics::keyMove,
         onConfirm = haptics::keySubmit,
         onBack = haptics::back,
         onBoundary = haptics::boundaryThud,
-        readClipboardText = systemBridge::readClipboardText,
+        readClipboardText = { systemBridge.readClipboardText() },
         writeClipboardText = { text -> systemBridge.copyToClipboard("ArcDS", text) },
         onClipboardHistoryChanged = { items ->
             val encoded = com.kvn92.arcds.viewmodel.KeyboardClipboardStore.encode(items)
@@ -357,18 +423,21 @@ class AppContainer(context: Context) {
         keyboardController = consoleKeyboardController
     )
 
-    val romDownloadQueueManager = RomDownloadQueueManager(
-        context = appContext,
-        scope = appScope,
-        downloadQueueDao = database.downloadQueueDao(),
-        consoleDao = database.consoleDao(),
-        gameDao = database.gameDao(),
-        consoleCatalog = consoleCatalog,
-        preferencesDataSource = preferencesDataSource,
-        appStorageManager = appStorageManager,
-        rommClient = rommClient,
-        onStatusMessage = { msg -> sessionCoordinator.postMessage(msg) }
-    )
+    val romDownloadQueueManager: RomDownloadQueueManager by lazy {
+        romDownloadQueueInitialized.set(true)
+        RomDownloadQueueManager(
+            context = appContext,
+            scope = appScope,
+            downloadQueueDao = database.downloadQueueDao(),
+            consoleDao = database.consoleDao(),
+            gameDao = database.gameDao(),
+            consoleCatalog = consoleCatalog,
+            preferencesDataSource = preferencesDataSource,
+            appStorageManager = appStorageManager,
+            rommClient = rommClient,
+            onStatusMessage = { msg -> sessionCoordinator.postMessage(msg) }
+        )
+    }
 
     val libraryViewModel: LibraryViewModel by lazy {
         LibraryViewModel(
@@ -555,20 +624,32 @@ class AppContainer(context: Context) {
     }
 
     fun onLauncherResumed() {
-        ambientBgmController.setLauncherResumed(true)
-        performanceTelemetryRecorder.setGameplaySessionActive(false)
-        performanceTelemetryRecorder.setForegroundActive(true)
+        if (ambientBgmInitialized.get()) {
+            ambientBgmController.setLauncherResumed(true)
+        }
+        if (perfRecorderInitialized.get()) {
+            performanceTelemetryRecorder.setGameplaySessionActive(false)
+            performanceTelemetryRecorder.setForegroundActive(true)
+        }
         controllerPresenceMonitor.refreshNow()
-        shizukuController.onLauncherResumed(dualScreenEngine.state.value.externalAppOnSecondaryPackage)
+        if (shizukuInitialized.get()) {
+            shizukuController.onLauncherResumed(dualScreenEngine.state.value.externalAppOnSecondaryPackage)
+        }
     }
 
     fun onLauncherPaused() {
         if (isStressTestRunning) {
             fullAppStressTestRunner.abort("Auto-stopped: app moved to background")
         }
-        ambientBgmController.setLauncherResumed(false)
-        performanceTelemetryRecorder.setForegroundActive(false)
-        shizukuController.onLauncherPaused()
+        if (ambientBgmInitialized.get()) {
+            ambientBgmController.setLauncherResumed(false)
+        }
+        if (perfRecorderInitialized.get()) {
+            performanceTelemetryRecorder.setForegroundActive(false)
+        }
+        if (shizukuInitialized.get()) {
+            shizukuController.onLauncherPaused()
+        }
     }
 
     fun onTrimMemory(level: Int) {
@@ -739,14 +820,112 @@ class AppContainer(context: Context) {
         sessionCoordinator.dismissWhatsNew()
     }
 
-    init {
-        developerLogRecorder.setBreadcrumbsProvider { developerTelemetryHub.snapshotBreadcrumbs(12) }
-        developerLogRecorder.importHistoricalProcessExitReasons()
+    private val coldBootPrewarmStarted = AtomicBoolean(false)
 
+    /**
+     * Concurrently warms DataStore preferences, Room SQLite handle, Coil ImageLoader, and the
+     * first 6 bundled console hardware WebPs off the main thread during cold launch.
+     */
+    fun prewarmColdBootAsync() {
+        if (!coldBootPrewarmStarted.compareAndSet(false, true)) return
         appScope.launch(Dispatchers.IO) {
+            runCatching { preferencesDataSource.preferencesFlow.first() }
+            runCatching { database.consoleDao().getAllOnce() }
+            runCatching {
+                val loader = appContext.imageLoader
+                val initialIds = listOf("nes", "snes", "n64", "gb", "gbc", "gba")
+                initialIds.forEach { cid ->
+                    val res = com.kvn92.arcds.ui.components.ConsoleBundledArtwork.hardwareArtRes(cid)
+                        ?: return@forEach
+                    val req = coil.request.ImageRequest.Builder(appContext)
+                        .data(res)
+                        .size(512, 384)
+                        .precision(coil.size.Precision.INEXACT)
+                        .allowRgb565(false)
+                        .allowHardware(true)
+                        .crossfade(false)
+                        .build()
+                    loader.enqueue(req)
+                }
+            }
+        }
+    }
+
+    /**
+     * Runs non-Frame-1 startup housekeeping safely after the first Choreographer frame commits.
+     */
+    fun onFirstFrameCommitted() {
+        if (!coldBootGate.markFirstFrameCommitted()) return
+        systemBridge.startMonitoring()
+        appScope.launch(Dispatchers.IO) {
+            runCatching { developerLogRecorder.importHistoricalProcessExitReasons() }
             runCatching { appStorageManager.ensureAppFoldersCreated() }
         }
-        romDownloadQueueManager.initialize()
+        appScope.launch {
+            delay(180L)
+            romDownloadQueueManager.initialize()
+            startTransferNotificationObserver()
+            performanceTelemetryRecorder.setForegroundActive(true)
+            shizukuController.onLauncherResumed(dualScreenEngine.state.value.externalAppOnSecondaryPackage)
+        }
+    }
+
+    private fun startTransferNotificationObserver() {
+        appScope.launch {
+            var wasDownloading = false
+            var wasScraping = false
+            combine(
+                romDownloadQueueManager.queueItems,
+                artworkScraper.queueState
+            ) { queueItems, scrape ->
+                queueItems to scrape
+            }.collect { (queueItems, scrape) ->
+                val isDownloading = queueItems.any {
+                    it.status == DownloadQueueStatus.DOWNLOADING || it.status == DownloadQueueStatus.QUEUED
+                }
+                val isScraping = scrape.isRunning
+                if (isDownloading || isScraping) {
+                    TransferNotificationService.sync(appContext)
+                } else {
+                    if (wasDownloading) {
+                        val completedCount = queueItems.count { it.status == DownloadQueueStatus.COMPLETED }
+                        val pausedCount = queueItems.count { it.status == DownloadQueueStatus.PAUSED }
+                        TransferNotificationService.stop(appContext)
+                        if (completedCount > 0 && pausedCount == 0) {
+                            val label = if (completedCount == 1) "1 game ready to play." else "$completedCount games ready to play."
+                            TransferNotificationService.postCompletionSummary(
+                                appContext,
+                                "Downloads Complete",
+                                label
+                            )
+                        }
+                    } else if (wasScraping) {
+                        TransferNotificationService.stop(appContext)
+                        launch(Dispatchers.IO) {
+                            runCatching {
+                                val allGames = database.gameDao().getAllOnce().map { it.toModel() }
+                                if (allGames.isNotEmpty()) {
+                                    gridThumbnailCache.schedulePrebake(allGames, appScope)
+                                }
+                            }
+                        }
+                        if (!scrape.wasCancelled && scrape.completed > 0) {
+                            TransferNotificationService.postCompletionSummary(
+                                appContext,
+                                "Artwork Fetch Complete",
+                                "Updated artwork for ${scrape.updated} of ${scrape.completed} games."
+                            )
+                        }
+                    }
+                }
+                wasDownloading = isDownloading
+                wasScraping = isScraping
+            }
+        }
+    }
+
+    init {
+        developerLogRecorder.setBreadcrumbsProvider { developerTelemetryHub.snapshotBreadcrumbs(12) }
 
         appScope.launch {
             combine(
@@ -795,12 +974,18 @@ class AppContainer(context: Context) {
                     wallpaperMode = prefs.wallpaperPerformanceMode,
                     batterySaverMode = prefs.batterySaverMode
                 )
-                artworkScraper.setParallelWorkers(optConfig.scraperParallelWorkers)
-                gridThumbnailCache.setPrebakeYieldDelayMs(optConfig.thumbnailPrebakeYieldMs)
-                gridThumbnailCache.setBatterySaverMode(prefs.batterySaverMode)
-                performanceTelemetryRecorder.setBatterySaverMode(prefs.batterySaverMode)
+                if (artworkScraperInitialized.get()) {
+                    artworkScraper.setParallelWorkers(optConfig.scraperParallelWorkers)
+                }
+                if (gridThumbInitialized.get()) {
+                    gridThumbnailCache.setPrebakeYieldDelayMs(optConfig.thumbnailPrebakeYieldMs)
+                    gridThumbnailCache.setBatterySaverMode(prefs.batterySaverMode)
+                }
+                if (perfRecorderInitialized.get()) {
+                    performanceTelemetryRecorder.setBatterySaverMode(prefs.batterySaverMode)
+                    performanceTelemetryRecorder.setSpikeProfilerEnabled(prefs.developerSpikeProfilerEnabled)
+                }
                 developerTelemetryHub.applyPreferences(prefs)
-                performanceTelemetryRecorder.setSpikeProfilerEnabled(prefs.developerSpikeProfilerEnabled)
                 inputRouter.onInputTrace = if (
                     prefs.developerTraceInputEnabled ||
                     prefs.developerOverlayInputFocusEnabled ||
@@ -824,19 +1009,25 @@ class AppContainer(context: Context) {
                     trimMemoryForBackgroundOrEmulator(aggressive = false)
                 }
                 lastBatterySaver = prefs.batterySaverMode
-                ambientBgmController.updateSettings(
-                    enabled = prefs.ambientBgmEnabled,
-                    volume = prefs.ambientBgmVolume,
-                    folderUri = null
-                )
-                rommClient.configure(
-                    baseUrl = prefs.rommBaseUrl,
-                    username = prefs.rommUsername,
-                    password = prefs.rommPassword,
-                    readOnlyApiToken = prefs.rommApiToken,
-                    authMode = prefs.rommAuthMode
-                )
-                retroAchievementsClient.configure(prefs.raUsername, prefs.raApiKey)
+                if (ambientBgmInitialized.get() || prefs.ambientBgmEnabled) {
+                    ambientBgmController.updateSettings(
+                        enabled = prefs.ambientBgmEnabled,
+                        volume = prefs.ambientBgmVolume,
+                        folderUri = null
+                    )
+                }
+                if (rommClientInitialized.get() || prefs.rommBaseUrl.isNotBlank()) {
+                    rommClient.configure(
+                        baseUrl = prefs.rommBaseUrl,
+                        username = prefs.rommUsername,
+                        password = prefs.rommPassword,
+                        readOnlyApiToken = prefs.rommApiToken,
+                        authMode = prefs.rommAuthMode
+                    )
+                }
+                if (raClientInitialized.get() || prefs.raUsername.isNotBlank() || prefs.raApiKey.isNotBlank()) {
+                    retroAchievementsClient.configure(prefs.raUsername, prefs.raApiKey)
+                }
 
                 if (!didAttemptInitialRaSync &&
                     prefs.raUsername.isNotBlank() &&
@@ -962,6 +1153,12 @@ class AppContainer(context: Context) {
         }
 
         appScope.launch {
+            sessionCoordinator.toggleDevShowAllConsolesRequests.collect {
+                settingsViewModel.toggleDevShowAllConsoles()
+            }
+        }
+
+        appScope.launch {
             sessionCoordinator.cycleQuickViewRequests.collect { forward ->
                 val hub = sessionCoordinator.activeHub.value
                 val inDetail = when (hub) {
@@ -1024,58 +1221,6 @@ class AppContainer(context: Context) {
         appScope.launch {
             sessionCoordinator.toggleMenuSoundsRequests.collect {
                 settingsViewModel.toggleMenuSoundsQuick()
-            }
-        }
-
-        appScope.launch {
-            var wasDownloading = false
-            var wasScraping = false
-            combine(
-                romDownloadQueueManager.queueItems,
-                artworkScraper.queueState
-            ) { queueItems, scrape ->
-                queueItems to scrape
-            }.collect { (queueItems, scrape) ->
-                val isDownloading = queueItems.any {
-                    it.status == DownloadQueueStatus.DOWNLOADING || it.status == DownloadQueueStatus.QUEUED
-                }
-                val isScraping = scrape.isRunning
-                if (isDownloading || isScraping) {
-                    TransferNotificationService.sync(appContext)
-                } else {
-                    if (wasDownloading) {
-                        val completedCount = queueItems.count { it.status == DownloadQueueStatus.COMPLETED }
-                        val pausedCount = queueItems.count { it.status == DownloadQueueStatus.PAUSED }
-                        TransferNotificationService.stop(appContext)
-                        if (completedCount > 0 && pausedCount == 0) {
-                            val label = if (completedCount == 1) "1 game ready to play." else "$completedCount games ready to play."
-                            TransferNotificationService.postCompletionSummary(
-                                appContext,
-                                "Downloads Complete",
-                                label
-                            )
-                        }
-                    } else if (wasScraping) {
-                        TransferNotificationService.stop(appContext)
-                        launch(Dispatchers.IO) {
-                            runCatching {
-                                val allGames = database.gameDao().getAllOnce().map { it.toModel() }
-                                if (allGames.isNotEmpty()) {
-                                    gridThumbnailCache.schedulePrebake(allGames, appScope)
-                                }
-                            }
-                        }
-                        if (!scrape.wasCancelled && scrape.completed > 0) {
-                            TransferNotificationService.postCompletionSummary(
-                                appContext,
-                                "Artwork Fetch Complete",
-                                "Updated artwork for ${scrape.updated} of ${scrape.completed} games."
-                            )
-                        }
-                    }
-                }
-                wasDownloading = isDownloading
-                wasScraping = isScraping
             }
         }
 
@@ -1183,4 +1328,17 @@ object MemoryTrimPolicy {
         level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
             level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+}
+
+/**
+ * Pure-Kotlin one-shot gate ensuring non-essential cold-boot work runs exactly once
+ * after the first frame commits.
+ */
+class ColdBootDeferralGate {
+    private val committed = AtomicBoolean(false)
+
+    val isFirstFrameCommitted: Boolean
+        get() = committed.get()
+
+    fun markFirstFrameCommitted(): Boolean = committed.compareAndSet(false, true)
 }

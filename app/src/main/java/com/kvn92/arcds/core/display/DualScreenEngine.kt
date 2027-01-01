@@ -27,6 +27,40 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
+ * Pure-Kotlin policy preventing Dual-Screen -> Single-Screen flashes during sleep/wake
+ * transitions while Display 1 briefly enters STATE_OFF/DOZE or re-enumerates.
+ */
+object DualScreenWakeHoldPolicy {
+    const val WAKE_GRACE_HOLD_MS: Long = 1_800L
+
+    fun isAttachedSecondaryDisplay(
+        displayId: Int,
+        defaultDisplayId: Int,
+        isValid: Boolean,
+        isPrivate: Boolean
+    ): Boolean = displayId != defaultDisplayId && isValid && !isPrivate
+
+    fun isDisplayPoweredOn(displayState: Int): Boolean =
+        displayState == Display.STATE_ON || displayState == Display.STATE_UNKNOWN
+
+    fun isDisplaySleeping(displayState: Int): Boolean =
+        displayState == Display.STATE_OFF ||
+            displayState == Display.STATE_DOZE ||
+            displayState == Display.STATE_DOZE_SUSPEND
+
+    fun shouldHoldDualScreenDuringWake(
+        previouslyHadRealDualScreen: Boolean,
+        secondaryDisplayStillAttached: Boolean,
+        elapsedSinceSleepOrWakeMs: Long,
+        graceWindowMs: Long = WAKE_GRACE_HOLD_MS
+    ): Boolean {
+        if (!previouslyHadRealDualScreen) return false
+        if (secondaryDisplayStillAttached) return true
+        return elapsedSinceSleepOrWakeMs in 0L..graceWindowMs
+    }
+}
+
+/**
  * Core dual-screen engine listening to DisplayManager, resolving ActiveScreenMode,
  * and launching/restoring CompanionActivity (with CompanionPresentation fallback)
  * onto the secondary display whenever the launcher starts, resumes, or handles Home.
@@ -48,12 +82,38 @@ class DualScreenEngine(
     private var presentationDisplayId: Int? = null
     private var immersiveModeEnabled: Boolean = true
     private var companionActivityDisplayId: Int? = null
+    @Volatile
+    private var companionWindowFocused: Boolean = false
+    @Volatile
+    private var lastSleepOrWakeTransitionMs: Long = Long.MIN_VALUE / 4
+    private var hadRealDualScreenBeforeSleep: Boolean = false
+    private var lastSecondaryDisplayStates: MutableMap<Int, Int> = mutableMapOf()
+    private val wakeGraceRecheckRunnable = Runnable { refreshDisplayState() }
 
     fun setImmersiveModeEnabled(enabled: Boolean) {
         if (immersiveModeEnabled == enabled) return
         immersiveModeEnabled = enabled
         activePresentation?.updateImmersiveMode(enabled)
     }
+
+    fun isCompanionWindowFocused(): Boolean = companionWindowFocused
+
+    fun isWithinRecentWakeWindow(windowMs: Long = 5_000L): Boolean =
+        (android.os.SystemClock.elapsedRealtime() - lastSleepOrWakeTransitionMs) in 0L..windowMs
+
+    fun onCompanionWindowFocusChanged(hasFocus: Boolean) {
+        companionWindowFocused = hasFocus
+    }
+
+    fun notifySleepOrWakeTransition() {
+        if (_state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY && _state.value.hasSecondaryDisplay) {
+            hadRealDualScreenBeforeSleep = true
+        }
+        lastSleepOrWakeTransitionMs = android.os.SystemClock.elapsedRealtime()
+        mainHandler.removeCallbacks(wakeGraceRecheckRunnable)
+        mainHandler.postDelayed(wakeGraceRecheckRunnable, DualScreenWakeHoldPolicy.WAKE_GRACE_HOLD_MS + 120L)
+    }
+
     @Volatile
     private var companionActivityResumedDisplayId: Int? = null
     private var externalAppOnSecondaryPackage: String? = null
@@ -71,6 +131,7 @@ class DualScreenEngine(
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = refreshDisplayState()
         override fun onDisplayRemoved(displayId: Int) {
+            lastSecondaryDisplayStates.remove(displayId)
             if (presentationDisplayId == displayId) {
                 dismissPresentation()
             }
@@ -83,7 +144,28 @@ class DualScreenEngine(
             refreshDisplayState()
         }
 
-        override fun onDisplayChanged(displayId: Int) = refreshDisplayState()
+        override fun onDisplayChanged(displayId: Int) {
+            val prevState = lastSecondaryDisplayStates[displayId]
+            val currentDisplay = runCatching { displayManager?.getDisplay(displayId) }.getOrNull()
+            val newState = currentDisplay?.state
+            if (displayId != Display.DEFAULT_DISPLAY && newState != null) {
+                lastSecondaryDisplayStates[displayId] = newState
+                if (prevState != null &&
+                    DualScreenWakeHoldPolicy.isDisplaySleeping(prevState) &&
+                    DualScreenWakeHoldPolicy.isDisplayPoweredOn(newState)
+                ) {
+                    notifySleepOrWakeTransition()
+                    refreshDisplayState()
+                    if (_state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY &&
+                        externalAppOnSecondaryPackage == null
+                    ) {
+                        _companionReclaimRequests.tryEmit("Secondary Display Wake")
+                    }
+                    return
+                }
+            }
+            refreshDisplayState()
+        }
     }
 
     fun startListening() {
@@ -97,6 +179,7 @@ class DualScreenEngine(
     }
 
     fun stopListening() {
+        mainHandler.removeCallbacks(wakeGraceRecheckRunnable)
         if (listenerRegistered) {
             runCatching { displayManager?.unregisterDisplayListener(displayListener) }
             listenerRegistered = false
@@ -254,47 +337,69 @@ class DualScreenEngine(
 
     fun refreshDisplayState() {
         val displays = runCatching { displayManager?.displays.orEmpty() }.getOrDefault(emptyArray())
-        val activeSecondary = displays.firstOrNull { display ->
-            display.displayId != Display.DEFAULT_DISPLAY &&
-                display.isValid &&
-                (display.flags and Display.FLAG_PRIVATE) == 0 &&
-                (display.state == Display.STATE_ON || display.state == Display.STATE_UNKNOWN)
+        val attachedSecondary = displays.firstOrNull { display ->
+            DualScreenWakeHoldPolicy.isAttachedSecondaryDisplay(
+                displayId = display.displayId,
+                defaultDisplayId = Display.DEFAULT_DISPLAY,
+                isValid = display.isValid,
+                isPrivate = (display.flags and Display.FLAG_PRIVATE) != 0
+            )
         }
+        if (attachedSecondary != null) {
+            lastSecondaryDisplayStates[attachedSecondary.displayId] = attachedSecondary.state
+        }
+        val previousState = _state.value
+        val prevMode = previousState.activeMode
+        val prevSecId = previousState.secondaryDisplayId
+        val elapsedSinceTransition = android.os.SystemClock.elapsedRealtime() - lastSleepOrWakeTransitionMs
+        val holdDuringWake = DualScreenWakeHoldPolicy.shouldHoldDualScreenDuringWake(
+            previouslyHadRealDualScreen = hadRealDualScreenBeforeSleep || prevMode == ActiveScreenMode.REAL_DUAL_DISPLAY,
+            secondaryDisplayStillAttached = attachedSecondary != null,
+            elapsedSinceSleepOrWakeMs = elapsedSinceTransition
+        )
+        val effectiveSecondaryId = attachedSecondary?.displayId ?: if (holdDuringWake) prevSecId else null
+        val effectiveSecondaryName = attachedSecondary?.name ?: if (holdDuringWake) previousState.secondaryDisplayName else null
         val canDrawOverlays = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
-        val hasSecondary = activeSecondary != null
+        val hasSecondary = effectiveSecondaryId != null
         if (!hasSecondary) {
             externalAppOnSecondaryPackage = null
+            hadRealDualScreenBeforeSleep = false
         }
-        val activeMode = ScreenModeResolver.resolveActiveMode(
-            preference = currentPreference,
-            hasSecondaryDisplay = hasSecondary,
-            isPortrait = currentIsPortrait
-        )
+        val activeMode = if (holdDuringWake && attachedSecondary == null && effectiveSecondaryId != null) {
+            ActiveScreenMode.REAL_DUAL_DISPLAY
+        } else {
+            ScreenModeResolver.resolveActiveMode(
+                preference = currentPreference,
+                hasSecondaryDisplay = hasSecondary,
+                isPortrait = currentIsPortrait
+            )
+        }
+        if (activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY && attachedSecondary != null) {
+            hadRealDualScreenBeforeSleep = true
+        }
 
         val readinessMessage = when {
             currentPreference == ScreenModePreference.REAL_DUAL_DISPLAY && !hasSecondary ->
                 "No secondary display is detected right now. Using single/simulated view until a second screen connects."
-            hasSecondary && !canDrawOverlays && !overlayPromptDismissed && _state.value.needsOverlayPermissionPrompt ->
+            hasSecondary && !canDrawOverlays && !overlayPromptDismissed && previousState.needsOverlayPermissionPrompt ->
                 "Allow Draw Over Other Apps if your device blocks launching the Companion window on the second screen."
             else -> null
         }
 
-        val prevMode = _state.value.activeMode
-        val prevSecId = _state.value.secondaryDisplayId
         _state.update { previous ->
             previous.copy(
                 preference = currentPreference,
                 activeMode = activeMode,
                 displayCount = displays.size.coerceAtLeast(1),
                 primaryDisplayId = Display.DEFAULT_DISPLAY,
-                secondaryDisplayId = activeSecondary?.displayId,
-                secondaryDisplayName = activeSecondary?.name,
+                secondaryDisplayId = effectiveSecondaryId,
+                secondaryDisplayName = effectiveSecondaryName,
                 isPortrait = currentIsPortrait,
                 swapDisplays = false,
                 companionActivityActive = companionActivityDisplayId != null &&
-                    companionActivityDisplayId == activeSecondary?.displayId,
+                    companionActivityDisplayId == effectiveSecondaryId,
                 presentationFallbackActive = activePresentation?.isShowing == true &&
-                    presentationDisplayId == activeSecondary?.displayId,
+                    presentationDisplayId == effectiveSecondaryId,
                 canDrawOverlays = canDrawOverlays,
                 readinessMessage = readinessMessage,
                 needsOverlayPermissionPrompt = previous.needsOverlayPermissionPrompt &&
@@ -302,14 +407,14 @@ class DualScreenEngine(
                 externalAppOnSecondaryPackage = if (hasSecondary) externalAppOnSecondaryPackage else null
             )
         }
-        if (prevMode != activeMode || prevSecId != activeSecondary?.displayId) {
+        if (prevMode != activeMode || prevSecId != effectiveSecondaryId) {
             telemetryHub?.updateDualScreenDebugState(
                 event = "DISPLAY_TOPOLOGY_CHANGE",
                 primaryDisplayId = Display.DEFAULT_DISPLAY,
-                companionDisplayId = activeSecondary?.displayId,
-                clearCompanionDisplay = activeSecondary == null,
+                companionDisplayId = effectiveSecondaryId,
+                clearCompanionDisplay = effectiveSecondaryId == null,
                 activeModeName = activeMode.name,
-                detail = "displays=${displays.size} secName=${activeSecondary?.name ?: "none"} portrait=$currentIsPortrait"
+                detail = "displays=${displays.size} secName=${effectiveSecondaryName ?: "none"} portrait=$currentIsPortrait hold=$holdDuringWake"
             )
         }
     }
@@ -342,8 +447,7 @@ class DualScreenEngine(
         }
 
         val secondaryDisplay = runCatching { displayManager?.getDisplay(secondaryDisplayId) }.getOrNull()
-        if (secondaryDisplay == null || secondaryDisplay.state == Display.STATE_OFF) {
-            dismissPresentation()
+        if (secondaryDisplay == null || !DualScreenWakeHoldPolicy.isDisplayPoweredOn(secondaryDisplay.state)) {
             return
         }
 

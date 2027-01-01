@@ -544,7 +544,7 @@ class RommViewModel(
             val cloudByConsole = allCloud.groupBy { it.consoleId }
             val bestGamesByConsoleId = rommConsoles.associate { console ->
                 val canonicalId = console.id.removePrefix("romm_")
-                console.id to com.kvn92.arcds.ui.components.ConsoleBestGamesResolver.resolveForConsole(
+                console.id to com.kvn92.arcds.ui.components.ConsoleBestGamesResolver.resolveCandidatePoolForConsole(
                     consoleId = canonicalId,
                     ownedGamesInConsole = cloudByConsole[console.id].orEmpty(),
                     prefer3dBoxArt = ext.prefer3dBoxArt

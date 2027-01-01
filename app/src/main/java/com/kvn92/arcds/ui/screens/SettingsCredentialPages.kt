@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
@@ -131,7 +132,12 @@ fun IllustratedCredentialFullScreenPage(
     onDismiss: () -> Unit,
     onHapticTick: () -> Unit = {},
     onHapticConfirm: () -> Unit = {},
-    onHapticBoundary: () -> Unit = {}
+    onHapticBoundary: () -> Unit = {},
+    isBusy: Boolean = false,
+    statusError: String? = null,
+    failedFieldIndices: Set<Int> = emptySet(),
+    errorFocusFieldIndex: Int? = null,
+    errorPulse: Long = 0L
 ) {
     BackHandler(onBack = onDismiss)
 
@@ -165,8 +171,16 @@ fun IllustratedCredentialFullScreenPage(
     }
 
     var focusedSlot by remember { mutableStateOf<CredentialFormSlot>(CredentialFormSlot.Field(0)) }
+    var localFailedIndices by remember(failedFieldIndices, errorPulse) { mutableStateOf(failedFieldIndices) }
+
+    LaunchedEffect(errorPulse) {
+        if (errorPulse > 0L && errorFocusFieldIndex != null && errorFocusFieldIndex in fields.indices) {
+            focusedSlot = CredentialFormSlot.Field(errorFocusFieldIndex)
+        }
+    }
 
     fun submitSave() {
+        if (isBusy) return
         focusManager.clearFocus()
         keyboardController?.hide()
         onHapticConfirm()
@@ -174,6 +188,7 @@ fun IllustratedCredentialFullScreenPage(
     }
 
     fun submitClear() {
+        if (isBusy) return
         focusManager.clearFocus()
         keyboardController?.hide()
         onHapticConfirm()
@@ -380,6 +395,7 @@ fun IllustratedCredentialFullScreenPage(
 
                     fields.forEachIndexed { idx, spec ->
                         val isFieldFocused = focusedSlot == CredentialFormSlot.Field(idx)
+                        val isFieldError = idx in localFailedIndices
                         val isEyeFocused = focusedSlot == CredentialFormSlot.EyeToggle(idx)
                         val isSecretRevealed = revealed.getOrElse(idx) { false }
                         val isLastField = idx == fields.lastIndex
@@ -393,7 +409,11 @@ fun IllustratedCredentialFullScreenPage(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.9.sp
                                 ),
-                                color = if (isFieldFocused || isEyeFocused) theme.textStrong else accent
+                                color = when {
+                                    isFieldError -> LauncherColors.StatusRed
+                                    isFieldFocused || isEyeFocused -> theme.textStrong
+                                    else -> accent
+                                }
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -402,12 +422,16 @@ fun IllustratedCredentialFullScreenPage(
                             ) {
                                 ConsoleDarkTextField(
                                     value = values.getOrElse(idx) { "" },
-                                    onValueChange = { if (idx in values.indices) values[idx] = it },
+                                    onValueChange = {
+                                        if (idx in values.indices) values[idx] = it
+                                        if (idx in localFailedIndices) localFailedIndices = localFailedIndices - idx
+                                    },
                                     placeholder = spec.placeholder,
                                     keyboardTitle = spec.label,
                                     keyboardMode = spec.keyboardMode,
                                     accentColor = accent,
                                     controllerFocused = isFieldFocused,
+                                    isError = isFieldError,
                                     openKeyboardPulse = keyboardPulses.getOrElse(idx) { 0L },
                                     focusRequester = focusRequesters[idx],
                                     onInputFocusChanged = { hasFocus ->
@@ -441,7 +465,11 @@ fun IllustratedCredentialFullScreenPage(
                                         Icon(
                                             imageVector = spec.icon,
                                             contentDescription = null,
-                                            tint = if (isFieldFocused) accent else theme.textSecondary,
+                                            tint = when {
+                                                isFieldError -> LauncherColors.StatusRed
+                                                isFieldFocused -> accent
+                                                else -> theme.textSecondary
+                                            },
                                             modifier = Modifier.size(16.dp)
                                         )
                                     },
@@ -517,6 +545,38 @@ fun IllustratedCredentialFullScreenPage(
                         overflow = TextOverflow.Clip
                     )
 
+                    if (!statusError.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(ConsolePlateShapes.Control)
+                                .background(LauncherColors.StatusRed.copy(alpha = 0.14f))
+                                .border(1.dp, LauncherColors.StatusRed.copy(alpha = 0.78f), ConsolePlateShapes.Control)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag("${testTagPrefix}_login_error_banner"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = LauncherColors.StatusRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = statusError,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = if (theme.isLight) Color(0xFF991B1B) else Color(0xFFFCA5A5),
+                                maxLines = 4,
+                                overflow = TextOverflow.Clip
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -536,7 +596,7 @@ fun IllustratedCredentialFullScreenPage(
                                         color = if (clearFocused) theme.textStrong else LauncherColors.StatusRed.copy(alpha = 0.60f),
                                         shape = ConsolePlateShapes.Control
                                     )
-                                    .consoleClickable {
+                                    .consoleClickable(enabled = !isBusy) {
                                         focusedSlot = CredentialFormSlot.ClearButton
                                         submitClear()
                                     }
@@ -561,13 +621,13 @@ fun IllustratedCredentialFullScreenPage(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .clip(ConsolePlateShapes.Control)
-                                .background(accent)
+                                .background(if (isBusy) accent.copy(alpha = 0.65f) else accent)
                                 .border(
                                     width = if (saveFocused) 2.5.dp else 0.dp,
                                     color = if (saveFocused) theme.textStrong else Color.Transparent,
                                     shape = ConsolePlateShapes.Control
                                 )
-                                .consoleClickable {
+                                .consoleClickable(enabled = !isBusy) {
                                     focusedSlot = CredentialFormSlot.SaveButton
                                     submitSave()
                                 }
@@ -576,7 +636,7 @@ fun IllustratedCredentialFullScreenPage(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = saveButtonLabel,
+                                text = if (isBusy) "Verifying..." else saveButtonLabel,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontFamily = CollectorDisplayFontFamily,
                                     fontSize = 14.sp,
@@ -628,7 +688,10 @@ fun RommAuthSplitPage(
     showDownloadTargetRow: Boolean = false,
     downloadTargetLabel: String = "Internal Storage",
     hasSecondaryRomFolder: Boolean = false,
-    onToggleDownloadTarget: () -> Unit = {}
+    onToggleDownloadTarget: () -> Unit = {},
+    failedSlots: Set<com.kvn92.arcds.viewmodel.RommLoginSlot> = emptySet(),
+    errorFocusSlot: com.kvn92.arcds.viewmodel.RommLoginSlot? = null,
+    errorPulse: Long = 0L
 ) {
     if (onDismiss != null) {
         BackHandler(onBack = onDismiss)
@@ -669,6 +732,7 @@ fun RommAuthSplitPage(
     var password by remember(initialPassword) { mutableStateOf(initialPassword) }
     var apiToken by remember(initialToken) { mutableStateOf(initialToken) }
     var secretRevealed by remember { mutableStateOf(false) }
+    var localFailedSlots by remember(failedSlots, errorPulse) { mutableStateOf(failedSlots) }
 
     var urlPulse by remember { mutableStateOf(0L) }
     var userPulse by remember { mutableStateOf(0L) }
@@ -681,7 +745,15 @@ fun RommAuthSplitPage(
     val hasClear = initialUrl.isNotBlank() || initialUsername.isNotBlank() ||
         initialPassword.isNotBlank() || initialToken.isNotBlank()
 
+    LaunchedEffect(errorPulse) {
+        if (errorPulse > 0L && errorFocusSlot != null) {
+            setFocusSlot(errorFocusSlot)
+        }
+    }
+
     fun submitSave() {
+        if (isBusy) return
+        localFailedSlots = emptySet()
         focusManager.clearFocus()
         keyboardController?.hide()
         onHapticConfirm()
@@ -689,6 +761,8 @@ fun RommAuthSplitPage(
     }
 
     fun submitClear() {
+        if (isBusy) return
+        localFailedSlots = emptySet()
         focusManager.clearFocus()
         keyboardController?.hide()
         onHapticConfirm()
@@ -959,6 +1033,7 @@ fun RommAuthSplitPage(
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val urlError = com.kvn92.arcds.viewmodel.RommLoginSlot.SERVER_URL in localFailedSlots
                         Text(
                             text = "SERVER ADDRESS / IP",
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -966,26 +1041,32 @@ fun RommAuthSplitPage(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp
                             ),
-                            color = if (focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.SERVER_URL) {
-                                accent
-                            } else {
-                                LauncherColors.TextMuted
+                            color = when {
+                                urlError -> LauncherColors.StatusRed
+                                focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.SERVER_URL -> accent
+                                else -> LauncherColors.TextMuted
                             }
                         )
                         ConsoleDarkTextField(
                             value = serverUrl,
-                            onValueChange = { serverUrl = it },
+                            onValueChange = {
+                                serverUrl = it
+                                if (urlError) {
+                                    localFailedSlots = localFailedSlots - com.kvn92.arcds.viewmodel.RommLoginSlot.SERVER_URL
+                                }
+                            },
                             placeholder = "192.168.1.50:8080 or romm.example.com",
                             accentColor = accent,
                             controllerFocused = focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.SERVER_URL,
+                            isError = urlError,
                             leading = {
                                 Icon(
                                     imageVector = Icons.Rounded.Cloud,
                                     contentDescription = null,
-                                    tint = if (focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.SERVER_URL) {
-                                        accent
-                                    } else {
-                                        LauncherColors.TextMuted
+                                    tint = when {
+                                        urlError -> LauncherColors.StatusRed
+                                        focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.SERVER_URL -> accent
+                                        else -> LauncherColors.TextMuted
                                     },
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1017,6 +1098,7 @@ fun RommAuthSplitPage(
 
                     if (authMode == com.kvn92.arcds.data.model.RommAuthMode.ACCOUNT) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val userError = com.kvn92.arcds.viewmodel.RommLoginSlot.USERNAME in localFailedSlots
                             Text(
                                 text = "USERNAME",
                                 style = MaterialTheme.typography.labelSmall.copy(
@@ -1024,26 +1106,32 @@ fun RommAuthSplitPage(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp
                                 ),
-                                color = if (focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.USERNAME) {
-                                    accent
-                                } else {
-                                    LauncherColors.TextMuted
+                                color = when {
+                                    userError -> LauncherColors.StatusRed
+                                    focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.USERNAME -> accent
+                                    else -> LauncherColors.TextMuted
                                 }
                             )
                             ConsoleDarkTextField(
                                 value = username,
-                                onValueChange = { username = it },
+                                onValueChange = {
+                                    username = it
+                                    if (userError) {
+                                        localFailedSlots = localFailedSlots - com.kvn92.arcds.viewmodel.RommLoginSlot.USERNAME
+                                    }
+                                },
                                 placeholder = "Your RomM username",
                                 accentColor = accent,
                                 controllerFocused = focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.USERNAME,
+                                isError = userError,
                                 leading = {
                                     Icon(
                                         imageVector = Icons.Rounded.Person,
                                         contentDescription = null,
-                                        tint = if (focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.USERNAME) {
-                                            accent
-                                        } else {
-                                            LauncherColors.TextMuted
+                                        tint = when {
+                                            userError -> LauncherColors.StatusRed
+                                            focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.USERNAME -> accent
+                                            else -> LauncherColors.TextMuted
                                         },
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -1071,6 +1159,7 @@ fun RommAuthSplitPage(
 
                     val isAccount = authMode == com.kvn92.arcds.data.model.RommAuthMode.ACCOUNT
                     val secretFocused = focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.SECRET_FIELD
+                    val secretError = com.kvn92.arcds.viewmodel.RommLoginSlot.SECRET_FIELD in localFailedSlots
                     val eyeFocused = focusedSlot == com.kvn92.arcds.viewmodel.RommLoginSlot.SECRET_EYE_TOGGLE
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
@@ -1080,7 +1169,11 @@ fun RommAuthSplitPage(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp
                             ),
-                            color = if (secretFocused) accent else LauncherColors.TextMuted
+                            color = when {
+                                secretError -> LauncherColors.StatusRed
+                                secretFocused -> accent
+                                else -> LauncherColors.TextMuted
+                            }
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1091,15 +1184,23 @@ fun RommAuthSplitPage(
                                 value = if (isAccount) password else apiToken,
                                 onValueChange = { next ->
                                     if (isAccount) password = next else apiToken = next
+                                    if (secretError) {
+                                        localFailedSlots = localFailedSlots - com.kvn92.arcds.viewmodel.RommLoginSlot.SECRET_FIELD
+                                    }
                                 },
                                 placeholder = if (isAccount) "Enter your RomM password" else "Paste read-only RomM token",
                                 accentColor = accent,
                                 controllerFocused = secretFocused,
+                                isError = secretError,
                                 leading = {
                                     Icon(
                                         imageVector = if (isAccount) Icons.Rounded.Lock else Icons.Rounded.Key,
                                         contentDescription = null,
-                                        tint = if (secretFocused) accent else LauncherColors.TextMuted,
+                                        tint = when {
+                                            secretError -> LauncherColors.StatusRed
+                                            secretFocused -> accent
+                                            else -> LauncherColors.TextMuted
+                                        },
                                         modifier = Modifier.size(16.dp)
                                     )
                                 },
@@ -1246,11 +1347,35 @@ fun RommAuthSplitPage(
                     )
 
                     if (!statusError.isNullOrBlank()) {
-                        Text(
-                            text = statusError,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = LauncherColors.StatusRed
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(ConsolePlateShapes.Control)
+                                .background(LauncherColors.StatusRed.copy(alpha = 0.14f))
+                                .border(1.dp, LauncherColors.StatusRed.copy(alpha = 0.78f), ConsolePlateShapes.Control)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag("${testTagPrefix}_login_error_banner"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = LauncherColors.StatusRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = statusError,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = if (theme.isLight) Color(0xFF991B1B) else Color(0xFFFCA5A5),
+                                maxLines = 4,
+                                overflow = TextOverflow.Clip
+                            )
+                        }
                     }
 
                     Row(
@@ -1305,7 +1430,7 @@ fun RommAuthSplitPage(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (isBusy) "Connecting..." else saveButtonLabel,
+                                text = if (isBusy) "Verifying..." else saveButtonLabel,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = buttonTextColor
                             )
@@ -1338,7 +1463,12 @@ fun RommConfigFullScreenPage(
     showDownloadTargetRow: Boolean = false,
     downloadTargetLabel: String = "Internal Storage",
     hasSecondaryRomFolder: Boolean = false,
-    onToggleDownloadTarget: () -> Unit = {}
+    onToggleDownloadTarget: () -> Unit = {},
+    isBusy: Boolean = false,
+    statusError: String? = null,
+    failedSlots: Set<com.kvn92.arcds.viewmodel.RommLoginSlot> = emptySet(),
+    errorFocusSlot: com.kvn92.arcds.viewmodel.RommLoginSlot? = null,
+    errorPulse: Long = 0L
 ) {
     RommAuthSplitPage(
         pageTitle = "RomM Server & Login",
@@ -1350,6 +1480,11 @@ fun RommConfigFullScreenPage(
         initialAuthMode = initialAuthMode,
         testTagPrefix = "settings_romm",
         saveButtonLabel = "Test & Save",
+        isBusy = isBusy,
+        statusError = statusError,
+        failedSlots = failedSlots,
+        errorFocusSlot = errorFocusSlot,
+        errorPulse = errorPulse,
         subPageCommands = subPageCommands,
         onSave = onSave,
         onDismiss = onDismiss,
@@ -1372,8 +1507,25 @@ fun RetroAchievementsConfigFullScreenPage(
     onDismiss: () -> Unit,
     onHapticTick: () -> Unit = {},
     onHapticConfirm: () -> Unit = {},
-    onHapticBoundary: () -> Unit = {}
+    onHapticBoundary: () -> Unit = {},
+    isBusy: Boolean = false,
+    statusError: String? = null,
+    failedSlots: Set<com.kvn92.arcds.viewmodel.ServiceLoginFocusSlot> = emptySet(),
+    errorFocusSlot: com.kvn92.arcds.viewmodel.ServiceLoginFocusSlot? = null,
+    errorPulse: Long = 0L
 ) {
+    val failedIndices = failedSlots.mapNotNull { slot ->
+        when (slot) {
+            com.kvn92.arcds.viewmodel.ServiceLoginFocusSlot.PRIMARY_FIELD -> 0
+            com.kvn92.arcds.viewmodel.ServiceLoginFocusSlot.SECRET_FIELD -> 1
+            else -> null
+        }
+    }.toSet()
+    val focusIndex = when (errorFocusSlot) {
+        com.kvn92.arcds.viewmodel.ServiceLoginFocusSlot.PRIMARY_FIELD -> 0
+        com.kvn92.arcds.viewmodel.ServiceLoginFocusSlot.SECRET_FIELD -> 1
+        else -> null
+    }
     IllustratedCredentialFullScreenPage(
         pageTitle = "RetroAchievements Account",
         illustrationResId = R.drawable.img_ra_login_art_1798170912804,
@@ -1410,7 +1562,12 @@ fun RetroAchievementsConfigFullScreenPage(
         onDismiss = onDismiss,
         onHapticTick = onHapticTick,
         onHapticConfirm = onHapticConfirm,
-        onHapticBoundary = onHapticBoundary
+        onHapticBoundary = onHapticBoundary,
+        isBusy = isBusy,
+        statusError = statusError,
+        failedFieldIndices = failedIndices,
+        errorFocusFieldIndex = focusIndex,
+        errorPulse = errorPulse
     )
 }
 

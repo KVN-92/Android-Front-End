@@ -107,7 +107,12 @@ fun RetroAchievementsScreen(
     onRefreshChecklist: () -> Unit = {},
     isTouchOnlyMode: Boolean = false,
     hasDualScreen: Boolean = false,
-    showFloatingPrompts: Boolean = true
+    showFloatingPrompts: Boolean = true,
+    loginBusy: Boolean = false,
+    loginError: String? = null,
+    loginFailedSlots: Set<ServiceLoginFocusSlot> = emptySet(),
+    loginErrorFocusSlot: ServiceLoginFocusSlot? = null,
+    loginErrorPulse: Long = 0L
 ) {
     val reduceMotion = LocalReduceMotion.current
 
@@ -133,8 +138,11 @@ fun RetroAchievementsScreen(
             setupHint = "Tip: Copy your Web API Key from RetroAchievements.org → Settings → Keys.",
             connectButtonLabel = "Connect Account",
             accentColor = accent,
-            isBusy = uiState.isRefreshing,
-            statusError = uiState.errorMessage,
+            isBusy = loginBusy || uiState.isRefreshing,
+            statusError = loginError ?: uiState.errorMessage,
+            failedSlots = loginFailedSlots,
+            errorFocusSlot = loginErrorFocusSlot,
+            errorPulse = loginErrorPulse,
             testTagPrefix = "ra",
             onConnect = onConnectRa,
             focusedSlot = uiState.loginFocusSlot,

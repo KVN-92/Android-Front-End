@@ -60,7 +60,7 @@ class UiPass4HubsAndSettingsTest {
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(50, SettingsRow.entries.size)
+        assertEquals(51, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
@@ -162,7 +162,8 @@ class UiPass4HubsAndSettingsTest {
             ),
             SettingsCategory.SYSTEM.rows
         )
-        assertEquals(7, SettingsCategory.DEVELOPER.rows.size)
+        assertEquals(8, SettingsCategory.DEVELOPER.rows.size)
+        assertTrue(SettingsRow.DEVELOPER_SHOW_ALL_CONSOLES in SettingsCategory.DEVELOPER.rows)
         assertTrue(SettingsUiState(showDeveloperLogsModal = true).hasOpenModal)
     }
 

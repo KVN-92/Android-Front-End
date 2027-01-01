@@ -1389,20 +1389,40 @@ private fun GameLeftPreviewPane(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // TOP 50%: Strictly contained multi-aspect box art vertically centered with a tight 1dp glass rim & shadow.
-        FittedGlassBoxArtStage(
-            game = game,
-            accentColor = accentColor,
-            glassRimBrush = glassRimBrush,
-            coverShape = coverShape,
-            shadowElevationDp = 16,
-            onCoverClick = onCoverClick,
-            onCoverLongClick = onCoverLongClick,
+        // Crossfades into a muted looping video preview after 2s idle when a video snap exists.
+        val resolvedVideoUri = game.videoUriOverride?.takeIf { it.isNotBlank() }
+            ?: game.videoPreviewUrl?.takeIf { it.isNotBlank() }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(SingleScreenListLogic.TOP_ART_WEIGHT)
                 .padding(top = 2.dp, bottom = 6.dp)
                 .testTag("split_left_top_art_half")
-        )
+        ) {
+            FittedGlassBoxArtStage(
+                game = game,
+                accentColor = accentColor,
+                glassRimBrush = glassRimBrush,
+                coverShape = coverShape,
+                shadowElevationDp = 16,
+                onCoverClick = onCoverClick,
+                onCoverLongClick = onCoverLongClick,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (!resolvedVideoUri.isNullOrBlank()) {
+                IdleGameVideoPreviewLayer(
+                    gameKey = game.id,
+                    title = game.displayTitle,
+                    videoUri = resolvedVideoUri,
+                    accent = accentColor,
+                    disableAutoPlay = LocalReduceMotion.current || com.kvn92.arcds.ui.theme.LocalBatterySaver.current,
+                    fallbackTargetName = "BOX_ART",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(coverShape)
+                )
+            }
+        }
 
         // BOTTOM 50%: Centered ClearLogo/title, mono metadata, status pills, and left-aligned synopsis column.
         Column(

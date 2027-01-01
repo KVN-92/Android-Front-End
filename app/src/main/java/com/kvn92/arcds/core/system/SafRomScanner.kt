@@ -653,6 +653,11 @@ class SafRomScanner(
                 ?: resolveGamelistMediaUri(gamelistBaseDirs, gamelistEntry?.manualPath)
             val resolvedVideoOverride = previous?.videoUriOverride
                 ?: resolveGamelistMediaUri(gamelistBaseDirs, gamelistEntry?.videoPath)
+                ?: artworkDiskCache.findExistingEsdeVideo(
+                    esdeSystem = esdeSystem,
+                    romStem = romStem,
+                    extraMediaRoots = siblingMediaRoots
+                )
             val resolvedDescription = when {
                 !EsdeGamelistParser.isFallbackAutoDescription(previous?.description) -> previous!!.description
                 !gamelistEntry?.description.isNullOrBlank() -> gamelistEntry!!.description!!

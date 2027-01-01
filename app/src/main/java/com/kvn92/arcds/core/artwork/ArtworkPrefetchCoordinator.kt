@@ -100,7 +100,7 @@ object ArtworkPrefetchCoordinator {
                 val cacheKey = ConsoleLogoAspectCache.keyFor(customUrl, bundledRes)
                 val request = ImageRequest.Builder(appContext)
                     .data(target)
-                    .size(720, 260)
+                    .size(960, 340)
                     .precision(Precision.INEXACT)
                     .allowHardware(false)
                     .transformations(logoTransformation)
@@ -117,6 +117,55 @@ object ArtworkPrefetchCoordinator {
                     .build()
                 imageLoader.enqueue(request)
             }
+        }
+    }
+
+    /**
+     * Pre-warms ±[radius] carousel card images around [centerIndex] using the exact quantized
+     * decode dimensions rendered by the carousel so fast scrolling hits RAM cache instantly.
+     */
+    suspend fun prewarmCarouselWindow(
+        context: Context,
+        urls: List<Any?>,
+        centerIndex: Int,
+        widthPx: Int,
+        heightPx: Int,
+        radius: Int = 8,
+        allowRgb565: Boolean = true
+    ) {
+        if (urls.isEmpty() || widthPx <= 0 || heightPx <= 0) return
+        val appContext = context.applicationContext ?: context
+        val count = urls.size
+        val safeCenter = ((centerIndex % count) + count) % count
+        val targets = buildList {
+            for (delta in -radius..radius) {
+                if (delta == 0) continue
+                val idx = ((safeCenter + delta) % count + count) % count
+                urls.getOrNull(idx)?.let { item ->
+                    if (item is String && item.isBlank()) return@let
+                    add(item)
+                }
+            }
+        }.distinct()
+        if (targets.isEmpty()) return
+        val disposables = withContext(Dispatchers.IO) {
+            val loader = Coil.imageLoader(appContext)
+            targets.map { data ->
+                loader.enqueue(
+                    ImageRequest.Builder(appContext)
+                        .data(data)
+                        .size(widthPx, heightPx)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(allowRgb565)
+                        .crossfade(false)
+                        .build()
+                )
+            }
+        }
+        try {
+            awaitCancellation()
+        } finally {
+            disposables.forEach(Disposable::dispose)
         }
     }
 }

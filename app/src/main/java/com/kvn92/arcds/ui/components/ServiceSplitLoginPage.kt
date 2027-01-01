@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
@@ -108,7 +109,10 @@ fun ServiceSplitLoginPage(
     focusedSlot: ServiceLoginFocusSlot = ServiceLoginFocusSlot.PRIMARY_FIELD,
     activationPulse: Long = 0L,
     activatedSlot: ServiceLoginFocusSlot? = null,
-    onFocusSlotChanged: (ServiceLoginFocusSlot) -> Unit = {}
+    onFocusSlotChanged: (ServiceLoginFocusSlot) -> Unit = {},
+    failedSlots: Set<ServiceLoginFocusSlot> = emptySet(),
+    errorFocusSlot: ServiceLoginFocusSlot? = null,
+    errorPulse: Long = 0L
 ) {
     val theme = LocalConsoleTheme.current
     val panelBg = theme.pageBackground
@@ -124,6 +128,7 @@ fun ServiceSplitLoginPage(
     var secretValue by remember { mutableStateOf("") }
     var secretVisible by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
+    var localFailedSlots by remember(failedSlots, errorPulse) { mutableStateOf(failedSlots) }
     var isPrimaryImeFocused by remember { mutableStateOf(false) }
     var isSecretImeFocused by remember { mutableStateOf(false) }
     var primaryKeyboardPulse by remember { mutableStateOf(0L) }
@@ -132,6 +137,12 @@ fun ServiceSplitLoginPage(
     val activeError = validationError ?: statusError?.takeIf { it.isNotBlank() }
     val buttonTextColor = theme.onAccentColor(accentColor)
 
+    LaunchedEffect(errorPulse) {
+        if (errorPulse > 0L && errorFocusSlot != null) {
+            onFocusSlotChanged(errorFocusSlot)
+        }
+    }
+
     fun submitConnect() {
         if (isBusy) return
         val cleanPrimary = primaryValue.trim()
@@ -139,12 +150,17 @@ fun ServiceSplitLoginPage(
         when {
             cleanPrimary.isEmpty() -> {
                 validationError = "Please enter your $primaryFieldLabel."
+                localFailedSlots = setOf(ServiceLoginFocusSlot.PRIMARY_FIELD)
+                onFocusSlotChanged(ServiceLoginFocusSlot.PRIMARY_FIELD)
             }
             cleanSecret.isEmpty() -> {
                 validationError = "Please enter your $secretFieldLabel."
+                localFailedSlots = setOf(ServiceLoginFocusSlot.SECRET_FIELD)
+                onFocusSlotChanged(ServiceLoginFocusSlot.SECRET_FIELD)
             }
             else -> {
                 validationError = null
+                localFailedSlots = emptySet()
                 focusManager.clearFocus()
                 keyboardController?.hide()
                 onConnect(cleanPrimary, cleanSecret)
@@ -358,12 +374,16 @@ fun ServiceSplitLoginPage(
                         onValueChange = {
                             primaryValue = it
                             if (validationError != null) validationError = null
+                            if (ServiceLoginFocusSlot.PRIMARY_FIELD in localFailedSlots) {
+                                localFailedSlots = localFailedSlots - ServiceLoginFocusSlot.PRIMARY_FIELD
+                            }
                         },
                         placeholder = primaryFieldPlaceholder,
                         keyboardTitle = primaryFieldLabel,
                         keyboardMode = primaryKeyboardMode,
                         accentColor = accentColor,
                         controllerFocused = primaryFocused,
+                        isError = ServiceLoginFocusSlot.PRIMARY_FIELD in localFailedSlots,
                         openKeyboardPulse = primaryKeyboardPulse,
                         focusRequester = primaryFocusRequester,
                         onInputFocusChanged = { hasFocus ->
@@ -383,7 +403,11 @@ fun ServiceSplitLoginPage(
                             Icon(
                                 imageVector = primaryFieldIcon,
                                 contentDescription = null,
-                                tint = if (primaryFocused) accentColor else theme.textSecondary,
+                                tint = when {
+                                    ServiceLoginFocusSlot.PRIMARY_FIELD in localFailedSlots -> LauncherColors.StatusRed
+                                    primaryFocused -> accentColor
+                                    else -> theme.textSecondary
+                                },
                                 modifier = Modifier.size(16.dp)
                             )
                         },
@@ -406,7 +430,11 @@ fun ServiceSplitLoginPage(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.9.sp
                         ),
-                        color = if (secretFocused || eyeFocused) theme.textStrong else accentColor
+                        color = when {
+                            ServiceLoginFocusSlot.SECRET_FIELD in localFailedSlots -> LauncherColors.StatusRed
+                            secretFocused || eyeFocused -> theme.textStrong
+                            else -> accentColor
+                        }
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -418,12 +446,16 @@ fun ServiceSplitLoginPage(
                             onValueChange = {
                                 secretValue = it
                                 if (validationError != null) validationError = null
+                                if (ServiceLoginFocusSlot.SECRET_FIELD in localFailedSlots) {
+                                    localFailedSlots = localFailedSlots - ServiceLoginFocusSlot.SECRET_FIELD
+                                }
                             },
                             placeholder = secretFieldPlaceholder,
                             keyboardTitle = secretFieldLabel,
                             keyboardMode = secretKeyboardMode,
                             accentColor = accentColor,
                             controllerFocused = secretFocused,
+                            isError = ServiceLoginFocusSlot.SECRET_FIELD in localFailedSlots,
                             openKeyboardPulse = secretKeyboardPulse,
                             focusRequester = secretFocusRequester,
                             onInputFocusChanged = { hasFocus ->
@@ -449,7 +481,11 @@ fun ServiceSplitLoginPage(
                                 Icon(
                                     imageVector = secretFieldIcon,
                                     contentDescription = null,
-                                    tint = if (secretFocused) accentColor else theme.textSecondary,
+                                    tint = when {
+                                        ServiceLoginFocusSlot.SECRET_FIELD in localFailedSlots -> LauncherColors.StatusRed
+                                        secretFocused -> accentColor
+                                        else -> theme.textSecondary
+                                    },
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
@@ -520,18 +556,37 @@ fun ServiceSplitLoginPage(
                     overflow = TextOverflow.Clip
                 )
 
-                // Inline Validation / Connection Error
+                // Prominent Inline Validation / Connection Error Banner
                 if (activeError != null) {
-                    Text(
-                        text = activeError,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = LauncherColors.AccentAmber,
-                        maxLines = 3,
-                        overflow = TextOverflow.Clip
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(ConsolePlateShapes.Control)
+                            .background(LauncherColors.StatusRed.copy(alpha = 0.14f))
+                            .border(1.dp, LauncherColors.StatusRed.copy(alpha = 0.78f), ConsolePlateShapes.Control)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("${testTagPrefix}_login_error_banner"),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = LauncherColors.StatusRed,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = activeError,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (theme.isLight) Color(0xFF991B1B) else Color(0xFFFCA5A5),
+                            maxLines = 4,
+                            overflow = TextOverflow.Clip
+                        )
+                    }
                 }
 
                 // Slot 4: Primary Connect CTA with clear controller focus halo

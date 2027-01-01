@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Palette
@@ -63,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -103,18 +107,22 @@ data class QuickSettingsLibraryContext(
     val onStepDensity: (Boolean) -> Unit = {},
     val onStepSort: (Boolean) -> Unit = {},
     val themeLabel: String = "Dark",
-    val onStepTheme: (Boolean) -> Unit = {}
+    val onStepTheme: (Boolean) -> Unit = {},
+    val showDevAllConsolesToggle: Boolean = false,
+    val devShowAllConsolesEnabled: Boolean = false,
+    val onToggleDevShowAllConsoles: () -> Unit = {}
 ) {
     fun toCoordinatorContext(): QuickPanelLibraryContext = QuickPanelLibraryContext(
         isAvailable = isAvailable,
         isInDetailView = isInDetailView,
-        showDensityRow = densityLabel != null
+        showDensityRow = densityLabel != null,
+        showDevAllConsolesToggle = showDevAllConsolesToggle
     )
 }
 
 /**
- * Symmetrical full-height 35%-width curved Right Quick Settings Blade mirroring [LeftPagesMenuOverlay].
- * Uses sweeping 28dp convex left curve, neon accent rim, open hairline-divided rows, and zero boxes.
+ * Floating rounded 34%-width frosted curved Right Quick Settings panel pairing with [LeftPagesMenuOverlay].
+ * Uses pill toggle switches, chevron value steppers, inline focus descriptions, and hairline dividers.
  */
 @Composable
 fun RightQuickSettingsDrawer(
@@ -138,23 +146,15 @@ fun RightQuickSettingsDrawer(
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
     val reduceMotion = LocalReduceMotion.current
-    val isOled = theme.isOled
-    val isLight = theme.isLight
     val animDuration = if (reduceMotion) 0 else 220
-    val bladeBow = SIDE_BLADE_CURVE_BOW_DP
-    val bladeShape = remember { RightCurvedGuideBladeShape(bladeBow) }
-    val bladeBgTop = when {
-        isOled -> Color(0xF505070C)
-        isLight -> Color(0xF7F8FAFC)
-        else -> Color(0xF20C111C)
-    }
-    val bladeBgBottom = when {
-        isOled -> Color(0xF7020306)
-        isLight -> Color(0xF7EEF2F8)
-        else -> Color(0xF4080C15)
+    val bladeShape = remember { FloatingRightCurvedBladeShape() }
+    val tokens = remember(theme.themePack, accent) {
+        FrostedBladeVisualTokens.forTheme(theme, accent)
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val verticalInsetDp = (maxHeight * RIGHT_FLOATING_BLADE_VERTICAL_INSET_FRAC).coerceIn(14.dp, 40.dp)
+
         AnimatedVisibility(
             visible = visible,
             enter = fadeIn(tween(animDuration)),
@@ -163,7 +163,7 @@ fun RightQuickSettingsDrawer(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background((if (isLight) Color(0xFF0F172A) else Color.Black).copy(alpha = if (isLight) 0.22f else 0.48f))
+                    .background(tokens.scrimColor.copy(alpha = tokens.scrimAlpha))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -183,31 +183,37 @@ fun RightQuickSettingsDrawer(
                 animationSpec = tween(animDuration, easing = FastOutSlowInEasing),
                 targetOffsetX = { it }
             ),
-            modifier = Modifier.align(Alignment.CenterEnd)
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(vertical = verticalInsetDp)
         ) {
             val safeInnerInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-                .only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End)
+                .only(WindowInsetsSides.End)
             var dismissDragX by remember { mutableFloatStateOf(0f) }
 
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(SIDE_BLADE_OPEN_WIDTH_FRACTION)
+                    .widthIn(min = SIDE_BLADE_MIN_WIDTH_DP)
+                    .shadow(
+                        elevation = 16.dp,
+                        shape = bladeShape,
+                        ambientColor = tokens.scrimColor.copy(alpha = tokens.ambientShadowAlpha),
+                        spotColor = tokens.scrimColor.copy(alpha = tokens.ambientShadowAlpha)
+                    )
                     .clip(bladeShape)
-                    .background(Brush.verticalGradient(listOf(bladeBgTop, bladeBgBottom)))
+                    .background(Brush.verticalGradient(listOf(tokens.fillTop, tokens.fillBottom)))
                     .drawWithContent {
                         drawRect(
                             brush = Brush.radialGradient(
-                                colors = listOf(
-                                    accent.copy(alpha = if (isLight) 0.12f else 0.18f),
-                                    Color.Transparent
-                                ),
+                                colors = listOf(tokens.outerGlow, Color.Transparent),
                                 center = Offset(size.width * 0.72f, size.height * 0.50f),
                                 radius = maxOf(size.width, size.height) * 0.72f
                             )
                         )
                         drawContent()
-                        drawRightGuideBladeRim(bowDp = bladeBow, accentColor = accent, isLight = isLight)
+                        drawFloatingRightBladeRim(tokens = tokens, accentColor = accent)
                     }
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures(
@@ -232,7 +238,7 @@ fun RightQuickSettingsDrawer(
                     modifier = Modifier
                         .fillMaxSize()
                         .windowInsetsPadding(safeInnerInsets)
-                        .padding(start = 40.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)
+                        .padding(start = 26.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)
                 ) {
                     // Header
                     Row(
@@ -254,7 +260,7 @@ fun RightQuickSettingsDrawer(
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 1.2.sp
                                 ),
-                                color = accent,
+                                color = if (tokens.isLight) theme.textSecondary else accent,
                                 maxLines = 1
                             )
                             Text(
@@ -310,13 +316,17 @@ fun RightQuickSettingsDrawer(
                         }
                     }
 
-                    ConsoleHairlineDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    ConsoleHairlineDivider(
+                        modifier = Modifier.padding(vertical = 6.dp),
+                        color = tokens.dividerColor
+                    )
 
                     val rows = remember(
                         libraryContext.activeHub,
                         libraryContext.isAvailable,
                         libraryContext.isInDetailView,
-                        libraryContext.densityLabel != null
+                        libraryContext.densityLabel != null,
+                        libraryContext.showDevAllConsolesToggle
                     ) {
                         QuickSettingsGridModel.buildRows(
                             activeHub = libraryContext.activeHub,
@@ -352,6 +362,7 @@ fun RightQuickSettingsDrawer(
                                 control == QuickSettingControl.MUTE_AUDIO ||
                                 control == QuickSettingControl.AUTO_BRIGHTNESS ||
                                 control == QuickSettingControl.HAPTICS ||
+                                control == QuickSettingControl.DEV_SHOW_ALL_CONSOLES ||
                                 control == QuickSettingControl.ANDROID_SETTINGS
 
                             if (isLibraryControl && !addedLibraryHeader) {
@@ -364,7 +375,7 @@ fun RightQuickSettingsDrawer(
                                         fontSize = 10.sp,
                                         letterSpacing = 1.2.sp
                                     ),
-                                    color = accent.copy(alpha = 0.85f),
+                                    color = theme.textMuted,
                                     modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp)
                                 )
                             } else if (isSystemControl && !addedSystemDivider) {
@@ -377,7 +388,7 @@ fun RightQuickSettingsDrawer(
                                         fontSize = 10.sp,
                                         letterSpacing = 1.2.sp
                                     ),
-                                    color = accent.copy(alpha = 0.85f),
+                                    color = theme.textMuted,
                                     modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp)
                                 )
                             }
@@ -403,6 +414,7 @@ fun RightQuickSettingsDrawer(
                                             value = ((systemStatus.brightnessFraction - 0.05f) / 0.95f).coerceIn(0f, 1f),
                                             accent = LauncherColors.AccentAmber,
                                             focused = isFocused,
+                                            dividerColor = tokens.dividerColor,
                                             onValueChange = { frac -> onBrightnessChange(0.05f + frac * 0.95f) },
                                             onClick = {
                                                 if (!systemStatus.canWriteSystemSettings) {
@@ -425,6 +437,7 @@ fun RightQuickSettingsDrawer(
                                             value = systemStatus.mediaVolumeFraction.coerceIn(0f, 1f),
                                             accent = if (systemStatus.isMediaMuted) LauncherColors.AccentAmber else accent,
                                             focused = isFocused,
+                                            dividerColor = tokens.dividerColor,
                                             onValueChange = onVolumeChange,
                                             onClick = onToggleMute,
                                             testTag = "right_quick_volume_slider"
@@ -434,6 +447,7 @@ fun RightQuickSettingsDrawer(
                                         QuickDrawerStepperRow(
                                             icon = Icons.Rounded.ViewCarousel,
                                             label = if (libraryContext.isInDetailView) "Game View" else "Console View",
+                                            description = "Switch between Carousel, Grid, and List layouts",
                                             valueText = libraryContext.viewLabel,
                                             accent = accent,
                                             focused = isFocused,
@@ -446,6 +460,7 @@ fun RightQuickSettingsDrawer(
                                         QuickDrawerStepperRow(
                                             icon = Icons.Rounded.GridView,
                                             label = "Density",
+                                            description = "Adjust card size and row density on screen",
                                             valueText = libraryContext.densityLabel.orEmpty(),
                                             accent = accent,
                                             focused = isFocused,
@@ -458,6 +473,7 @@ fun RightQuickSettingsDrawer(
                                         QuickDrawerStepperRow(
                                             icon = Icons.AutoMirrored.Rounded.Sort,
                                             label = "Sort By",
+                                            description = "Change sorting order for the current list",
                                             valueText = libraryContext.sortLabel,
                                             accent = accent,
                                             focused = isFocused,
@@ -470,6 +486,7 @@ fun RightQuickSettingsDrawer(
                                         QuickDrawerStepperRow(
                                             icon = Icons.Rounded.Palette,
                                             label = "Theme",
+                                            description = "Cycle between OLED, Dark, and Light appearances",
                                             valueText = libraryContext.themeLabel,
                                             accent = accent,
                                             focused = isFocused,
@@ -478,6 +495,7 @@ fun RightQuickSettingsDrawer(
                                             testTag = "quick_setting_stepper_theme"
                                         )
                                     }
+                                    QuickSettingControl.DEV_SHOW_ALL_CONSOLES,
                                     QuickSettingControl.WIFI,
                                     QuickSettingControl.BLUETOOTH,
                                     QuickSettingControl.MUTE_AUDIO,
@@ -490,6 +508,8 @@ fun RightQuickSettingsDrawer(
                                             accent = accent,
                                             systemStatus = systemStatus,
                                             hapticsEnabled = hapticsEnabled,
+                                            devShowAllConsolesEnabled = libraryContext.devShowAllConsolesEnabled,
+                                            onToggleDevShowAllConsoles = libraryContext.onToggleDevShowAllConsoles,
                                             onOpenWifi = onOpenWifi,
                                             onOpenBluetooth = onOpenBluetooth,
                                             onToggleMute = onToggleMute,
@@ -503,7 +523,10 @@ fun RightQuickSettingsDrawer(
                         }
                     }
 
-                    ConsoleHairlineDivider(modifier = Modifier.padding(top = 6.dp, bottom = 5.dp))
+                    ConsoleHairlineDivider(
+                        modifier = Modifier.padding(top = 6.dp, bottom = 5.dp),
+                        color = tokens.dividerColor
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -538,6 +561,7 @@ private fun QuickDrawerSliderRow(
     value: Float,
     accent: Color,
     focused: Boolean,
+    dividerColor: Color,
     onValueChange: (Float) -> Unit,
     onClick: () -> Unit,
     testTag: String
@@ -607,7 +631,7 @@ private fun QuickDrawerSliderRow(
                 inactiveTrackColor = theme.hairlineBorder
             )
         )
-        ConsoleHairlineDivider()
+        ConsoleHairlineDivider(color = dividerColor)
     }
 }
 
@@ -620,17 +644,19 @@ private fun QuickDrawerStepperRow(
     focused: Boolean,
     onStepBackward: () -> Unit,
     onStepForward: () -> Unit,
-    testTag: String
+    testTag: String,
+    description: String? = null
 ) {
     ConsoleOpenOptionRow(
         title = label,
+        description = description,
         icon = icon,
         accentColor = accent,
         isFocused = focused,
         onClick = onStepForward,
         modifier = Modifier.testTag(testTag),
         trailing = {
-            ConsoleValueStepper(
+            ConsoleChevronStepper(
                 valueText = valueText,
                 focused = focused,
                 accentColor = accent,
@@ -648,6 +674,8 @@ private fun QuickDrawerCompactActionRow(
     accent: Color,
     systemStatus: SystemStatusSnapshot,
     hapticsEnabled: Boolean,
+    devShowAllConsolesEnabled: Boolean,
+    onToggleDevShowAllConsoles: () -> Unit,
     onOpenWifi: () -> Unit,
     onOpenBluetooth: () -> Unit,
     onToggleMute: () -> Unit,
@@ -658,87 +686,99 @@ private fun QuickDrawerCompactActionRow(
     val theme = LocalConsoleTheme.current
     val testTag = "right_quick_tile_${control.name.lowercase()}"
     when (control) {
+        QuickSettingControl.DEV_SHOW_ALL_CONSOLES -> ConsoleOpenOptionRow(
+            title = "Show All Consoles (Testing)",
+            description = "Display all 55 built-in console folders to inspect artwork and logos",
+            icon = Icons.Rounded.BugReport,
+            accentColor = accent,
+            isFocused = focused,
+            onClick = onToggleDevShowAllConsoles,
+            modifier = Modifier.testTag(testTag),
+            trailing = {
+                ConsolePillSwitch(
+                    checked = devShowAllConsolesEnabled,
+                    accentColor = accent
+                )
+            }
+        )
         QuickSettingControl.WIFI -> ConsoleOpenOptionRow(
             title = "Wi-Fi",
+            description = "Open wireless network settings",
             icon = Icons.Rounded.Wifi,
             accentColor = accent,
             isFocused = focused,
             onClick = onOpenWifi,
             modifier = Modifier.testTag(testTag),
             trailing = {
-                ConsoleMechanicalSwitch(
+                ConsolePillSwitch(
                     checked = systemStatus.isWifiConnected,
-                    accentColor = accent,
-                    compact = true
+                    accentColor = accent
                 )
             }
         )
         QuickSettingControl.BLUETOOTH -> ConsoleOpenOptionRow(
             title = "Bluetooth",
+            description = "Manage wireless controllers and audio devices",
             icon = Icons.Rounded.Bluetooth,
             accentColor = accent,
             isFocused = focused,
             onClick = onOpenBluetooth,
             modifier = Modifier.testTag(testTag),
             trailing = {
-                ConsoleMechanicalSwitch(
+                ConsolePillSwitch(
                     checked = systemStatus.isBluetoothEnabled,
-                    accentColor = accent,
-                    compact = true
+                    accentColor = accent
                 )
             }
         )
         QuickSettingControl.MUTE_AUDIO -> ConsoleOpenOptionRow(
             title = "Mute",
+            description = "Silence media and launcher sound effects",
             icon = if (systemStatus.isMediaMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
             accentColor = accent,
             isFocused = focused,
             onClick = onToggleMute,
             modifier = Modifier.testTag(testTag),
             trailing = {
-                ConsoleMechanicalSwitch(
+                ConsolePillSwitch(
                     checked = systemStatus.isMediaMuted,
-                    accentColor = accent,
-                    onLabel = "MUTED",
-                    offLabel = "ON",
-                    compact = true
+                    accentColor = accent
                 )
             }
         )
         QuickSettingControl.AUTO_BRIGHTNESS -> ConsoleOpenOptionRow(
             title = "Auto Brightness",
+            description = "Adjust display brightness from ambient light",
             icon = Icons.Rounded.BrightnessAuto,
             accentColor = accent,
             isFocused = focused,
             onClick = onToggleAutoBrightness,
             modifier = Modifier.testTag(testTag),
             trailing = {
-                ConsoleMechanicalSwitch(
+                ConsolePillSwitch(
                     checked = systemStatus.isAutoBrightnessEnabled,
-                    accentColor = accent,
-                    onLabel = "AUTO",
-                    offLabel = "MAN",
-                    compact = true
+                    accentColor = accent
                 )
             }
         )
         QuickSettingControl.HAPTICS -> ConsoleOpenOptionRow(
             title = "Haptics",
+            description = "Tactile feedback on navigation and detents",
             icon = Icons.Rounded.Vibration,
             accentColor = accent,
             isFocused = focused,
             onClick = onToggleHaptics,
             modifier = Modifier.testTag(testTag),
             trailing = {
-                ConsoleMechanicalSwitch(
+                ConsolePillSwitch(
                     checked = hapticsEnabled,
-                    accentColor = accent,
-                    compact = true
+                    accentColor = accent
                 )
             }
         )
         QuickSettingControl.ANDROID_SETTINGS -> ConsoleOpenOptionRow(
             title = "Android Settings",
+            description = "Open device system settings",
             icon = Icons.Rounded.Settings,
             accentColor = accent,
             isFocused = focused,

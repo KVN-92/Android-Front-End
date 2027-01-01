@@ -32,9 +32,9 @@ import java.util.zip.ZipOutputStream
 class Alpha76FeaturesTest {
 
     @Test
-    fun sideBladesUse45PercentWidthAndStraighter15DpCurve() {
-        assertEquals(0.45f, SIDE_BLADE_OPEN_WIDTH_FRACTION, 0.0001f)
-        assertEquals(15.dp, SIDE_BLADE_CURVE_BOW_DP)
+    fun sideBladesUse34PercentWidthAnd30DpCurve() {
+        assertEquals(0.34f, SIDE_BLADE_OPEN_WIDTH_FRACTION, 0.0001f)
+        assertEquals(30.dp, SIDE_BLADE_CURVE_BOW_DP)
     }
 
     @Test
@@ -274,13 +274,13 @@ class Alpha76FeaturesTest {
                     availHeightDp = h,
                     isFullScreenShowcase = isFull,
                     hasStatsLine = isFull,
-                    bestGamesCount = 3
+                    bestGamesCount = 4
                 )
                 assertTrue(
                     "totalUsedHeightDp (${budget.totalUsedHeightDp}) must be <= availHeightDp ($h) for ${w}x$h full=$isFull",
                     budget.totalUsedHeightDp <= h + 0.01f
                 )
-                assertEquals(w >= 480f, budget.bestGamesUseSingleRow)
+                assertEquals(w >= 560f, budget.bestGamesUseSingleRow)
                 assertTrue(budget.bestGameCardHeightDp >= 26f)
                 assertTrue(budget.logoSlotHeightDp >= 24f)
             }

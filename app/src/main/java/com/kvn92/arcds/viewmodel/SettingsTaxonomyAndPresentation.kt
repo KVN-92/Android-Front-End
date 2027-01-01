@@ -84,10 +84,11 @@ enum class SettingsRow(val title: String) {
     CHECK_UPDATES("Check for App Updates"),
     ABOUT_ARCDS("About ArcDS"),
 
-    // 9. Developer (7 condensed rows — hidden until unlocked or active)
+    // 9. Developer (8 condensed rows — hidden until unlocked or active)
     DEVELOPER_VIEW_LOGS("Developer Logs & Performance"),
     DEV_SPIKE_PROFILER("Spike & Leak Profiler"),
     DEV_DUAL_SCREEN_SIMULATOR("Portrait Dual-Screen Simulator"),
+    DEVELOPER_SHOW_ALL_CONSOLES("Show All Consoles (Testing)"),
     DEV_SUBSYSTEM_TRACERS("Subsystem Log Tracers"),
     DEV_DEBUG_OVERLAYS("On-Screen Debug Overlays"),
     DEV_MAINTENANCE_SUITE("Maintenance & Stress Suite"),
@@ -307,7 +308,8 @@ enum class SettingsCategory(
                 rows = listOf(
                     SettingsRow.DEVELOPER_VIEW_LOGS,
                     SettingsRow.DEV_SPIKE_PROFILER,
-                    SettingsRow.DEV_DUAL_SCREEN_SIMULATOR
+                    SettingsRow.DEV_DUAL_SCREEN_SIMULATOR,
+                    SettingsRow.DEVELOPER_SHOW_ALL_CONSOLES
                 )
             ),
             SettingsSubSection(
@@ -1208,6 +1210,14 @@ object SettingsPresentationBuilder {
                     control = SettingsControlKind.Toggle(active)
                 )
             }
+            SettingsRow.DEVELOPER_SHOW_ALL_CONSOLES -> SettingsRowPresentation(
+                row = row,
+                title = row.title,
+                subtitle = "Display all 55 built-in consoles (including 0-game folders)",
+                bottomDescription = "Shows every built-in console and folder inside Library even when no local ROMs are scanned yet so you can inspect console cards, logos, and art.",
+                iconKey = SettingsRowIconKey.DUAL_SIMULATOR,
+                control = SettingsControlKind.Toggle(prefs.effectiveDevShowAllConsoles)
+            )
             SettingsRow.DEV_SUBSYSTEM_TRACERS -> {
                 val activeCount = prefs.activeDeveloperTracersCount
                 SettingsRowPresentation(

@@ -240,6 +240,7 @@ class PrimaryShellActions(
     val onToggleMute: () -> Unit = {},
     val onToggleAutoBrightness: () -> Unit = {},
     val onToggleHaptics: () -> Unit = {},
+    val onToggleDevShowAllConsoles: () -> Unit = {},
     val onToggleMenuSounds: () -> Unit = {},
     val onToggleSwapScreens: () -> Unit = {},
     val onBrightnessChange: (Float) -> Unit,
@@ -1054,6 +1055,11 @@ fun PrimaryLauncherSurface(
                             onConnectRomm = { url, user, pass, token, mode ->
                                 onSettingsEvent(SettingsUiEvent.SaveRommConfig(url, user, pass, token, mode))
                             },
+                            loginBusy = settingsUiState.rommLoginBusy,
+                            loginError = settingsUiState.rommLoginError,
+                            loginFailedSlots = settingsUiState.rommLoginFailedSlots,
+                            loginErrorFocusSlot = settingsUiState.rommLoginFocusSlot,
+                            loginErrorPulse = settingsUiState.rommLoginErrorPulse,
                             onLoginFocusSlotChange = rommActions.onLoginFocusSlotChange,
                             onAuthModeChange = rommActions.onAuthModeChange,
                             onPrioritizeVisibleCovers = rommActions.onPrioritizeVisibleCovers,
@@ -1083,6 +1089,11 @@ fun PrimaryLauncherSurface(
                             onConnectRa = { user, key ->
                                 onSettingsEvent(SettingsUiEvent.SaveRaConfig(user, key))
                             },
+                            loginBusy = settingsUiState.raLoginBusy,
+                            loginError = settingsUiState.raLoginError,
+                            loginFailedSlots = settingsUiState.raLoginFailedSlots,
+                            loginErrorFocusSlot = settingsUiState.raLoginFocusSlot,
+                            loginErrorPulse = settingsUiState.raLoginErrorPulse,
                             onLoginFocusSlotChange = raActions.onLoginFocusSlotChange,
                             onSelectTab = raActions.onSelectTab,
                             onOpenGameChecklist = raActions.onOpenGameChecklist,
@@ -1488,12 +1499,16 @@ fun PrimaryLauncherSurface(
                 onStepDensity = shellActions.onStepQuickDensity,
                 onStepSort = shellActions.onStepQuickSort,
                 themeLabel = qsPrefs.themePack.displayName,
-                onStepTheme = shellActions.onStepQuickTheme
+                onStepTheme = shellActions.onStepQuickTheme,
+                showDevAllConsolesToggle = qsPrefs.developerModeUnlocked,
+                devShowAllConsolesEnabled = qsPrefs.effectiveDevShowAllConsoles,
+                onToggleDevShowAllConsoles = shellActions.onToggleDevShowAllConsoles
             )
             LaunchedEffect(
                 qsIsLibraryOrRomm,
                 qsInDetail,
                 qsDensityLabel != null,
+                qsPrefs.developerModeUnlocked,
                 activeHub
             ) {
                 shellActions.onSyncQuickPanelContext(quickSettingsLibraryContext.toCoordinatorContext())

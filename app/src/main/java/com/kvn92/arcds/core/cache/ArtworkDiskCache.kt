@@ -291,6 +291,58 @@ class ArtworkDiskCache(
         return null
     }
 
+    /**
+     * Checks ES-DE `videos/` folders for local gameplay video snaps matching `romStem`
+     * across `.mp4`, `.webm`, `.m4v`, and `.mkv` (case-insensitive fallback).
+     */
+    fun findExistingEsdeVideo(
+        esdeSystem: String,
+        romStem: String,
+        extraMediaRoots: List<File> = emptyList()
+    ): String? {
+        val safeSystem = ArtworkKeyMapper.sanitizeSegment(esdeSystem).lowercase()
+        val safeStem = ArtworkKeyMapper.sanitizeEsdeFileName(romStem)
+        if (safeSystem.isBlank() || safeStem.isBlank()) return null
+        val stemLower = safeStem.lowercase()
+        val videoExts = listOf("mp4", "webm", "m4v", "mkv")
+        val target = storageManager.resolveEffectiveGameArtTarget(cachedCustomArtFolderUri)
+
+        fun matchVideoInDir(root: File): File? {
+            val dir = File(File(root, safeSystem), AppStorageLayout.ESDE_MEDIA_VIDEOS)
+            if (!dir.isDirectory) return null
+            for (ext in videoExts) {
+                val exact = File(dir, "$safeStem.$ext")
+                if (exact.isFile && exact.length() > 0L) return exact
+            }
+            val children = dir.listFiles() ?: return null
+            return children.firstOrNull { file ->
+                if (!file.isFile || file.length() <= 0L) return@firstOrNull false
+                val name = file.name
+                val dot = name.lastIndexOf('.')
+                if (dot <= 0) return@firstOrNull false
+                val base = name.substring(0, dot).lowercase()
+                val ext = name.substring(dot + 1).lowercase()
+                base == stemLower && ext in videoExts
+            }
+        }
+
+        val primaryHit = when (target) {
+            is ResolvedArtTarget.SafTree -> {
+                val listing = getSafFolderIndex(target.treeUri, safeSystem, AppStorageLayout.ESDE_MEDIA_VIDEOS)
+                listing[stemLower]
+            }
+            is ResolvedArtTarget.DirectDir -> matchVideoInDir(target.dir)?.let { StorageUriUtils.fileToUriString(it) }
+            is ResolvedArtTarget.AppPrivateFallback -> matchVideoInDir(target.dir)?.let { StorageUriUtils.fileToUriString(it) }
+        }
+        if (primaryHit != null) return primaryHit
+
+        for (extraDir in extraMediaRoots) {
+            val extraHit = matchVideoInDir(extraDir)?.let { StorageUriUtils.fileToUriString(it) }
+            if (extraHit != null) return extraHit
+        }
+        return null
+    }
+
     fun getCachedUri(cacheKey: String): String? {
         val slot = ArtworkKeyMapper.map(cacheKey)
         val target = storageManager.resolveEffectiveGameArtTarget(cachedCustomArtFolderUri)

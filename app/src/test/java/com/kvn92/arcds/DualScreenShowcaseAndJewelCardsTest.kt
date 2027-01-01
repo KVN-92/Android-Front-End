@@ -144,7 +144,7 @@ class DualScreenShowcaseAndJewelCardsTest {
             consoleId = "gba"
         )
         assertEquals(CompanionPrimaryMedia.ConsoleEmblem("gba"), emblemFallback)
-        assertEquals(400L, CompanionShowcaseLogic.VIDEO_SETTLE_DELAY_MS)
+        assertEquals(2_000L, CompanionShowcaseLogic.VIDEO_SETTLE_DELAY_MS)
         assertEquals(2, SplitLeftPaneMode.entries.size)
     }
 

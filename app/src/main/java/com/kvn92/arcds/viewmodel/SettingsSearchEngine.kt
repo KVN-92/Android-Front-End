@@ -106,6 +106,10 @@ object SettingsSearchEngine {
         SettingsRow.DEV_DUAL_SCREEN_SIMULATOR to AliasEntry(
             keywords = listOf("portrait simulator", "clamshell test", "virtual controller", "simulated dual"),
             hint = "Portrait Dual-Screen Clamshell Simulator"
+        ),
+        SettingsRow.DEVELOPER_SHOW_ALL_CONSOLES to AliasEntry(
+            keywords = listOf("all consoles", "test consoles", "testing", "55 consoles", "empty consoles", "folder art"),
+            hint = "Show all 55 catalog consoles for testing"
         )
     )
 

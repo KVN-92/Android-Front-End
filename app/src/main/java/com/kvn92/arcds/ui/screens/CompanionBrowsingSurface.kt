@@ -478,6 +478,7 @@ private fun CompanionCoverFlowExpansion(
             data = data,
             reduceMotion = reduceMotion,
             isFullScreenShowcase = true,
+            hideLogoHeader = true,
             transitionAxis = ConsoleDetailsTransitionAxis.HORIZONTAL,
             transitionDirection = travelDirection,
             debounceRapidChanges = true,

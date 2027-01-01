@@ -30,6 +30,19 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
+ * Pure-Kotlin policy governing when Display 1 keeps FLAG_NOT_FOCUSABLE.
+ * While the launcher is foreground and the console keyboard is closed, allowing Display 1
+ * focusability lets CompanionActivity forward stray gamepad events if Android directs focus
+ * to the secondary screen after sleep/wake. External games and the soft keyboard keep it off.
+ */
+object CompanionFocusabilityPolicy {
+    fun shouldSetNotFocusableFlag(
+        isLauncherInForeground: Boolean,
+        isConsoleKeyboardOpen: Boolean
+    ): Boolean = !isLauncherInForeground || isConsoleKeyboardOpen
+}
+
+/**
  * Dedicated secondary-display Companion Activity launched in its own taskAffinity
  * so Screen 2 stays visible even when a game or app opens on Screen 1.
  */
@@ -101,9 +114,31 @@ class CompanionActivity : ComponentActivity() {
             }
         }
 
-        // Always keep Screen 2 non-focusable so Display 1 never steals gamepad or Home input focus
-        // away from Display 0 across sleep/wake cycles (touch interaction on Screen 2 stays fully active).
-        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        // Dynamically toggle FLAG_NOT_FOCUSABLE so Display 1 can still forward gamepad events
+        // when the launcher is active and the keyboard is closed, while staying non-focusable
+        // during external games or touch-keyboard entry.
+        lifecycleScope.launch {
+            combine(
+                container.sessionCoordinator.isLauncherInForeground,
+                container.consoleKeyboardController.state
+                    .map { it.isOpen }
+                    .distinctUntilChanged()
+            ) { isLauncherForeground, isKeyboardOpen ->
+                CompanionFocusabilityPolicy.shouldSetNotFocusableFlag(
+                    isLauncherInForeground = isLauncherForeground,
+                    isConsoleKeyboardOpen = isKeyboardOpen
+                )
+            }.distinctUntilChanged().collect { setNotFocusable ->
+                runCatching {
+                    val currentlySet = (window.attributes.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0
+                    if (setNotFocusable && !currentlySet) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                    } else if (!setNotFocusable && currentlySet) {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                    }
+                }
+            }
+        }
 
         lifecycleScope.launch {
             container.dualScreenEngine.state.collect { state ->
@@ -221,6 +256,7 @@ class CompanionActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        container.dualScreenEngine.onCompanionWindowFocusChanged(hasFocus)
         container.developerTelemetryHub.updateDualScreenDebugState(
             event = if (hasFocus) "COMPANION_FOCUS_GAINED" else "COMPANION_FOCUS_LOST",
             companionDisplayId = resolveCurrentDisplayId(),
@@ -234,6 +270,7 @@ class CompanionActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        container.dualScreenEngine.onCompanionWindowFocusChanged(false)
         container.developerTelemetryHub.watchForLeak(this, "CompanionActivity")
         container.dualScreenEngine.onCompanionActivityStopped(resolveCurrentDisplayId())
         container.inputRouter.cancelAxisRepeat()

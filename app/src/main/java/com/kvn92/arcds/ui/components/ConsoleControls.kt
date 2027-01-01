@@ -881,7 +881,8 @@ fun ConsoleDarkTextField(
     keyboardMode: com.kvn92.arcds.viewmodel.ConsoleKeyboardInputMode =
         com.kvn92.arcds.viewmodel.ConsoleKeyboardInputMode.GENERAL,
     autoOpenOnMount: Boolean = false,
-    openKeyboardPulse: Long = 0L
+    openKeyboardPulse: Long = 0L,
+    isError: Boolean = false
 ) {
     val theme = LocalConsoleTheme.current
     val keyboardController = LocalConsoleKeyboard.current
@@ -1016,6 +1017,7 @@ fun ConsoleDarkTextField(
     }
 
     val wellBg = when {
+        isError -> LauncherColors.StatusRed.copy(alpha = 0.08f)
         controllerFocused && !isEditingThisField -> accentColor.copy(alpha = 0.10f)
         theme.isOled -> Color(0xFF07090D)
         else -> theme.backgroundElevated.copy(alpha = 0.92f)
@@ -1060,8 +1062,12 @@ fun ConsoleDarkTextField(
             .clip(ConsolePlateShapes.Control)
             .background(wellBg)
             .border(
-                width = if (isHighlighted) 2.dp else 1.dp,
-                color = if (isHighlighted) accentColor else theme.glassBorder,
+                width = if (isHighlighted || isError) 2.dp else 1.dp,
+                color = when {
+                    isError -> LauncherColors.StatusRed
+                    isHighlighted -> accentColor
+                    else -> theme.glassBorder
+                },
                 shape = ConsolePlateShapes.Control
             )
             .consoleClickable {
@@ -1277,7 +1283,8 @@ fun ConsoleActionPillButton(
 fun ConsoleHairlineDivider(
     modifier: Modifier = Modifier,
     insetStart: Dp = 0.dp,
-    insetEnd: Dp = 0.dp
+    insetEnd: Dp = 0.dp,
+    color: Color? = null
 ) {
     val theme = LocalConsoleTheme.current
     Box(
@@ -1285,7 +1292,7 @@ fun ConsoleHairlineDivider(
             .fillMaxWidth()
             .padding(start = insetStart, end = insetEnd)
             .height(1.dp)
-            .background(theme.hairlineBorder)
+            .background(color ?: theme.hairlineBorder)
     )
 }
 

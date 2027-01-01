@@ -153,7 +153,7 @@ object CompanionShowcaseLogic {
     const val TOP_LEFT_MEDIA_WEIGHT: Float = 0.54f
     const val TOP_RIGHT_META_WEIGHT: Float = 0.46f
 
-    const val VIDEO_SETTLE_DELAY_MS: Long = 400L
+    const val VIDEO_SETTLE_DELAY_MS: Long = 2_000L
     const val MARQUEE_TOP_PAUSE_MS: Long = 2200L
     const val MARQUEE_BOTTOM_PAUSE_MS: Long = 2000L
     const val MARQUEE_SPEED_DP_PER_SEC: Float = 18f
@@ -357,7 +357,7 @@ private fun CompanionMediaPreviewFrame(
     val frameShape = RoundedCornerShape(14.dp)
 
     val effectiveDisableAutoPlay = disableAutoPlay || !perfConfig.videoAutoPlayAllowed
-    val effectiveSettleDelayMs = perfConfig.videoSettleDelayMs.coerceAtLeast(250L)
+    val effectiveSettleDelayMs = maxOf(perfConfig.videoSettleDelayMs, CompanionShowcaseLogic.VIDEO_SETTLE_DELAY_MS)
 
     val primaryMedia = remember(videoUri, screenshotUrl, heroArtUrl, consoleId) {
         CompanionShowcaseLogic.resolvePrimaryMedia(
@@ -642,6 +642,116 @@ private fun CompanionMediaPreviewFrame(
                     ),
                     color = LauncherColors.TextPrimary,
                     maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Reusable 2-second idle muted looping video overlay shared between Dual-Screen Screen 2
+ * and Single-Screen preview panes. Displays nothing until the game settles idle for at least
+ * [CompanionShowcaseLogic.VIDEO_SETTLE_DELAY_MS] (2s), then crossfades in muted with tap-to-unmute.
+ */
+@Composable
+fun IdleGameVideoPreviewLayer(
+    gameKey: String,
+    title: String,
+    videoUri: String,
+    accent: Color,
+    disableAutoPlay: Boolean,
+    modifier: Modifier = Modifier,
+    fallbackTargetName: String = "BOX_ART"
+) {
+    val context = LocalContext.current
+    val perfConfig = com.kvn92.arcds.ui.theme.LocalPerformanceConfig.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val effectiveDisableAutoPlay = disableAutoPlay || !perfConfig.videoAutoPlayAllowed
+    val effectiveSettleDelayMs = maxOf(perfConfig.videoSettleDelayMs, CompanionShowcaseLogic.VIDEO_SETTLE_DELAY_MS)
+
+    var videoFailed by remember(gameKey, videoUri) { mutableStateOf(false) }
+    var videoSettled by remember(gameKey, videoUri, effectiveDisableAutoPlay) { mutableStateOf(false) }
+    var isVideoRendering by remember(gameKey, videoUri) { mutableStateOf(false) }
+    var isMuted by remember(gameKey, videoUri) { mutableStateOf(true) }
+    var isLifecycleResumed by remember { mutableStateOf(true) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isLifecycleResumed = true
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP -> isLifecycleResumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(videoUri, effectiveDisableAutoPlay, isLifecycleResumed, effectiveSettleDelayMs) {
+        videoSettled = false
+        isVideoRendering = false
+        if (!effectiveDisableAutoPlay && !videoFailed && isLifecycleResumed && videoUri.isNotBlank()) {
+            delay(effectiveSettleDelayMs)
+            videoSettled = true
+        }
+    }
+
+    val videoAlpha by animateFloatAsState(
+        targetValue = if (videoSettled && isVideoRendering && !videoFailed) 1f else 0f,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "idleGameVideoFadeIn"
+    )
+
+    if (videoFailed || effectiveDisableAutoPlay || !videoSettled || !isLifecycleResumed) return
+
+    val telemetryHub = remember(context) {
+        (context.applicationContext as? ArcDsApp)?.container?.developerTelemetryHub
+    }
+
+    Box(
+        modifier = modifier.clickable(
+            onClickLabel = stringResource(
+                if (isMuted) R.string.companion_preview_unmute else R.string.companion_preview_mute
+            ),
+            onClick = { isMuted = !isMuted }
+        )
+    ) {
+        CompanionTextureVideoPlayer(
+            gameTitle = title,
+            videoUri = videoUri,
+            isMuted = isMuted,
+            telemetryHub = telemetryHub,
+            fallbackTargetName = fallbackTargetName,
+            onRenderingStarted = { isVideoRendering = true },
+            onError = {
+                isVideoRendering = false
+                videoFailed = true
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(videoAlpha)
+                .testTag("idle_game_video_surface")
+        )
+        if (isVideoRendering) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .clip(ConsolePlateShapes.Badge)
+                    .background(Color.Black.copy(alpha = 0.66f))
+                    .border(
+                        width = 1.dp,
+                        color = if (isMuted) Color.White.copy(alpha = 0.24f) else accent.copy(alpha = 0.8f),
+                        shape = ConsolePlateShapes.Badge
+                    )
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
+            ) {
+                Icon(
+                    imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = if (isMuted) "Muted" else "Sound On",
+                    tint = if (isMuted) LauncherColors.TextSecondary else accent,
+                    modifier = Modifier.size(12.dp)
                 )
             }
         }

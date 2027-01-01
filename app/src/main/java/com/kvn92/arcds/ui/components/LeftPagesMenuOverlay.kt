@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -373,15 +374,8 @@ fun LeftPagesMenuOverlay(
 
     val bladeBow = SIDE_BLADE_CURVE_BOW_DP
     val bladeShape = remember { LeftCurvedGuideBladeShape(bladeBow) }
-    val bladeBgTop = when {
-        isOled -> Color(0xF505070C)
-        isLight -> Color(0xF7F8FAFC)
-        else -> Color(0xF20C111C)
-    }
-    val bladeBgBottom = when {
-        isOled -> Color(0xF7020306)
-        isLight -> Color(0xF7EEF2F8)
-        else -> Color(0xF4080C15)
+    val bladeTokens = remember(theme.themePack, dynamicAccent) {
+        FrostedBladeVisualTokens.forTheme(theme, dynamicAccent)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -478,25 +472,21 @@ fun LeftPagesMenuOverlay(
             }
         }
 
-        // 2. Open / Confirming / Exiting Full-Height 45% Curved Left Blade
+        // 2. Open / Confirming / Exiting Full-Height 34% Frosted Concave Left Blade
         if (state.isVisible) {
             val openProgress = slideAnim.value
-            val scrimAlpha = (if (isLight) {
-                if (canLiveBlurStage) 0.20f else 0.30f
-            } else {
-                if (canLiveBlurStage) 0.46f else 0.64f
-            }) * openProgress
+            val scrimAlpha = bladeTokens.scrimAlpha * openProgress
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("left_pages_menu_overlay")
             ) {
-                // Soft dim scrim over uncovered 55% stage (tap outside dismisses)
+                // Soft dim scrim over uncovered stage (tap outside dismisses)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background((if (isLight) Color(0xFF0F172A) else Color.Black).copy(alpha = scrimAlpha))
+                        .background(bladeTokens.scrimColor.copy(alpha = scrimAlpha))
                         .then(
                             if (state.isPresenting) {
                                 Modifier.clickable(
@@ -511,25 +501,26 @@ fun LeftPagesMenuOverlay(
                         .testTag("left_pages_menu_scrim")
                 )
 
-                // 45% full-height left blade with sweeping 15dp inward concave right curve
+                // 34% full-height frosted left blade with sweeping 30dp inward concave right curve
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .fillMaxHeight()
                         .fillMaxWidth(SIDE_BLADE_OPEN_WIDTH_FRACTION)
+                        .widthIn(min = SIDE_BLADE_MIN_WIDTH_DP)
                         .graphicsLayer {
                             translationX = -size.width * (1f - slideAnim.value)
                         }
                         .clip(bladeShape)
-                        .background(Brush.verticalGradient(listOf(bladeBgTop, bladeBgBottom)))
+                        .background(Brush.verticalGradient(listOf(bladeTokens.fillTop, bladeTokens.fillBottom)))
                         .drawWithContent {
                             drawRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        dynamicAccent.copy(alpha = if (isLight) 0.14f else 0.20f),
+                                        bladeTokens.outerGlow,
                                         Color.Transparent
                                     ),
-                                    center = Offset(size.width * 0.28f, size.height * 0.50f),
+                                    center = Offset(size.width * 0.24f, size.height * 0.50f),
                                     radius = maxOf(size.width, size.height) * 0.72f
                                 )
                             )
@@ -538,7 +529,8 @@ fun LeftPagesMenuOverlay(
                                 bowDp = bladeBow,
                                 accentColor = dynamicAccent,
                                 isLight = isLight,
-                                confirmFlash = confirmFlash
+                                confirmFlash = confirmFlash,
+                                tokens = bladeTokens
                             )
                         }
                         .clickable(
@@ -556,13 +548,13 @@ fun LeftPagesMenuOverlay(
                                     .union(WindowInsets.displayCutout)
                                     .only(WindowInsetsSides.Top + WindowInsetsSides.Start)
                             )
-                            .padding(start = 20.dp, end = 40.dp, top = 18.dp, bottom = 14.dp)
+                            .padding(end = 36.dp, top = 18.dp, bottom = 14.dp)
                     ) {
                         // Top unboxed ArcDS emblem + wordmark
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(bottom = 12.dp)
+                            modifier = Modifier.padding(start = 20.dp, bottom = 12.dp)
                         ) {
                             ArcDsBrandMark(
                                 size = 32.dp,
@@ -582,14 +574,17 @@ fun LeftPagesMenuOverlay(
                                 overflow = TextOverflow.Clip
                             )
                         }
-                        ConsoleHairlineDivider()
+                        ConsoleHairlineDivider(
+                            modifier = Modifier.padding(start = 20.dp),
+                            color = bladeTokens.dividerColor
+                        )
 
-                        // Vertically centered 5 open contoured page rows (zero 4-sided card boxes)
+                        // Vertically centered 5 open contoured page rows (flush far-left accent bar)
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                             horizontalAlignment = Alignment.Start
                         ) {
                             LeftPagesMenuLogic.ORDERED_HUBS.forEach { hub ->
@@ -617,7 +612,10 @@ fun LeftPagesMenuOverlay(
                             }
                         }
 
-                        ConsoleHairlineDivider()
+                        ConsoleHairlineDivider(
+                            modifier = Modifier.padding(start = 20.dp),
+                            color = bladeTokens.dividerColor
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // Docked system vitals footer (Wi-Fi, Bluetooth, Battery %, Clock)
@@ -628,7 +626,9 @@ fun LeftPagesMenuOverlay(
                             else -> theme.textSecondary
                         }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -695,7 +695,9 @@ fun LeftPagesMenuOverlay(
                         if (!isTouchOnlyMode) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -739,7 +741,7 @@ private fun LeftBladePageRow(
         label = "leftBladeRowFocus"
     )
     val flash = if (isConfirmingPulse) confirmFlash else 0f
-    val washAlpha = (if (isLight) 0.14f else 0.22f) * focusProgress + flash * 0.26f
+    val washAlpha = (if (isLight) 0.14f else 0.22f) * focusProgress + flash * 0.24f
     val titleColor = when {
         isActive -> theme.textStrong
         isCurrentActiveHub -> theme.textPrimary
@@ -759,8 +761,8 @@ private fun LeftBladePageRow(
             .background(
                 if (washAlpha > 0.005f) {
                     Brush.horizontalGradient(
-                        0.0f to accent.copy(alpha = washAlpha.coerceAtMost(0.55f)),
-                        0.76f to accent.copy(alpha = (washAlpha * 0.30f).coerceAtMost(0.28f)),
+                        0.0f to accent.copy(alpha = washAlpha.coerceAtMost(0.50f)),
+                        0.82f to accent.copy(alpha = (washAlpha * 0.36f).coerceAtMost(0.28f)),
                         1.0f to Color.Transparent
                     )
                 } else {
@@ -775,11 +777,11 @@ private fun LeftBladePageRow(
             .testTag("left_pages_card_${hub.name.lowercase()}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Signature vertical neon focus indicator bar
+        // Flush far-left 4dp vertical accent indicator bar matching reference design
         Box(
             modifier = Modifier
-                .width(3.5.dp)
-                .height((34f * focusProgress.coerceAtLeast(if (isCurrentActiveHub) 0.45f else 0f)).dp)
+                .width(4.dp)
+                .height((40f * focusProgress.coerceAtLeast(if (isCurrentActiveHub) 0.45f else 0f)).dp)
                 .background(
                     when {
                         isActive -> lerp(accent, Color.White, flash * 0.6f)
@@ -793,7 +795,7 @@ private fun LeftBladePageRow(
             centerProgress = 0f,
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
             mainContent = {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

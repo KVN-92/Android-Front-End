@@ -1,17 +1,27 @@
 package com.kvn92.arcds.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -20,6 +30,8 @@ import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import coil.size.Precision
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.sqrt
 
@@ -35,18 +47,18 @@ enum class GameClearLogoPreset(
     val slotHeightDp: Float
 ) {
     CAROUSEL_TOP_HORIZONTAL(
-        targetAreaDp2 = 12_800f,
-        minHeightDp = 42f,
-        maxHeightDp = 74f,
-        maxWidthDp = 360f,
-        slotHeightDp = 74f
+        targetAreaDp2 = 16_800f,
+        minHeightDp = 48f,
+        maxHeightDp = 86f,
+        maxWidthDp = 420f,
+        slotHeightDp = 86f
     ),
     CAROUSEL_TOP_VERTICAL(
-        targetAreaDp2 = 6_800f,
-        minHeightDp = 32f,
-        maxHeightDp = 54f,
-        maxWidthDp = 250f,
-        slotHeightDp = 54f
+        targetAreaDp2 = 8_200f,
+        minHeightDp = 36f,
+        maxHeightDp = 62f,
+        maxWidthDp = 276f,
+        slotHeightDp = 62f
     ),
     COMPANION_DOSSIER(
         targetAreaDp2 = 5_600f,
@@ -247,6 +259,158 @@ fun NormalizedGameClearLogo(
                     .size(width = logoW.dp, height = logoH.dp)
                     .then(if (!imageTestTag.isNullOrBlank()) Modifier.testTag(imageTestTag) else Modifier)
             )
+        }
+    }
+}
+
+/**
+ * Pure-Kotlin timing and gradient stop math for the slow top-to-bottom feathered curtain
+ * dissolve used on both Game Clear Logos and Console Top Logos above the carousel.
+ */
+object LogoCurtainMaskMath {
+    const val EXIT_DURATION_MS: Int = 460
+    const val ENTER_DURATION_MS: Int = 520
+    const val ENTER_DELAY_MS: Int = 70
+    const val FEATHER_FRACTION: Float = 0.28f
+
+    /**
+     * During exit (`progress` 0f -> 1f), returns the normalized Y position (0f..1f) of the
+     * opaque-to-transparent sweep edge moving slowly from top to bottom.
+     * Pixels ABOVE this edge fade away; pixels BELOW remain visible until the sweep clears them.
+     */
+    fun solveExitRevealTop(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return (-FEATHER_FRACTION) + p * (1f + FEATHER_FRACTION * 2f)
+    }
+
+    /**
+     * During enter (`progress` 0f -> 1f), returns the normalized Y position (0f..1f) of the
+     * visible-to-transparent reveal edge sweeping from top to bottom.
+     * Pixels ABOVE this edge are revealed; pixels BELOW wait for the curtain.
+     */
+    fun solveEnterRevealBottom(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return (-FEATHER_FRACTION) + p * (1f + FEATHER_FRACTION * 2f)
+    }
+}
+
+/**
+ * Renders a top carousel logo transitioning between items with a slow feathered top-to-bottom
+ * curtain dissolve (isolated from the 3D card stage so logo animation never recomposes cards).
+ */
+@Composable
+fun <T> TopToBottomCurtainLogoTransition(
+    targetKey: String,
+    targetState: T,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable (T) -> Unit
+) {
+    if (reduceMotion) {
+        Box(modifier = modifier, contentAlignment = contentAlignment) {
+            content(targetState)
+        }
+        return
+    }
+
+    var outgoingState by remember { mutableStateOf<Pair<String, T>?>(null) }
+    var activeState by remember { mutableStateOf(targetKey to targetState) }
+    val exitProgress = remember { Animatable(1f) }
+    val enterProgress = remember { Animatable(1f) }
+
+    LaunchedEffect(targetKey) {
+        if (targetKey == activeState.first) {
+            activeState = targetKey to targetState
+            return@LaunchedEffect
+        }
+        outgoingState = activeState
+        activeState = targetKey to targetState
+        exitProgress.snapTo(0f)
+        enterProgress.snapTo(0f)
+
+        val exitJob = launch {
+            exitProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = LogoCurtainMaskMath.EXIT_DURATION_MS,
+                    easing = FastOutSlowInEasing
+                )
+            )
+            outgoingState = null
+        }
+        val enterJob = launch {
+            delay(LogoCurtainMaskMath.ENTER_DELAY_MS.toLong())
+            enterProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = LogoCurtainMaskMath.ENTER_DURATION_MS,
+                    easing = FastOutSlowInEasing
+                )
+            )
+        }
+        exitJob.join()
+        enterJob.join()
+    }
+
+    // Keep active content updated when metadata changes under the same key.
+    if (targetKey == activeState.first && activeState.second !== targetState) {
+        activeState = targetKey to targetState
+    }
+
+    Box(modifier = modifier, contentAlignment = contentAlignment) {
+        val outgoing = outgoingState
+        if (outgoing != null && exitProgress.value < 0.999f) {
+            Box(
+                contentAlignment = contentAlignment,
+                modifier = Modifier
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        val edge = LogoCurtainMaskMath.solveExitRevealTop(exitProgress.value)
+                        val feather = LogoCurtainMaskMath.FEATHER_FRACTION
+                        val stop0 = (edge - feather * 0.5f).coerceIn(0f, 1f)
+                        val stop1 = (edge + feather * 0.5f).coerceIn(0f, 1f)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                stop0 to Color.Transparent,
+                                stop1 to Color.Black,
+                                1f to Color.Black
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+            ) {
+                content(outgoing.second)
+            }
+        }
+
+        Box(
+            contentAlignment = contentAlignment,
+            modifier = Modifier
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    val progress = enterProgress.value
+                    if (progress < 0.999f) {
+                        val edge = LogoCurtainMaskMath.solveEnterRevealBottom(progress)
+                        val feather = LogoCurtainMaskMath.FEATHER_FRACTION
+                        val stop0 = (edge - feather * 0.5f).coerceIn(0f, 1f)
+                        val stop1 = (edge + feather * 0.5f).coerceIn(0f, 1f)
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.Black,
+                                stop0 to Color.Black,
+                                stop1 to Color.Transparent,
+                                1f to Color.Transparent
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                }
+        ) {
+            content(activeState.second)
         }
     }
 }

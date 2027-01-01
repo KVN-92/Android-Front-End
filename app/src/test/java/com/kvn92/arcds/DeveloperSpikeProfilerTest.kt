@@ -292,7 +292,7 @@ class DeveloperSpikeProfilerTest {
     }
 
     @Test
-    fun developerSettingsCategoryExposesCondensedSevenRowsAndGroupedDiagnosticSheets() {
+    fun developerSettingsCategoryExposesCondensedEightRowsAndGroupedDiagnosticSheets() {
         assertEquals(
             SettingsSubSectionId.DEV_DIAGNOSTICS_SIMULATION,
             SettingsCategory.subSectionForRow(SettingsRow.DEVELOPER_VIEW_LOGS).id
@@ -306,6 +306,7 @@ class DeveloperSpikeProfilerTest {
             SettingsRow.DEVELOPER_VIEW_LOGS,
             SettingsRow.DEV_SPIKE_PROFILER,
             SettingsRow.DEV_DUAL_SCREEN_SIMULATOR,
+            SettingsRow.DEVELOPER_SHOW_ALL_CONSOLES,
             SettingsRow.DEV_SUBSYSTEM_TRACERS,
             SettingsRow.DEV_DEBUG_OVERLAYS,
             SettingsRow.DEV_MAINTENANCE_SUITE,

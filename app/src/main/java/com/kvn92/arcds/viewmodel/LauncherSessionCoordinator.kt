@@ -58,11 +58,12 @@ interface HubInputHandler {
 data class QuickPanelLibraryContext(
     val isAvailable: Boolean = false,
     val isInDetailView: Boolean = false,
-    val showDensityRow: Boolean = false
+    val showDensityRow: Boolean = false,
+    val showDevAllConsolesToggle: Boolean = false
 )
 
 /**
- * Focusable controls inside the Flush Full-Height Right Quick Settings Drawer (START).
+ * Focusable controls inside the Floating Curved Right Quick Settings Blade (START).
  * Single-column vertical list: Brightness & Volume sliders, context-aware View / Density / Sort
  * steppers (when on Library or RomM), and compact system toggle rows.
  */
@@ -78,6 +79,7 @@ enum class QuickSettingControl {
     MUTE_AUDIO,
     AUTO_BRIGHTNESS,
     HAPTICS,
+    DEV_SHOW_ALL_CONSOLES,
     ANDROID_SETTINGS
 }
 
@@ -105,6 +107,9 @@ object QuickSettingsGridModel {
         add(listOf(QuickSettingControl.MUTE_AUDIO))
         add(listOf(QuickSettingControl.AUTO_BRIGHTNESS))
         add(listOf(QuickSettingControl.HAPTICS))
+        if (libraryContext.showDevAllConsolesToggle) {
+            add(listOf(QuickSettingControl.DEV_SHOW_ALL_CONSOLES))
+        }
         add(listOf(QuickSettingControl.ANDROID_SETTINGS))
     }
 
@@ -328,6 +333,9 @@ class LauncherSessionCoordinator(
 
     private val _toggleHapticsRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val toggleHapticsRequests: SharedFlow<Unit> = _toggleHapticsRequests.asSharedFlow()
+
+    private val _toggleDevShowAllConsolesRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val toggleDevShowAllConsolesRequests: SharedFlow<Unit> = _toggleDevShowAllConsolesRequests.asSharedFlow()
 
     private val _cycleQuickViewRequests = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
     val cycleQuickViewRequests: SharedFlow<Boolean> = _cycleQuickViewRequests.asSharedFlow()
@@ -1702,6 +1710,7 @@ class LauncherSessionCoordinator(
                     QuickSettingControl.MUTE_AUDIO -> systemBridge.toggleMediaMute()
                     QuickSettingControl.AUTO_BRIGHTNESS -> systemBridge.toggleAutoBrightness()
                     QuickSettingControl.HAPTICS -> _toggleHapticsRequests.tryEmit(Unit)
+                    QuickSettingControl.DEV_SHOW_ALL_CONSOLES -> _toggleDevShowAllConsolesRequests.tryEmit(Unit)
                     QuickSettingControl.ANDROID_SETTINGS -> {
                         setQuickPanelOpen(false)
                         systemBridge.openSystemSettings()

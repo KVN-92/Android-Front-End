@@ -108,8 +108,16 @@ fun BoundPrimarySurface(
         secondaryViewModelsReady = true
     }
 
+    val livePrefsSnapshot by remember(container) {
+        container.preferencesDataSource.preferencesFlow
+    }.collectAsStateWithLifecycle(initialValue = com.kvn92.arcds.data.local.LauncherPreferences())
+
     val libraryState by container.libraryViewModel.uiState.collectAsStateWithLifecycle()
-    val settingsState by container.settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val settingsState = if (secondaryViewModelsReady || activeHub == LauncherHub.SETTINGS || isQuickPanelOpen) {
+        container.settingsViewModel.uiState.collectAsStateWithLifecycle().value
+    } else {
+        com.kvn92.arcds.viewmodel.SettingsUiState(preferences = livePrefsSnapshot)
+    }
     val appsState = if (secondaryViewModelsReady || appDrawerState.isOpen) {
         container.appsViewModel.uiState.collectAsStateWithLifecycle().value
     } else {
@@ -136,8 +144,16 @@ fun BoundPrimarySurface(
         com.kvn92.arcds.viewmodel.CompanionUiState()
     }
     val controllerPresence by container.controllerPresenceMonitor.state.collectAsStateWithLifecycle()
-    val pendingShizukuReturnClose by container.shizukuController.pendingReturnClose.collectAsStateWithLifecycle()
-    val shizukuRebootReminder by container.shizukuController.rebootReminder.collectAsStateWithLifecycle()
+    val pendingShizukuReturnClose = if (secondaryViewModelsReady) {
+        container.shizukuController.pendingReturnClose.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
+    val shizukuRebootReminder = if (secondaryViewModelsReady) {
+        container.shizukuController.rebootReminder.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
 
     val shellActions = remember(container) {
         PrimaryShellActions(
@@ -175,12 +191,13 @@ fun BoundPrimarySurface(
             },
             onToggleMute = { container.systemBridge.toggleMediaMute() },
             onToggleAutoBrightness = { container.systemBridge.toggleAutoBrightness() },
-            onToggleHaptics = container.settingsViewModel::toggleHaptics,
-            onToggleMenuSounds = container.settingsViewModel::toggleMenuSoundsQuick,
-            onToggleSwapScreens = container.settingsViewModel::toggleSwapDisplays,
-            onBrightnessChange = container.systemBridge::setBrightnessFraction,
+            onToggleHaptics = { container.settingsViewModel.toggleHaptics() },
+            onToggleDevShowAllConsoles = { container.settingsViewModel.toggleDevShowAllConsoles() },
+            onToggleMenuSounds = { container.settingsViewModel.toggleMenuSoundsQuick() },
+            onToggleSwapScreens = { container.settingsViewModel.toggleSwapDisplays() },
+            onBrightnessChange = { container.systemBridge.setBrightnessFraction(it) },
             onRequestBrightnessPermission = { container.systemBridge.openWriteSettingsPermission() },
-            onVolumeChange = container.systemBridge::setMediaVolumeFraction,
+            onVolumeChange = { container.systemBridge.setMediaVolumeFraction(it) },
             onOpenSystemSettings = { container.systemBridge.openSystemSettings() },
             onFloatingPromptAction = { button ->
                 FloatingPromptOrder.commandForSlot(button)?.let { cmd ->
@@ -191,7 +208,7 @@ fun BoundPrimarySurface(
             whatsNewCommandEvents = container.sessionCoordinator.whatsNewCommandEvents,
             pagesMenuSoundEvents = container.sessionCoordinator.pagesMenuSoundEvents,
             descriptionScrollEvents = container.sessionCoordinator.descriptionScrollEvents,
-            onShizukuAutoGrantAll = container.settingsViewModel::autoGrantPermissionsViaShizuku,
+            onShizukuAutoGrantAll = { container.settingsViewModel.autoGrantPermissionsViaShizuku() },
             onCancelShizukuReturnClose = {
                 container.shizukuController.cancelPendingReturnAutoClose(notifyUser = true)
             },
@@ -199,7 +216,7 @@ fun BoundPrimarySurface(
                 container.shizukuController.dismissRebootReminder()
                 container.settingsViewModel.openShizukuApp()
             },
-            onDismissShizukuRebootReminder = container.shizukuController::dismissRebootReminder,
+            onDismissShizukuRebootReminder = { container.shizukuController.dismissRebootReminder() },
             onStepQuickView = { forward ->
                 val hub = container.sessionCoordinator.activeHub.value
                 val inDetail = when (hub) {

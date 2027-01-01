@@ -292,6 +292,17 @@ fun ArcDsWordmark(
  * In Dual-Screen mode Screen 1 illuminates the upper prism arc + wordmark while Screen 2
  * illuminates the synchronized lower prism arc + subtle cyan sweep.
  */
+/**
+ * Pure-Kotlin cold boot reveal timing constants (420ms total vs 860ms previously).
+ */
+object BootRevealTiming {
+    const val HOLD_MS: Long = 240L
+    const val FADE_OUT_MS: Long = 180L
+    const val ENTER_FADE_MS: Int = 180
+    const val SCALE_MS: Int = 240
+    const val TOTAL_MS: Long = HOLD_MS + FADE_OUT_MS
+}
+
 @Composable
 fun ArcDsBootRevealOverlay(
     isPrimaryDisplay: Boolean,
@@ -309,9 +320,9 @@ fun ArcDsBootRevealOverlay(
             return@LaunchedEffect
         }
         phase = 1
-        delay(620L)
+        delay(BootRevealTiming.HOLD_MS)
         phase = 2
-        delay(240L)
+        delay(BootRevealTiming.FADE_OUT_MS)
         if (isPrimaryDisplay) onFinished()
     }
 
@@ -322,14 +333,14 @@ fun ArcDsBootRevealOverlay(
             else -> 0f
         },
         animationSpec = tween(
-            durationMillis = if (phase == 2) 230 else 320,
+            durationMillis = if (phase == 2) BootRevealTiming.FADE_OUT_MS.toInt() else BootRevealTiming.ENTER_FADE_MS,
             easing = FastOutSlowInEasing
         ),
         label = "arcdsBootRevealAlpha"
     )
     val scale by animateFloatAsState(
-        targetValue = if (phase >= 1) 1f else 0.92f,
-        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        targetValue = if (phase >= 1) 1f else 0.94f,
+        animationSpec = tween(durationMillis = BootRevealTiming.SCALE_MS, easing = FastOutSlowInEasing),
         label = "arcdsBootRevealScale"
     )
 

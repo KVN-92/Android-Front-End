@@ -180,8 +180,12 @@ data class LauncherPreferences(
     val refreshRateLockMode: RefreshRateLockMode = RefreshRateLockMode.AUTO_60_PLUS,
     val seamlessAutoCloseEmulatorsOnSwitch: Boolean = false,
     val lastAppliedOptimizationPatchVersion: Int = 0,
-    val developerModeUnlocked: Boolean = false
+    val developerModeUnlocked: Boolean = false,
+    val devShowAllConsoles: Boolean = false
 ) {
+    val effectiveDevShowAllConsoles: Boolean
+        get() = developerModeUnlocked && devShowAllConsoles
+
     val controllerLayout: ControllerLayoutPreset
         get() = ControllerLayoutPreset.resolve(buttonGlyphStyle, swapFaceButtons)
 
@@ -443,6 +447,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val SEAMLESS_AUTO_CLOSE_EMULATORS = booleanPreferencesKey("seamless_auto_close_emulators")
         val LAST_APPLIED_OPT_PATCH_VERSION = intPreferencesKey("last_applied_opt_patch_version")
         val DEVELOPER_MODE_UNLOCKED = booleanPreferencesKey("developer_mode_unlocked")
+        val DEV_SHOW_ALL_CONSOLES = booleanPreferencesKey("dev_show_all_consoles")
         val LAUNCHBOX_SCRAPER_CONFIG_JSON = stringPreferencesKey("launchbox_scraper_config_json")
         val LAUNCHBOX_LAST_SYNC_EPOCH_MS = longPreferencesKey("launchbox_last_sync_epoch_ms")
         val LAUNCHBOX_INDEXED_GAMES_COUNT = intPreferencesKey("launchbox_indexed_games_count")
@@ -714,7 +719,8 @@ class LauncherPreferencesDataSource(context: Context) {
                 ),
                 seamlessAutoCloseEmulatorsOnSwitch = prefs[Keys.SEAMLESS_AUTO_CLOSE_EMULATORS] ?: false,
                 lastAppliedOptimizationPatchVersion = prefs[Keys.LAST_APPLIED_OPT_PATCH_VERSION] ?: 0,
-                developerModeUnlocked = prefs[Keys.DEVELOPER_MODE_UNLOCKED] ?: false
+                developerModeUnlocked = prefs[Keys.DEVELOPER_MODE_UNLOCKED] ?: false,
+                devShowAllConsoles = prefs[Keys.DEV_SHOW_ALL_CONSOLES] ?: false
             )
         }
 
@@ -1570,12 +1576,22 @@ class LauncherPreferencesDataSource(context: Context) {
     }
 
     suspend fun setDeveloperModeUnlocked(unlocked: Boolean) {
-        dataStore.edit { it[Keys.DEVELOPER_MODE_UNLOCKED] = unlocked }
+        dataStore.edit { prefs ->
+            prefs[Keys.DEVELOPER_MODE_UNLOCKED] = unlocked
+            if (!unlocked) {
+                prefs[Keys.DEV_SHOW_ALL_CONSOLES] = false
+            }
+        }
+    }
+
+    suspend fun setDevShowAllConsoles(enabled: Boolean) {
+        dataStore.edit { it[Keys.DEV_SHOW_ALL_CONSOLES] = enabled }
     }
 
     suspend fun hideDeveloperOptionsAndResetDiagnostics() {
         dataStore.edit { prefs ->
             prefs[Keys.DEVELOPER_MODE_UNLOCKED] = false
+            prefs[Keys.DEV_SHOW_ALL_CONSOLES] = false
             prefs[Keys.DEV_SPIKE_PROFILER] = false
             prefs[Keys.DEV_TRACE_INPUT] = false
             prefs[Keys.DEV_TRACE_LAUNCH] = false

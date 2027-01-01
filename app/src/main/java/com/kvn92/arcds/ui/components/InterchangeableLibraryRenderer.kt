@@ -1553,7 +1553,7 @@ private fun ConsoleTileCard(
                 ColorFilter.tint(Color.Black.copy(alpha = if (theme.isLight) 0.18f else 0.44f), BlendMode.SrcIn)
             }
             val innerLiftScale by animateFloatAsState(
-                targetValue = if (isPopped && !reduceMotion) 1.04f else 1f,
+                targetValue = if (isPopped && !reduceMotion) 1.03f else 1f,
                 animationSpec = spring(dampingRatio = 0.64f, stiffness = 460f),
                 label = "console_tile_art_lift"
             )
@@ -1568,7 +1568,7 @@ private fun ConsoleTileCard(
                             .build()
                     }
                     val artScale = if (config.boxArtFitMode == BoxArtFitMode.FILL_CROP) ContentScale.Crop else ContentScale.Fit
-                    val artPad = if (config.boxArtFitMode == BoxArtFitMode.FIT_WHOLE) 4.dp else 0.dp
+                    val artPad = if (config.boxArtFitMode == BoxArtFitMode.FIT_WHOLE) 10.dp else 0.dp
                     Box(modifier = Modifier.fillMaxSize()) {
                         AsyncImage(
                             model = photoRequest,
@@ -1616,7 +1616,7 @@ private fun ConsoleTileCard(
                             colorFilter = hardwareShadowTint,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(4.dp)
+                                .padding(10.dp)
                                 .graphicsLayer {
                                     translationX = 1.5f * innerDensity
                                     translationY = 3.5f * innerDensity
@@ -1631,7 +1631,7 @@ private fun ConsoleTileCard(
                             colorFilter = unfocusedFilter,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(4.dp)
+                                .padding(10.dp)
                                 .graphicsLayer {
                                     scaleX = innerLiftScale
                                     scaleY = innerLiftScale
@@ -2809,6 +2809,19 @@ private fun GameMetadataPane(
                     }
                 } else {
                     MissingArtPlaceholder(game = game, accent = accent, fallbackStyle = config.missingArtFallback)
+                }
+                val resolvedVideoUri = game.videoUriOverride?.takeIf { it.isNotBlank() }
+                    ?: game.videoPreviewUrl?.takeIf { it.isNotBlank() }
+                if (!resolvedVideoUri.isNullOrBlank()) {
+                    IdleGameVideoPreviewLayer(
+                        gameKey = game.id,
+                        title = game.displayTitle,
+                        videoUri = resolvedVideoUri,
+                        accent = accent,
+                        disableAutoPlay = reduceMotion || com.kvn92.arcds.ui.theme.LocalBatterySaver.current,
+                        fallbackTargetName = if (!game.screenshotUrl.isNullOrBlank()) "SCREENSHOT" else "BOX_ART",
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
 

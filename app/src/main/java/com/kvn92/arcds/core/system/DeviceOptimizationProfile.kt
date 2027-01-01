@@ -84,16 +84,16 @@ enum class WallpaperPerformanceMode(
         description = "Follows your active handheld optimization profile automatically",
         targetBackdropFps = 30,
         videoAutoPlayAllowed = true,
-        videoSettleDelayMs = 400L,
+        videoSettleDelayMs = 2_000L,
         particleScale = 1.0f
     ),
     ULTRA_60FPS(
         displayName = "High (60 FPS Smooth)",
         shortLabel = "60 FPS",
-        description = "Full 60 FPS live backgrounds, crisp backdrops, and instant video previews",
+        description = "Full 60 FPS live backgrounds, crisp backdrops, and smooth 2s idle video previews",
         targetBackdropFps = 60,
         videoAutoPlayAllowed = true,
-        videoSettleDelayMs = 320L,
+        videoSettleDelayMs = 2_000L,
         particleScale = 1.0f
     ),
     BALANCED_30FPS(
@@ -102,7 +102,7 @@ enum class WallpaperPerformanceMode(
         description = "Caps live backgrounds at 30 FPS while keeping UI navigation locked at 60 FPS",
         targetBackdropFps = 30,
         videoAutoPlayAllowed = true,
-        videoSettleDelayMs = 450L,
+        videoSettleDelayMs = 2_000L,
         particleScale = 0.72f
     ),
     ECO_15FPS(
@@ -111,7 +111,7 @@ enum class WallpaperPerformanceMode(
         description = "Ultra-light 15 FPS backdrop pacing and delayed video previews to save GPU headroom",
         targetBackdropFps = 15,
         videoAutoPlayAllowed = true,
-        videoSettleDelayMs = 850L,
+        videoSettleDelayMs = 2_400L,
         particleScale = 0.45f
     ),
     STATIC_ONLY(
@@ -120,7 +120,7 @@ enum class WallpaperPerformanceMode(
         description = "Freezes live backgrounds and disables video autoplay for maximum 60 FPS scrolling headroom",
         targetBackdropFps = 0,
         videoAutoPlayAllowed = false,
-        videoSettleDelayMs = 1_200L,
+        videoSettleDelayMs = 2_400L,
         particleScale = 0.0f
     );
 
@@ -214,10 +214,10 @@ data class EffectiveOptimizationConfig(
     val backdropBloomsEnabled: Boolean = true,
     val backdropLowResDecode: Boolean = false,
     val videoAutoPlayAllowed: Boolean = true,
-    val videoSettleDelayMs: Long = 400L,
+    val videoSettleDelayMs: Long = 2_000L,
     val scraperParallelWorkers: Int = 6,
-    val coilMemoryCachePercent: Double = 0.20,
-    val coilDecodeParallelism: Int = 4,
+    val coilMemoryCachePercent: Double = 0.24,
+    val coilDecodeParallelism: Int = 6,
     val thumbnailPrebakeYieldMs: Long = 6L,
     val deviceSummary: String = "Android Handheld"
 ) {
@@ -390,9 +390,9 @@ object DeviceOptimizationResolver {
         var lowResDecode = effectiveTier == DeviceHardwareTier.LITE_HANDHELD
         var videoAutoPlay = effectiveTier != DeviceHardwareTier.LITE_HANDHELD
         var videoSettleMs = when (effectiveTier) {
-            DeviceHardwareTier.HIGH_END -> 360L
-            DeviceHardwareTier.BALANCED -> 480L
-            DeviceHardwareTier.LITE_HANDHELD -> 900L
+            DeviceHardwareTier.HIGH_END -> 2_000L
+            DeviceHardwareTier.BALANCED -> 2_000L
+            DeviceHardwareTier.LITE_HANDHELD -> 2_400L
         }
         val scraperWorkers = when (effectiveTier) {
             DeviceHardwareTier.HIGH_END -> 6
@@ -400,13 +400,13 @@ object DeviceOptimizationResolver {
             DeviceHardwareTier.LITE_HANDHELD -> 3
         }
         val coilPercent = when (effectiveTier) {
-            DeviceHardwareTier.HIGH_END -> 0.22
-            DeviceHardwareTier.BALANCED -> 0.16
-            DeviceHardwareTier.LITE_HANDHELD -> 0.10
+            DeviceHardwareTier.HIGH_END -> 0.24
+            DeviceHardwareTier.BALANCED -> 0.20
+            DeviceHardwareTier.LITE_HANDHELD -> 0.14
         }
         val coilParallel = when (effectiveTier) {
-            DeviceHardwareTier.HIGH_END -> 4
-            DeviceHardwareTier.BALANCED -> 3
+            DeviceHardwareTier.HIGH_END -> 6
+            DeviceHardwareTier.BALANCED -> 4
             DeviceHardwareTier.LITE_HANDHELD -> 2
         }
         val prebakeYieldMs = when (effectiveTier) {

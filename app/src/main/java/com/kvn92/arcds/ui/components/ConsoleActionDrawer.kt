@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -37,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -54,8 +57,8 @@ import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import com.kvn92.arcds.ui.theme.LocalReduceMotion
 
 /**
- * Reusable symmetrical right-side 35% full-height curved twin blade with open underline tabs
- * (`LB`/`RB`: Quick / Details) and box-free hairline-divided rows. Mirrors [LeftPagesMenuOverlay].
+ * Reusable floating rounded right-side 34% frosted curved blade with open underline tabs
+ * (`LB`/`RB`: Quick / Details) and box-free hairline-divided rows. Pairs with [LeftPagesMenuOverlay].
  */
 @Composable
 fun ConsoleRightActionDrawer(
@@ -72,19 +75,9 @@ fun ConsoleRightActionDrawer(
 ) {
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
-    val isOled = theme.isOled
-    val isLight = theme.isLight
-    val bladeBow = SIDE_BLADE_CURVE_BOW_DP
-    val bladeShape = remember { RightCurvedGuideBladeShape(bladeBow) }
-    val bladeBgTop = when {
-        isOled -> Color(0xF505070C)
-        isLight -> Color(0xF7F8FAFC)
-        else -> Color(0xF20C111C)
-    }
-    val bladeBgBottom = when {
-        isOled -> Color(0xF7020306)
-        isLight -> Color(0xF7EEF2F8)
-        else -> Color(0xF4080C15)
+    val bladeShape = remember { FloatingRightCurvedBladeShape() }
+    val tokens = remember(theme.themePack, accentColor) {
+        FrostedBladeVisualTokens.forTheme(theme, accentColor)
     }
     val slideAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
     LaunchedEffect(Unit, reduceMotion) {
@@ -96,45 +89,50 @@ fun ConsoleRightActionDrawer(
     }
 
     val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-        .only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End)
+        .only(WindowInsetsSides.End)
 
     val outerModifier = if (showScrim) {
-        val scrimAlpha = (if (isLight) 0.24f else 0.50f) * slideAnim.value
+        val scrimAlpha = tokens.scrimAlpha * slideAnim.value
         modifier
             .fillMaxSize()
-            .background((if (isLight) Color(0xFF0F172A) else Color.Black).copy(alpha = scrimAlpha))
+            .background(tokens.scrimColor.copy(alpha = scrimAlpha))
             .consoleClickable(onClick = onDismiss)
     } else {
         modifier.fillMaxSize()
     }
 
-    Box(modifier = outerModifier) {
+    BoxWithConstraints(modifier = outerModifier) {
+        val verticalInsetDp = (maxHeight * RIGHT_FLOATING_BLADE_VERTICAL_INSET_FRAC).coerceIn(14.dp, 40.dp)
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
+                .padding(vertical = verticalInsetDp)
                 .fillMaxHeight()
                 .fillMaxWidth(SIDE_BLADE_OPEN_WIDTH_FRACTION)
+                .widthIn(min = SIDE_BLADE_MIN_WIDTH_DP)
                 .graphicsLayer {
                     translationX = size.width * (1f - slideAnim.value)
                 }
+                .shadow(
+                    elevation = 16.dp,
+                    shape = bladeShape,
+                    ambientColor = tokens.scrimColor.copy(alpha = tokens.ambientShadowAlpha),
+                    spotColor = tokens.scrimColor.copy(alpha = tokens.ambientShadowAlpha)
+                )
                 .clip(bladeShape)
-                .background(Brush.verticalGradient(listOf(bladeBgTop, bladeBgBottom)))
+                .background(Brush.verticalGradient(listOf(tokens.fillTop, tokens.fillBottom)))
                 .drawWithContent {
                     drawRect(
                         brush = Brush.radialGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = if (isLight) 0.12f else 0.18f),
-                                Color.Transparent
-                            ),
+                            colors = listOf(tokens.outerGlow, Color.Transparent),
                             center = Offset(size.width * 0.72f, size.height * 0.50f),
                             radius = maxOf(size.width, size.height) * 0.72f
                         )
                     )
                     drawContent()
-                    drawRightGuideBladeRim(
-                        bowDp = bladeBow,
-                        accentColor = accentColor,
-                        isLight = isLight
+                    drawFloatingRightBladeRim(
+                        tokens = tokens,
+                        accentColor = accentColor
                     )
                 }
                 .pointerInput(onDismiss) {
@@ -153,7 +151,7 @@ fun ConsoleRightActionDrawer(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(safeInsets)
-                    .padding(start = 40.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
+                    .padding(start = 28.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Header
@@ -226,7 +224,7 @@ fun ConsoleRightActionDrawer(
 
                 // Unboxed bottom controller hint row
                 if (!showTouchCloseButton) {
-                    ConsoleHairlineDivider()
+                    ConsoleHairlineDivider(color = tokens.dividerColor)
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -295,8 +293,8 @@ fun DrawerSwitchRow(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    onLabel: String = "ON",
-    offLabel: String = "OFF"
+    @Suppress("UNUSED_PARAMETER") onLabel: String = "ON",
+    @Suppress("UNUSED_PARAMETER") offLabel: String = "OFF"
 ) {
     ConsoleOpenOptionRow(
         title = title,
@@ -307,12 +305,9 @@ fun DrawerSwitchRow(
         onClick = onToggle,
         modifier = modifier,
         trailing = {
-            ConsoleMechanicalSwitch(
+            ConsolePillSwitch(
                 checked = checked,
-                accentColor = accentColor,
-                onLabel = onLabel,
-                offLabel = offLabel,
-                compact = true
+                accentColor = accentColor
             )
         }
     )
@@ -339,7 +334,7 @@ fun DrawerStepperRow(
         onClick = onClick,
         modifier = modifier,
         trailing = {
-            ConsoleValueStepper(
+            ConsoleChevronStepper(
                 valueText = valueText,
                 focused = focused,
                 accentColor = accentColor,

@@ -226,6 +226,16 @@ data class SettingsUiState(
     val showSteamGridKeyDialog: Boolean = false,
     val showRommDialog: Boolean = false,
     val showRaDialog: Boolean = false,
+    val rommLoginBusy: Boolean = false,
+    val rommLoginError: String? = null,
+    val rommLoginFailedSlots: Set<RommLoginSlot> = emptySet(),
+    val rommLoginFocusSlot: RommLoginSlot? = null,
+    val rommLoginErrorPulse: Long = 0L,
+    val raLoginBusy: Boolean = false,
+    val raLoginError: String? = null,
+    val raLoginFailedSlots: Set<ServiceLoginFocusSlot> = emptySet(),
+    val raLoginFocusSlot: ServiceLoginFocusSlot? = null,
+    val raLoginErrorPulse: Long = 0L,
     val showScraperQueueModal: Boolean = false,
     val showLaunchBoxOptionsModal: Boolean = false,
     val showCreditsModal: Boolean = false,
@@ -2221,8 +2231,24 @@ class SettingsViewModel(
             SettingsRow.SHIZUKU_CONTROL -> openShizukuGuide()
 
             // 7. Services
-            SettingsRow.ROMM_SERVER -> _uiState.update { it.copy(showRommDialog = true) }
-            SettingsRow.RETRO_ACHIEVEMENTS -> _uiState.update { it.copy(showRaDialog = true) }
+            SettingsRow.ROMM_SERVER -> _uiState.update {
+                it.copy(
+                    showRommDialog = true,
+                    rommLoginBusy = false,
+                    rommLoginError = null,
+                    rommLoginFailedSlots = emptySet(),
+                    rommLoginFocusSlot = null
+                )
+            }
+            SettingsRow.RETRO_ACHIEVEMENTS -> _uiState.update {
+                it.copy(
+                    showRaDialog = true,
+                    raLoginBusy = false,
+                    raLoginError = null,
+                    raLoginFailedSlots = emptySet(),
+                    raLoginFocusSlot = null
+                )
+            }
 
             // 8. System
             SettingsRow.PERFORMANCE_MODE -> cyclePerformanceMode(forward = true)
@@ -2238,6 +2264,7 @@ class SettingsViewModel(
             }
             SettingsRow.DEV_SPIKE_PROFILER -> toggleDeveloperSpikeProfiler()
             SettingsRow.DEV_DUAL_SCREEN_SIMULATOR -> togglePortraitDualScreenSimulator()
+            SettingsRow.DEVELOPER_SHOW_ALL_CONSOLES -> toggleDevShowAllConsoles()
             SettingsRow.DEV_SUBSYSTEM_TRACERS -> openDeveloperGroupSheet(DeveloperGroupSheet.SUBSYSTEM_TRACERS)
             SettingsRow.DEV_DEBUG_OVERLAYS -> openDeveloperGroupSheet(DeveloperGroupSheet.DEBUG_OVERLAYS)
             SettingsRow.DEV_MAINTENANCE_SUITE -> openDeveloperGroupSheet(DeveloperGroupSheet.MAINTENANCE_SUITE)
@@ -3066,15 +3093,77 @@ class SettingsViewModel(
         val trimmedUrl = baseUrl.trim()
         val trimmedUser = username.trim()
         val trimmedToken = apiToken.trim()
-        _uiState.update { it.copy(showRommDialog = false) }
-        viewModelScope.launch {
-            preferencesDataSource.setRommConfig(
-                baseUrl = trimmedUrl,
-                username = trimmedUser,
-                password = password,
-                apiToken = trimmedToken,
-                authMode = authMode
+        val isClearAll = trimmedUrl.isEmpty() && trimmedUser.isEmpty() && password.isEmpty() && trimmedToken.isEmpty()
+        if (isClearAll) {
+            _uiState.update {
+                it.copy(
+                    showRommDialog = false,
+                    rommLoginBusy = false,
+                    rommLoginError = null,
+                    rommLoginFailedSlots = emptySet(),
+                    rommLoginFocusSlot = null
+                )
+            }
+            viewModelScope.launch {
+                preferencesDataSource.setRommConfig(
+                    baseUrl = "",
+                    username = "",
+                    password = "",
+                    apiToken = "",
+                    authMode = authMode
+                )
+                rommClient.configure(
+                    baseUrl = "",
+                    username = "",
+                    password = "",
+                    readOnlyApiToken = "",
+                    authMode = authMode
+                )
+                gameDao.deleteAllCloudGames()
+                _uiState.update { it.copy(rommStatus = "Cleared") }
+                coordinator.postMessage("RomM server configuration cleared.")
+            }
+            return
+        }
+
+        val validationFailure = ServiceLoginErrorClassifier.validateRommInputs(
+            baseUrl = trimmedUrl,
+            username = trimmedUser,
+            password = password,
+            apiToken = trimmedToken,
+            authMode = authMode
+        )
+        if (validationFailure != null) {
+            haptics.boundaryThud()
+            _uiState.update {
+                it.copy(
+                    rommLoginBusy = false,
+                    rommLoginError = validationFailure.message,
+                    rommLoginFailedSlots = validationFailure.failedSlots,
+                    rommLoginFocusSlot = validationFailure.focusSlot,
+                    rommLoginErrorPulse = it.rommLoginErrorPulse + 1L
+                )
+            }
+            return
+        }
+
+        val prevPrefs = _uiState.value.preferences
+        val prevUrl = prevPrefs.rommBaseUrl
+        val prevUser = prevPrefs.rommUsername
+        val prevPass = prevPrefs.rommPassword
+        val prevToken = prevPrefs.rommApiToken
+        val prevMode = prevPrefs.rommAuthMode
+
+        _uiState.update {
+            it.copy(
+                rommLoginBusy = true,
+                rommLoginError = null,
+                rommLoginFailedSlots = emptySet(),
+                rommLoginFocusSlot = null,
+                rommStatus = "Verifying connection..."
             )
+        }
+        viewModelScope.launch {
             rommClient.configure(
                 baseUrl = trimmedUrl,
                 username = trimmedUser,
@@ -3082,52 +3171,92 @@ class SettingsViewModel(
                 readOnlyApiToken = trimmedToken,
                 authMode = authMode
             )
-            if (trimmedUrl.isBlank()) {
-                gameDao.deleteAllCloudGames()
-                _uiState.update { it.copy(rommStatus = "Cleared") }
-                coordinator.postMessage("RomM server configuration cleared.")
-                return@launch
-            }
-            _uiState.update { it.copy(rommStatus = "Testing connection...") }
             val pingResult = rommClient.ping()
             val normalizedInput = com.kvn92.arcds.data.remote.impl.RommJsonParser.normalizeBaseUrl(trimmedUrl)
             val resolvedUrl = rommClient.resolvedBaseUrl()
             val schemeSwitched = !com.kvn92.arcds.data.remote.impl.RommJsonParser.hasExplicitScheme(trimmedUrl) &&
                 resolvedUrl.isNotBlank() &&
                 resolvedUrl != normalizedInput
-            if (schemeSwitched) {
-                preferencesDataSource.setRommConfig(
-                    baseUrl = resolvedUrl,
-                    username = trimmedUser,
-                    password = password,
-                    apiToken = trimmedToken,
-                    authMode = authMode
-                )
-            }
+            val finalUrl = if (schemeSwitched) resolvedUrl else trimmedUrl
             pingResult
                 .onSuccess {
-                    _uiState.update { it.copy(rommStatus = "Connected — syncing library...") }
+                    preferencesDataSource.setRommConfig(
+                        baseUrl = finalUrl,
+                        username = trimmedUser,
+                        password = password,
+                        apiToken = trimmedToken,
+                        authMode = authMode
+                    )
+                    _uiState.update {
+                        it.copy(
+                            showRommDialog = false,
+                            rommLoginBusy = false,
+                            rommLoginError = null,
+                            rommLoginFailedSlots = emptySet(),
+                            rommLoginFocusSlot = null,
+                            rommStatus = "Connected — syncing library..."
+                        )
+                    }
+                    haptics.confirm()
                     coordinator.postMessage("Connected to RomM server! Syncing library...")
                     syncRommLibrary()
                 }
                 .onFailure { err ->
-                    val msg = err.message ?: "Could not reach RomM server."
-                    developerLogRecorder?.recordError("RomM", msg, err)
-                    _uiState.update { it.copy(rommStatus = msg) }
-                    coordinator.postMessage(msg)
+                    // Roll back client credentials so unverified values never leak into requests.
+                    rommClient.configure(
+                        baseUrl = prevUrl,
+                        username = prevUser,
+                        password = prevPass,
+                        readOnlyApiToken = prevToken,
+                        authMode = prevMode
+                    )
+                    val failure = ServiceLoginErrorClassifier.classifyRommError(
+                        throwable = err,
+                        authMode = authMode,
+                        baseUrl = trimmedUrl
+                    )
+                    developerLogRecorder?.recordError("RomM", failure.message, err)
+                    haptics.boundaryThud()
+                    _uiState.update {
+                        it.copy(
+                            rommLoginBusy = false,
+                            rommLoginError = failure.message,
+                            rommLoginFailedSlots = failure.failedSlots,
+                            rommLoginFocusSlot = failure.focusSlot,
+                            rommLoginErrorPulse = it.rommLoginErrorPulse + 1L,
+                            rommStatus = failure.message
+                        )
+                    }
+                    coordinator.postMessage(failure.message)
                 }
         }
     }
 
     fun dismissRommDialog() {
-        _uiState.update { it.copy(showRommDialog = false) }
+        _uiState.update {
+            it.copy(
+                showRommDialog = false,
+                rommLoginBusy = false,
+                rommLoginError = null,
+                rommLoginFailedSlots = emptySet(),
+                rommLoginFocusSlot = null
+            )
+        }
     }
 
     fun syncRommLibrary() {
         if (_uiState.value.isSyncingRomm) return
         val prefs = _uiState.value.preferences
         if (prefs.rommBaseUrl.isBlank()) {
-            _uiState.update { it.copy(showRommDialog = true) }
+            _uiState.update {
+                it.copy(
+                    showRommDialog = true,
+                    rommLoginBusy = false,
+                    rommLoginError = null,
+                    rommLoginFailedSlots = emptySet(),
+                    rommLoginFocusSlot = null
+                )
+            }
             return
         }
         _uiState.update { it.copy(isSyncingRomm = true, rommStatus = "Starting sync...") }
@@ -3160,33 +3289,102 @@ class SettingsViewModel(
     fun saveRetroAchievementsConfig(username: String, apiKey: String) {
         val cleanUser = username.trim()
         val cleanKey = apiKey.trim()
-        _uiState.update { it.copy(showRaDialog = false) }
-        viewModelScope.launch {
-            preferencesDataSource.setRetroAchievementsConfig(cleanUser, cleanKey)
-            retroAchievementsClient.configure(cleanUser, cleanKey)
-            if (cleanUser.isBlank() || cleanKey.isBlank()) {
+        if (cleanUser.isEmpty() && cleanKey.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    showRaDialog = false,
+                    raLoginBusy = false,
+                    raLoginError = null,
+                    raLoginFailedSlots = emptySet(),
+                    raLoginFocusSlot = null
+                )
+            }
+            viewModelScope.launch {
+                preferencesDataSource.setRetroAchievementsConfig("", "")
+                retroAchievementsClient.configure("", "")
                 _uiState.update { it.copy(raStatus = "Not connected") }
                 coordinator.postMessage("RetroAchievements account cleared.")
-                return@launch
             }
-            _uiState.update { it.copy(raStatus = "Syncing profile...") }
+            return
+        }
+
+        val validationFailure = ServiceLoginErrorClassifier.validateRaInputs(cleanUser, cleanKey)
+        if (validationFailure != null) {
+            haptics.boundaryThud()
+            _uiState.update {
+                it.copy(
+                    raLoginBusy = false,
+                    raLoginError = validationFailure.message,
+                    raLoginFailedSlots = validationFailure.failedSlots,
+                    raLoginFocusSlot = validationFailure.focusSlot,
+                    raLoginErrorPulse = it.raLoginErrorPulse + 1L
+                )
+            }
+            return
+        }
+
+        val prevPrefs = _uiState.value.preferences
+        val prevUser = prevPrefs.raUsername
+        val prevKey = prevPrefs.raApiKey
+
+        _uiState.update {
+            it.copy(
+                raLoginBusy = true,
+                raLoginError = null,
+                raLoginFailedSlots = emptySet(),
+                raLoginFocusSlot = null,
+                raStatus = "Verifying account..."
+            )
+        }
+        viewModelScope.launch {
+            retroAchievementsClient.configure(cleanUser, cleanKey)
             retroAchievementsClient.fetchUserSummary()
                 .onSuccess { summary ->
+                    preferencesDataSource.setRetroAchievementsConfig(cleanUser, cleanKey)
                     val rankText = summary.rank?.let { " • #$it" }.orEmpty()
-                    _uiState.update { it.copy(raStatus = "${summary.username} • ${summary.totalPoints} pts$rankText") }
+                    _uiState.update {
+                        it.copy(
+                            showRaDialog = false,
+                            raLoginBusy = false,
+                            raLoginError = null,
+                            raLoginFailedSlots = emptySet(),
+                            raLoginFocusSlot = null,
+                            raStatus = "${summary.username} • ${summary.totalPoints} pts$rankText"
+                        )
+                    }
+                    haptics.confirm()
                     coordinator.postMessage("Signed in to RetroAchievements as ${summary.username}.")
                 }
                 .onFailure { err ->
-                    val msg = err.message ?: "RetroAchievements sync failed."
-                    developerLogRecorder?.recordError("RetroAchievements", msg, err)
-                    _uiState.update { it.copy(raStatus = msg) }
-                    coordinator.postMessage(msg)
+                    retroAchievementsClient.configure(prevUser, prevKey)
+                    val failure = ServiceLoginErrorClassifier.classifyRaError(err)
+                    developerLogRecorder?.recordError("RetroAchievements", failure.message, err)
+                    haptics.boundaryThud()
+                    _uiState.update {
+                        it.copy(
+                            raLoginBusy = false,
+                            raLoginError = failure.message,
+                            raLoginFailedSlots = failure.failedSlots,
+                            raLoginFocusSlot = failure.focusSlot,
+                            raLoginErrorPulse = it.raLoginErrorPulse + 1L,
+                            raStatus = failure.message
+                        )
+                    }
+                    coordinator.postMessage(failure.message)
                 }
         }
     }
 
     fun dismissRaDialog() {
-        _uiState.update { it.copy(showRaDialog = false) }
+        _uiState.update {
+            it.copy(
+                showRaDialog = false,
+                raLoginBusy = false,
+                raLoginError = null,
+                raLoginFailedSlots = emptySet(),
+                raLoginFocusSlot = null
+            )
+        }
     }
 
     fun scrapeMissingArtwork() {
@@ -3502,6 +3700,23 @@ class SettingsViewModel(
             preferencesDataSource.setDeveloperSpikeProfilerEnabled(next)
         }
         coordinator.postMessage(if (next) "Spike & Leak Profiler ON (auto-pauses in games)." else "Spike & Leak Profiler OFF.")
+    }
+
+    fun toggleDevShowAllConsoles() {
+        val prefs = _uiState.value.preferences
+        val next = !prefs.effectiveDevShowAllConsoles
+        haptics.confirm()
+        viewModelScope.launch {
+            if (next) preferencesDataSource.setDeveloperModeUnlocked(true)
+            preferencesDataSource.setDevShowAllConsoles(next)
+        }
+        coordinator.postMessage(
+            if (next) {
+                "Showing all 55 catalog consoles for testing."
+            } else {
+                "Showing only consoles with games."
+            }
+        )
     }
 
     fun toggleDeveloperTraceInput() {

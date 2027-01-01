@@ -716,6 +716,11 @@ fun SettingsScreen(
                 initialPassword = uiState.preferences.rommPassword,
                 initialToken = uiState.preferences.rommApiToken,
                 initialAuthMode = uiState.preferences.rommAuthMode,
+                isBusy = uiState.rommLoginBusy,
+                statusError = uiState.rommLoginError,
+                failedSlots = uiState.rommLoginFailedSlots,
+                errorFocusSlot = uiState.rommLoginFocusSlot,
+                errorPulse = uiState.rommLoginErrorPulse,
                 subPageCommands = subPageCommands,
                 onSave = { url, user, pass, token, mode ->
                     onEvent(SettingsUiEvent.SaveRommConfig(url, user, pass, token, mode))
@@ -739,6 +744,11 @@ fun SettingsScreen(
             RetroAchievementsConfigFullScreenPage(
                 initialUsername = uiState.preferences.raUsername,
                 initialApiKey = uiState.preferences.raApiKey,
+                isBusy = uiState.raLoginBusy,
+                statusError = uiState.raLoginError,
+                failedSlots = uiState.raLoginFailedSlots,
+                errorFocusSlot = uiState.raLoginFocusSlot,
+                errorPulse = uiState.raLoginErrorPulse,
                 subPageCommands = subPageCommands,
                 onSave = { user, key -> onEvent(SettingsUiEvent.SaveRaConfig(user, key)) },
                 onDismiss = { onEvent(SettingsUiEvent.DismissRaDialog) },

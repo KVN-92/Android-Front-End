@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +23,7 @@ import android.view.Choreographer
 import android.view.Display
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -59,6 +61,7 @@ import com.kvn92.arcds.viewmodel.LibraryUiEffect
 import com.kvn92.arcds.viewmodel.SettingsUiEffect
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -72,7 +75,7 @@ import kotlinx.coroutines.launch
  */
 object WakeFocusRecoveryPolicy {
     const val RECLAIM_COOLDOWN_MS: Long = 1500L
-    val RECOVERY_CHECK_DELAYS_MS: LongArray = longArrayOf(150L, 450L, 1000L)
+    val RECOVERY_CHECK_DELAYS_MS: LongArray = longArrayOf(120L, 350L, 750L, 1350L, 2200L)
 
     fun shouldAttemptWindowFocusReclaim(
         isResumed: Boolean,
@@ -80,9 +83,10 @@ object WakeFocusRecoveryPolicy {
         isKeyguardLocked: Boolean,
         isLaunchHandoffInFlight: Boolean,
         hasPendingSettingsStep: Boolean,
-        elapsedSinceLastReclaimMs: Long
+        elapsedSinceLastReclaimMs: Long,
+        companionHasWindowFocus: Boolean = false
     ): Boolean {
-        if (!isResumed || hasWindowFocus || isKeyguardLocked) return false
+        if (!isResumed || hasWindowFocus || companionHasWindowFocus || isKeyguardLocked) return false
         if (isLaunchHandoffInFlight || hasPendingSettingsStep) return false
         return elapsedSinceLastReclaimMs >= RECLAIM_COOLDOWN_MS
     }
@@ -103,6 +107,7 @@ class MainActivity : ComponentActivity() {
     private var isMediaReceiverRegistered: Boolean = false
     private var isWakeReceiverRegistered: Boolean = false
     private var isWakeDisplayListenerRegistered: Boolean = false
+    private var isInputDeviceListenerRegistered: Boolean = false
     private var lastPrimaryDisplayState: Int = Display.STATE_UNKNOWN
     private var homeCompanionWatchdogJob: Job? = null
     private var wakeFocusRecoveryJob: Job? = null
@@ -118,6 +123,7 @@ class MainActivity : ComponentActivity() {
     private var isActivityResumedInForeground: Boolean = false
     private var hasCompletedInitialResume: Boolean = false
     private var hasCommittedFirstFrame: Boolean = false
+    private val firstFrameCommittedFlow = MutableStateFlow(false)
     @Volatile
     private var activeRefreshRateLockMode: RefreshRateLockMode = RefreshRateLockMode.AUTO_60_PLUS
 
@@ -130,8 +136,34 @@ class MainActivity : ComponentActivity() {
     private val screenWakeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
-            if (action == Intent.ACTION_SCREEN_ON || action == Intent.ACTION_USER_PRESENT) {
-                recoverInputFocusAfterWake("Broadcast:$action")
+            when (action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    container.dualScreenEngine.notifySleepOrWakeTransition()
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    container.dualScreenEngine.notifySleepOrWakeTransition()
+                    recoverInputFocusAfterWake("Broadcast:$action")
+                }
+            }
+        }
+    }
+
+    private val inputDeviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) {
+            container.controllerPresenceMonitor.refreshNow()
+            if (isActivityResumedInForeground) {
+                recoverInputFocusAfterWake("InputDeviceAdded:$deviceId")
+            }
+        }
+
+        override fun onInputDeviceRemoved(deviceId: Int) {
+            container.controllerPresenceMonitor.refreshNow()
+        }
+
+        override fun onInputDeviceChanged(deviceId: Int) {
+            container.controllerPresenceMonitor.refreshNow()
+            if (isActivityResumedInForeground) {
+                recoverInputFocusAfterWake("InputDeviceChanged:$deviceId")
             }
         }
     }
@@ -149,6 +181,7 @@ class MainActivity : ComponentActivity() {
             val wokeFromSleep = (prev == Display.STATE_OFF || prev == Display.STATE_DOZE || prev == Display.STATE_DOZE_SUSPEND) &&
                 state == Display.STATE_ON
             if (wokeFromSleep) {
+                container.dualScreenEngine.notifySleepOrWakeTransition()
                 recoverInputFocusAfterWake("Primary Display Wake")
             }
         }
@@ -283,6 +316,7 @@ class MainActivity : ComponentActivity() {
 
         if (!isWakeReceiverRegistered) {
             val wakeFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
             }
@@ -303,6 +337,13 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 dm?.registerDisplayListener(primaryWakeDisplayListener, Handler(Looper.getMainLooper()))
                 isWakeDisplayListenerRegistered = dm != null
+            }
+        }
+        if (!isInputDeviceListenerRegistered) {
+            val im = getSystemService(Context.INPUT_SERVICE) as? InputManager
+            runCatching {
+                im?.registerInputDeviceListener(inputDeviceListener, Handler(Looper.getMainLooper()))
+                isInputDeviceListenerRegistered = im != null
             }
         }
 
@@ -378,6 +419,7 @@ class MainActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
+            firstFrameCommittedFlow.first { it }
             container.settingsViewModel.effects.collect { effect ->
                 when (effect) {
                     SettingsUiEffect.RequestDefaultHomeRole -> {
@@ -704,6 +746,8 @@ class MainActivity : ComponentActivity() {
             if (isActivityResumedInForeground && !isFinishing && !isDestroyed) {
                 if (!hasCommittedFirstFrame) {
                     hasCommittedFirstFrame = true
+                    firstFrameCommittedFlow.value = true
+                    container.onFirstFrameCommitted()
                     if (hasWindowFocus()) {
                         ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
                     }
@@ -773,6 +817,17 @@ class MainActivity : ComponentActivity() {
             }
         } else {
             container.inputRouter.cancelAxisRepeat()
+            if (isActivityResumedInForeground &&
+                !isFinishing &&
+                !isDestroyed &&
+                !container.emulatorLauncher.isLaunchHandoffInFlight &&
+                pendingAllFilesSettingsStep == null &&
+                !container.dualScreenEngine.isCompanionWindowFocused() &&
+                (container.dualScreenEngine.isWithinRecentWakeWindow(5_000L) ||
+                    (System.currentTimeMillis() - lastCompanionReclaimMs) in 0L..3_000L)
+            ) {
+                recoverInputFocusAfterWake("PrimaryFocusLostWhileResumed")
+            }
         }
     }
 
@@ -814,6 +869,11 @@ class MainActivity : ComponentActivity() {
             runCatching { dm?.unregisterDisplayListener(primaryWakeDisplayListener) }
             isWakeDisplayListenerRegistered = false
         }
+        if (isInputDeviceListenerRegistered) {
+            val im = getSystemService(Context.INPUT_SERVICE) as? InputManager
+            runCatching { im?.unregisterInputDeviceListener(inputDeviceListener) }
+            isInputDeviceListenerRegistered = false
+        }
         container.developerTelemetryHub.watchForLeak(this, "MainActivity")
         super.onDestroy()
     }
@@ -825,6 +885,17 @@ class MainActivity : ComponentActivity() {
             decor.isFocusableInTouchMode = true
             if (!decor.hasFocus()) {
                 decor.requestFocus()
+            }
+            val rootContentChild = (findViewById<ViewGroup>(android.R.id.content))?.getChildAt(0)
+            if (rootContentChild != null) {
+                rootContentChild.isFocusable = true
+                rootContentChild.isFocusableInTouchMode = true
+                if (!rootContentChild.hasFocus()) {
+                    rootContentChild.requestFocus()
+                    if (!rootContentChild.hasFocus()) {
+                        rootContentChild.requestFocusFromTouch()
+                    }
+                }
             }
         }
     }
@@ -839,8 +910,11 @@ class MainActivity : ComponentActivity() {
             for (targetMs in WakeFocusRecoveryPolicy.RECOVERY_CHECK_DELAYS_MS) {
                 delay((targetMs - lastDelay).coerceAtLeast(1L))
                 lastDelay = targetMs
-                if (!isActivityResumedInForeground || isFinishing || isDestroyed) {
+                if (isFinishing || isDestroyed) {
                     return@launch
+                }
+                if (!isActivityResumedInForeground) {
+                    continue
                 }
                 container.controllerPresenceMonitor.refreshNow()
                 requestDecorInputFocus()
@@ -854,7 +928,8 @@ class MainActivity : ComponentActivity() {
                     isKeyguardLocked = keyguardLocked,
                     isLaunchHandoffInFlight = container.emulatorLauncher.isLaunchHandoffInFlight,
                     hasPendingSettingsStep = pendingAllFilesSettingsStep != null,
-                    elapsedSinceLastReclaimMs = nowElapsed - lastWakeFocusReclaimElapsedMs
+                    elapsedSinceLastReclaimMs = nowElapsed - lastWakeFocusReclaimElapsedMs,
+                    companionHasWindowFocus = container.dualScreenEngine.isCompanionWindowFocused()
                 )
                 if (shouldReclaim) {
                     lastWakeFocusReclaimElapsedMs = nowElapsed
@@ -868,7 +943,8 @@ class MainActivity : ComponentActivity() {
                     runCatching {
                         val reclaimIntent = Intent(this@MainActivity, MainActivity::class.java).apply {
                             addFlags(
-                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
                                     Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                             )
                             putExtra(EXTRA_WAKE_FOCUS_RECLAIM, true)

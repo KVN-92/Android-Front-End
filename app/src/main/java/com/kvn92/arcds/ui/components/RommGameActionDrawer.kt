@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Checklist
@@ -45,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -65,7 +68,7 @@ import com.kvn92.arcds.ui.theme.LocalPlatformStyle
 import com.kvn92.arcds.ui.theme.LocalReduceMotion
 
 /**
- * Symmetrical right-side 35% full-height curved twin blade for RomM cloud games (opened via X).
+ * Floating rounded right-side 34% frosted curved blade for RomM cloud games (opened via X).
  * Rows match RommViewModel.activateActionMenuRow (0..3) deterministically.
  */
 @Composable
@@ -85,19 +88,9 @@ fun RommGameActionDrawer(
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
     val accent = LocalPlatformStyle.current.primaryAccent
-    val isOled = theme.isOled
-    val isLight = theme.isLight
-    val bladeBow = SIDE_BLADE_CURVE_BOW_DP
-    val bladeShape = remember { RightCurvedGuideBladeShape(bladeBow) }
-    val bladeBgTop = when {
-        isOled -> Color(0xF505070C)
-        isLight -> Color(0xF7F8FAFC)
-        else -> Color(0xF20C111C)
-    }
-    val bladeBgBottom = when {
-        isOled -> Color(0xF7020306)
-        isLight -> Color(0xF7EEF2F8)
-        else -> Color(0xF4080C15)
+    val bladeShape = remember { FloatingRightCurvedBladeShape() }
+    val tokens = remember(theme.themePack, accent) {
+        FrostedBladeVisualTokens.forTheme(theme, accent)
     }
 
     val slideAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
@@ -134,12 +127,12 @@ fun RommGameActionDrawer(
     )
 
     val safeInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-        .only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.End)
+        .only(WindowInsetsSides.End)
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background((if (isLight) Color(0xFF0F172A) else Color.Black).copy(alpha = (if (isLight) 0.24f else 0.50f) * slideAnim.value))
+            .background(tokens.scrimColor.copy(alpha = tokens.scrimAlpha * slideAnim.value))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -148,28 +141,34 @@ fun RommGameActionDrawer(
             .testTag("romm_game_action_drawer_scrim"),
         contentAlignment = Alignment.CenterEnd
     ) {
+        val verticalInsetDp = (maxHeight * RIGHT_FLOATING_BLADE_VERTICAL_INSET_FRAC).coerceIn(14.dp, 40.dp)
         Box(
             modifier = Modifier
+                .padding(vertical = verticalInsetDp)
                 .fillMaxHeight()
                 .fillMaxWidth(SIDE_BLADE_OPEN_WIDTH_FRACTION)
+                .widthIn(min = SIDE_BLADE_MIN_WIDTH_DP)
                 .graphicsLayer {
                     translationX = size.width * (1f - slideAnim.value)
                 }
+                .shadow(
+                    elevation = 16.dp,
+                    shape = bladeShape,
+                    ambientColor = tokens.scrimColor.copy(alpha = tokens.ambientShadowAlpha),
+                    spotColor = tokens.scrimColor.copy(alpha = tokens.ambientShadowAlpha)
+                )
                 .clip(bladeShape)
-                .background(Brush.verticalGradient(listOf(bladeBgTop, bladeBgBottom)))
+                .background(Brush.verticalGradient(listOf(tokens.fillTop, tokens.fillBottom)))
                 .drawWithContent {
                     drawRect(
                         brush = Brush.radialGradient(
-                            colors = listOf(
-                                accent.copy(alpha = if (isLight) 0.12f else 0.18f),
-                                Color.Transparent
-                            ),
+                            colors = listOf(tokens.outerGlow, Color.Transparent),
                             center = Offset(size.width * 0.72f, size.height * 0.50f),
                             radius = maxOf(size.width, size.height) * 0.72f
                         )
                     )
                     drawContent()
-                    drawRightGuideBladeRim(bowDp = bladeBow, accentColor = accent, isLight = isLight)
+                    drawFloatingRightBladeRim(tokens = tokens, accentColor = accent)
                 }
                 .pointerInput(onDismiss) {
                     var dragAccum = 0f
@@ -190,7 +189,7 @@ fun RommGameActionDrawer(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(safeInsets)
-                    .padding(start = 40.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
+                    .padding(start = 28.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
@@ -235,7 +234,7 @@ fun RommGameActionDrawer(
                     }
                 }
 
-                ConsoleHairlineDivider()
+                ConsoleHairlineDivider(color = tokens.dividerColor)
 
                 rows.forEachIndexed { index, (icon, label, subtitle) ->
                     ConsoleOpenOptionRow(
@@ -251,7 +250,7 @@ fun RommGameActionDrawer(
                 }
 
                 Spacer(modifier = Modifier.weight(1f))
-                ConsoleHairlineDivider()
+                ConsoleHairlineDivider(color = tokens.dividerColor)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

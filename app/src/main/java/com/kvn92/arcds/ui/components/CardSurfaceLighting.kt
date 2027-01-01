@@ -64,7 +64,7 @@ data class CardShadowSample(
  */
 object CardSurfaceLightingMath {
     const val MAX_CREASE_SHADE_ALPHA = 0.34f
-    const val MAX_TILT_REFERENCE_DEG = 32f
+    const val MAX_TILT_REFERENCE_DEG = 40f
 
     fun sampleFor(
         offset: Float,
