@@ -911,6 +911,7 @@ fun PrimaryLauncherSurface(
                 val isBackdropOccluded = hasModalOpen ||
                     isAnyTwinBladeOpen ||
                     isSearchOverlayOpen ||
+                    (isSingleScreenMode && appDrawerState.isOpen) ||
                     isQuickPanelOpen ||
                     isRightDrawerOpen ||
                     isCenteredPopupOpen ||

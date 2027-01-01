@@ -62,6 +62,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 val LocalBackdropIdleAtRest = compositionLocalOf { false }
+val LocalBackdropForcePaused = compositionLocalOf { false }
 
 /**
  * Pure policy helpers governing backdrop style resolution and game-art priority.
@@ -133,6 +134,7 @@ fun AtmosphericBackdrop(
     val batterySaver = LocalBatterySaver.current
     val perfConfig = LocalPerformanceConfig.current
     val isBackdropIdleAtRest = LocalBackdropIdleAtRest.current
+    val effectivePause = pauseAnimation || LocalBackdropForcePaused.current
     val staticBackdrop = backgroundMotion == BackgroundMotionMode.STATIC || reduceMotion || batterySaver || isBackdropIdleAtRest || perfConfig.targetBackdropFps <= 0
     val effectiveLowRes = lowResHint || perfConfig.backdropLowResDecode
     val resolvedArt = artUrl?.takeIf { it.isNotBlank() } ?: wallpaperUrl?.takeIf { it.isNotBlank() }
@@ -149,7 +151,7 @@ fun AtmosphericBackdrop(
         }
     }
 
-    val primaryColor = if (staticBackdrop || pauseAnimation) {
+    val primaryColor = if (staticBackdrop || effectivePause) {
         platformStyle.primaryAccent
     } else {
         animateColorAsState(
@@ -158,7 +160,7 @@ fun AtmosphericBackdrop(
             label = "backdropPrimary"
         ).value
     }
-    val secondaryColor = if (staticBackdrop || pauseAnimation) {
+    val secondaryColor = if (staticBackdrop || effectivePause) {
         platformStyle.secondaryAccent
     } else {
         animateColorAsState(
@@ -239,7 +241,7 @@ fun AtmosphericBackdrop(
                     .graphicsLayer { alpha = animatedBgAlpha },
                 backgroundMotion = backgroundMotion,
                 intensityScale = backdropPalette.elementIntensity,
-                pauseAnimation = pauseAnimation || !showAnimatedBg
+                pauseAnimation = effectivePause || !showAnimatedBg
             )
         }
 
@@ -435,8 +437,9 @@ fun AnimatedBackgroundLayer(
     )
     val targetFrameIntervalNs = BackgroundFramePacing.frameIntervalNsForFps(effectiveTargetFps)
     val ignoreIdleRest = resolvedStyle == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
+    val forcePaused = LocalBackdropForcePaused.current
     val shouldAnimate = backgroundMotion == BackgroundMotionMode.ANIMATED &&
-        !reduceMotion && !batterySaver && !pauseAnimation &&
+        !reduceMotion && !batterySaver && !pauseAnimation && !forcePaused &&
         (!isBackdropIdleAtRest || ignoreIdleRest) && effectiveTargetFps > 0
     val isPhysicsControllers = resolvedStyle == AnimatedBackgroundStyle.FLOATING_CONTROLLERS
     val density = LocalDensity.current.density
@@ -450,7 +453,8 @@ fun AnimatedBackgroundLayer(
         if (!shouldAnimate || isPhysicsControllers) return@LaunchedEffect
         val isDualSpotlights = resolvedStyle == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
         if (effectiveTargetFps <= 30) {
-            val sleepMs = BackgroundFramePacing.delayMsForFps(effectiveTargetFps)
+            val baseSleepMs = BackgroundFramePacing.delayMsForFps(effectiveTargetFps)
+            val sleepMs = if (isDualSpotlights) maxOf(baseSleepMs, 50L) else baseSleepMs
             var lastTickNs = System.nanoTime()
             while (isActive) {
                 delay(sleepMs)

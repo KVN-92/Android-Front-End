@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.82] - 2027-01-01
+
+### Performance
+- **Async Cached Haptic IPC:** Cached `hasVibrator()` and `areAllPrimitivesSupported(...)` lookups in `HapticFeedbackController` and dispatched all `vibrate(...)` Binder calls off the main thread onto a shared daemon single-thread executor with latest-wins coalescing.
+- **Game Lists Recomposition & Decode Bounds:** Deferred `phaseState.value` reads inside `rememberFocusSweepPhase` to eliminate 60 FPS focus-sweep recompositions, hoisted `GameListThumbShape6`, remembered bounded `ImageRequest`s for `ART_BANNERS` (`480×128`, RGB_565) and row thumbnails (`160×200`) in `GameListRowItem`, and bounded `GameMetadataPane` artwork decodes to `640×640` (`crossfade(false)`).
+- **Preset-Bound Clear Logos & Streaming `AlphaTrimTransformation`:** Mapped `GameClearLogoPreset` in `NormalizedGameClearLogo` to tighter decode sizes (`720×270`, `576×216`, `512×200`, `320×128`) with `.allowHardware(false)`, and rewrote `AlphaTrimTransformation.transform()` to stream a single-row `IntArray(w)` buffer instead of allocating a full `IntArray(w * h)`.
+- **Debounced Screen 2 Showcase & Bounded Media Decodes:** Added adaptive rapid-scroll debouncing in `CompanionGameShowcasePane` (0ms on single steps `>= 160ms`, `110ms` settle on rapid bursts), hoisted `CompanionFrameShape14` / `CompanionBoxCardShape8`, and bounded Screen 2 poster (`720×440`, RGB_565) and box-art (`384×512`) requests without crossfade.
+- **Idle Stress HUD & Ticker Cleanup:** Replaced `StressLivePulseDot`'s 60 FPS `rememberInfiniteTransition` with a `650ms` `LaunchedEffect` toggle, hoisted `StressHoldBadgeShape` / `StressMetricChipShape`, removed `String.format` from the Hold-B countdown, and doubled `hudTickerJob` interval from `250ms` to `500ms`.
+- **20 FPS `DUAL_SPOTLIGHTS`, Occluded Backdrop Pausing & Carousel GPU Trim:** Added `LocalBackdropForcePaused` (wired to the open Stress Test Scorecard Modal via `distinctUntilChanged` without recomposing `PrimaryLauncherSurface`), paused the primary backdrop under the single-screen App Drawer, enforced a `50ms` (20 FPS) floor on `DUAL_SPOTLIGHTS`, bounded `AgslStageSpotlightBackend.draw`'s `drawRect` to the active spotlight cone/pool, and tightened Carousel offscreen reflection cutoff from `2.6f` to `1.85f`.
+
 ## [v0.1.0-alpha.81] - 2027-01-01
 
 ### Performance

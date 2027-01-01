@@ -1129,12 +1129,14 @@ private fun resolveGameTileArtUrl(
     TileArtSource.HERO_BANNER -> game.heroArtUrl ?: game.screenshotUrl ?: game.preferredBoxArt(prefer3dBoxArt)
 }
 
+private val GameListThumbShape6 = RoundedCornerShape(6.dp)
+
 @Composable
 private fun rememberFocusSweepPhase(enabled: Boolean, speed: Float): () -> Float {
     if (!enabled) return remember { { 0f } }
     val periodMs = (2400f / speed.coerceIn(0.5f, 2f)).toInt().coerceIn(900, 4800)
     val transition = rememberInfiniteTransition(label = "focus_border_sweep")
-    val phase by transition.animateFloat(
+    val phaseState = transition.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -1143,7 +1145,7 @@ private fun rememberFocusSweepPhase(enabled: Boolean, speed: Float): () -> Float
         ),
         label = "focus_border_sweep_rad"
     )
-    return { phase }
+    return remember(phaseState) { { phaseState.value } }
 }
 
 @Composable
@@ -2666,10 +2668,20 @@ private fun GameListRowItem(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag("game_list_row_${game.id}")
     ) {
+        val context = LocalContext.current
         // Optional subtle background banner art when ListRowStyle == ART_BANNERS
         if (exactMetrics == null && config.listRowStyle == ListRowStyle.ART_BANNERS && !artUrl.isNullOrBlank()) {
+            val bannerReq = remember(artUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(artUrl)
+                    .size(480, 128)
+                    .precision(Precision.INEXACT)
+                    .allowRgb565(true)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(artUrl).crossfade(true).build(),
+                model = bannerReq,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (isFocused) 0.34f else 0.16f }
@@ -2699,13 +2711,22 @@ private fun GameListRowItem(
                         .size(width = thumbW, height = thumbH)
                         .then(
                             if (is3dThumb) Modifier
-                            else Modifier.clip(RoundedCornerShape(6.dp)).background(rowAccent.copy(alpha = 0.18f))
+                            else Modifier.clip(GameListThumbShape6).background(rowAccent.copy(alpha = 0.18f))
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!artUrl.isNullOrBlank()) {
+                        val thumbReq = remember(artUrl, context, is3dThumb) {
+                            ImageRequest.Builder(context)
+                                .data(artUrl)
+                                .size(160, 200)
+                                .precision(Precision.INEXACT)
+                                .allowRgb565(!is3dThumb)
+                                .crossfade(false)
+                                .build()
+                        }
                         AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current).data(artUrl).crossfade(true).build(),
+                            model = thumbReq,
                             contentDescription = null,
                             contentScale = if (is3dThumb) ContentScale.Fit else ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
@@ -2860,14 +2881,23 @@ private fun GameMetadataPane(
                 contentAlignment = Alignment.Center
             ) {
                 if (!displayedArtUrl.isNullOrBlank()) {
+                    val metaContext = LocalContext.current
                     AnimatedContent(
                         targetState = displayedArtUrl,
                         transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(300)) },
                         label = "meta_art_swap",
                         modifier = Modifier.fillMaxSize()
                     ) { url ->
+                        val metaArtReq = remember(url, metaContext) {
+                            ImageRequest.Builder(metaContext)
+                                .data(url)
+                                .size(640, 640)
+                                .precision(Precision.INEXACT)
+                                .crossfade(false)
+                                .build()
+                        }
                         AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(true).build(),
+                            model = metaArtReq,
                             contentDescription = game.displayTitle,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize().padding(4.dp)

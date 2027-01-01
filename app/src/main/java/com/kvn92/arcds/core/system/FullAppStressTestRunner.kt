@@ -296,7 +296,7 @@ class FullAppStressTestRunner(
                         recordedIssueCount = recordedIssues.size
                     )
                 }
-                delay(250L)
+                delay(500L)
             }
         }
 

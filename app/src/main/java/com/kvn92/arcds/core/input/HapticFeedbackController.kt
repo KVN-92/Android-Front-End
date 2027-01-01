@@ -6,11 +6,19 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Lightweight, rate-limited LRA haptic detents for gamepad and keyboard navigation.
  * Uses Android 11+ VibrationEffect.Composition primitives where available,
  * with intensity-scaled one-shot fallback so the strength slider works on every device.
+ *
+ * All Binder IPCs (`hasVibrator`, `areAllPrimitivesSupported`, `vibrate`) are cached
+ * and dispatched off the main thread with latest-wins coalescing.
  */
 class HapticFeedbackController(context: Context) {
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -20,6 +28,13 @@ class HapticFeedbackController(context: Context) {
         @Suppress("DEPRECATION")
         context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
+
+    private val hasVibratorCached: Boolean by lazy {
+        runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
+    }
+    private val primitiveSupportCache = ConcurrentHashMap<Int, Boolean>()
+    private val pendingWork = AtomicReference<(() -> Unit)?>(null)
+    private val workerScheduled = AtomicBoolean(false)
 
     @Volatile
     var enabled: Boolean = true
@@ -169,21 +184,21 @@ class HapticFeedbackController(context: Context) {
     fun launchIgnition() {
         if (!canFire(lastLaunchAtMs, minIntervalMs = 180L) { lastLaunchAtMs = it }) return
         val strength = intensity.coerceIn(0f, 1f)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            vibrator?.areAllPrimitivesSupported(
-                VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
-                VibrationEffect.Composition.PRIMITIVE_CLICK
-            ) == true
-        ) {
-            runCatching {
-                val effect = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, (0.55f * strength).coerceIn(0.05f, 1f))
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, (0.85f * strength).coerceIn(0.05f, 1f), 45)
-                    .compose()
-                vibrator?.vibrate(effect)
+        dispatchAsync {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                isPrimitiveSupported(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE) &&
+                isPrimitiveSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)
+            ) {
+                runCatching {
+                    val effect = VibrationEffect.startComposition()
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, (0.55f * strength).coerceIn(0.05f, 1f))
+                        .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, (0.85f * strength).coerceIn(0.05f, 1f), 45)
+                        .compose()
+                    vibrator?.vibrate(effect)
+                }
+            } else {
+                playOneShot(24L, 210, strength)
             }
-        } else {
-            playOneShot(24L, 210)
         }
     }
 
@@ -194,19 +209,67 @@ class HapticFeedbackController(context: Context) {
         fallbackBaseAmp: Int
     ) {
         val strength = intensity.coerceIn(0f, 1f)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            primitive != null &&
+        dispatchAsync {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                primitive != null &&
+                isPrimitiveSupported(primitive)
+            ) {
+                playComposition(primitive, (primitiveScale * strength).coerceIn(0.05f, 1f))
+            } else {
+                playOneShot(fallbackDurationMs, fallbackBaseAmp, strength)
+            }
+        }
+    }
+
+    private fun isPrimitiveSupported(primitive: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        primitiveSupportCache[primitive]?.let { return it }
+        val supported = runCatching {
             vibrator?.areAllPrimitivesSupported(primitive) == true
-        ) {
-            playComposition(primitive, (primitiveScale * strength).coerceIn(0.05f, 1f))
-        } else {
-            playOneShot(fallbackDurationMs, fallbackBaseAmp)
+        }.getOrDefault(false)
+        primitiveSupportCache[primitive] = supported
+        return supported
+    }
+
+    private fun dispatchAsync(task: () -> Unit) {
+        pendingWork.set(task)
+        if (workerScheduled.compareAndSet(false, true)) {
+            runCatching {
+                HAPTIC_EXECUTOR.execute {
+                    try {
+                        while (true) {
+                            val next = pendingWork.getAndSet(null) ?: break
+                            runCatching { next() }
+                        }
+                    } finally {
+                        workerScheduled.set(false)
+                        // Guard against a race where a new task landed right before clearing workerScheduled.
+                        if (pendingWork.get() != null && workerScheduled.compareAndSet(false, true)) {
+                            runCatching {
+                                HAPTIC_EXECUTOR.execute {
+                                    try {
+                                        while (true) {
+                                            val retry = pendingWork.getAndSet(null) ?: break
+                                            runCatching { retry() }
+                                        }
+                                    } finally {
+                                        workerScheduled.set(false)
+                                    }
+                                }
+                            }.onFailure { workerScheduled.set(false) }
+                        }
+                    }
+                }
+            }.onFailure {
+                workerScheduled.set(false)
+                pendingWork.set(null)
+            }
         }
     }
 
     private fun canFire(lastMs: Long, minIntervalMs: Long, update: (Long) -> Unit): Boolean {
         val strength = intensity.coerceIn(0f, 1f)
-        if (!enabled || strength <= 0.01f || vibrator?.hasVibrator() != true) return false
+        if (!enabled || strength <= 0.01f || !hasVibratorCached) return false
         val now = SystemClock.uptimeMillis()
         if (now - lastMs < minIntervalMs) return false
         update(now)
@@ -224,10 +287,19 @@ class HapticFeedbackController(context: Context) {
         }
     }
 
-    private fun playOneShot(durationMs: Long, baseAmp: Int) {
-        val scaledAmp = (baseAmp * intensity.coerceIn(0f, 1f)).toInt().coerceIn(1, 255)
+    private fun playOneShot(durationMs: Long, baseAmp: Int, strength: Float) {
+        val scaledAmp = (baseAmp * strength).toInt().coerceIn(1, 255)
         runCatching {
             vibrator?.vibrate(VibrationEffect.createOneShot(durationMs, scaledAmp))
+        }
+    }
+
+    companion object {
+        private val HAPTIC_EXECUTOR: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "ArcDs-Haptics").apply {
+                isDaemon = true
+                priority = Thread.NORM_PRIORITY - 1
+            }
         }
     }
 }

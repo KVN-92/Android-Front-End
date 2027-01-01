@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,6 +79,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.kvn92.arcds.ArcDsApp
 import com.kvn92.arcds.R
 import com.kvn92.arcds.core.system.DeveloperTelemetryHub
@@ -251,6 +253,9 @@ data class CompanionGameShowcaseData(
     val accent: Color
 )
 
+private val CompanionFrameShape14 = RoundedCornerShape(14.dp)
+private val CompanionBoxCardShape8 = RoundedCornerShape(8.dp)
+
 /**
  * Redesigned Screen 2 Game Showcase for Dual Screen mode:
  * - Top Half (~52%): Top-Left muted auto-play video preview (400ms settle, tap to unmute,
@@ -267,11 +272,35 @@ fun CompanionGameShowcasePane(
 ) {
     val reduceMotion = LocalReduceMotion.current
     val batterySaver = LocalBatterySaver.current
-    val dividerBrush = remember(data.accent) {
+
+    var settledData by remember { mutableStateOf(data) }
+    var lastKeyChangeAtMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(data.gameKey) {
+        if (data.gameKey == settledData.gameKey) {
+            settledData = data
+            return@LaunchedEffect
+        }
+        val now = SystemClock.uptimeMillis()
+        val prev = lastKeyChangeAtMs
+        lastKeyChangeAtMs = now
+        if (prev == 0L || now - prev >= 160L) {
+            settledData = data
+        } else {
+            delay(110L)
+            settledData = data
+        }
+    }
+    LaunchedEffect(data) {
+        if (data.gameKey == settledData.gameKey) {
+            settledData = data
+        }
+    }
+
+    val dividerBrush = remember(settledData.accent) {
         Brush.horizontalGradient(
             0.00f to Color.Transparent,
             0.18f to Color.White.copy(alpha = 0.14f),
-            0.50f to data.accent.copy(alpha = 0.50f),
+            0.50f to settledData.accent.copy(alpha = 0.50f),
             0.82f to Color.White.copy(alpha = 0.14f),
             1.00f to Color.Transparent
         )
@@ -293,14 +322,14 @@ fun CompanionGameShowcasePane(
             verticalAlignment = Alignment.CenterVertically
         ) {
             CompanionMediaPreviewFrame(
-                gameKey = data.gameKey,
-                title = data.title,
-                videoUri = data.videoUri,
-                screenshotUrl = data.screenshotUrl,
-                heroArtUrl = data.heroArtUrl,
-                boxArtUrl = data.boxArtUrl,
-                consoleId = data.consoleId,
-                accent = data.accent,
+                gameKey = settledData.gameKey,
+                title = settledData.title,
+                videoUri = settledData.videoUri,
+                screenshotUrl = settledData.screenshotUrl,
+                heroArtUrl = settledData.heroArtUrl,
+                boxArtUrl = settledData.boxArtUrl,
+                consoleId = settledData.consoleId,
+                accent = settledData.accent,
                 disableAutoPlay = reduceMotion || batterySaver,
                 modifier = Modifier
                     .weight(CompanionShowcaseLogic.TOP_LEFT_MEDIA_WEIGHT)
@@ -308,7 +337,7 @@ fun CompanionGameShowcasePane(
             )
 
             CompanionMetadataDossierColumn(
-                data = data,
+                data = settledData,
                 modifier = Modifier
                     .weight(CompanionShowcaseLogic.TOP_RIGHT_META_WEIGHT)
                     .fillMaxHeight()
@@ -325,9 +354,9 @@ fun CompanionGameShowcasePane(
 
         // BOTTOM HALF (~48%): Dedicated Game Description with slow auto-marquee scroll.
         CompanionMarqueeDescriptionPane(
-            gameKey = data.gameKey,
-            rawDescription = data.description,
-            accent = data.accent,
+            gameKey = settledData.gameKey,
+            rawDescription = settledData.description,
+            accent = settledData.accent,
             disableAutoScroll = reduceMotion || batterySaver,
             descriptionScrollEvents = descriptionScrollEvents,
             modifier = Modifier
@@ -354,7 +383,7 @@ private fun CompanionMediaPreviewFrame(
     val theme = LocalConsoleTheme.current
     val perfConfig = com.kvn92.arcds.ui.theme.LocalPerformanceConfig.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val frameShape = RoundedCornerShape(14.dp)
+    val frameShape = CompanionFrameShape14
 
     val effectiveDisableAutoPlay = disableAutoPlay || !perfConfig.videoAutoPlayAllowed
     val effectiveSettleDelayMs = maxOf(perfConfig.videoSettleDelayMs, CompanionShowcaseLogic.VIDEO_SETTLE_DELAY_MS)
@@ -470,11 +499,17 @@ private fun CompanionMediaPreviewFrame(
         // Static poster / fallback layer (instant on scroll, seamless fallback on video error).
         when {
             effectiveStaticArtUrl != null -> {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
+                val posterReq = remember(effectiveStaticArtUrl, context) {
+                    ImageRequest.Builder(context)
                         .data(effectiveStaticArtUrl)
-                        .crossfade(true)
-                        .build(),
+                        .size(720, 440)
+                        .precision(Precision.INEXACT)
+                        .allowRgb565(true)
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = posterReq,
                     contentDescription = "$title preview",
                     contentScale = ContentScale.Crop,
                     onError = {
@@ -490,11 +525,16 @@ private fun CompanionMediaPreviewFrame(
                 )
             }
             validBoxArtUrl != null -> {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
+                val boxReq = remember(validBoxArtUrl, context) {
+                    ImageRequest.Builder(context)
                         .data(validBoxArtUrl)
-                        .crossfade(true)
-                        .build(),
+                        .size(384, 512)
+                        .precision(Precision.INEXACT)
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = boxReq,
                     contentDescription = "$title box art",
                     contentScale = ContentScale.Fit,
                     onError = { boxArtFailed = true },
@@ -569,7 +609,15 @@ private fun CompanionMediaPreviewFrame(
         val hasPrimaryMediaLayer = effectiveStaticArtUrl != null ||
             (activeVideoUri != null && videoSettled && isVideoRendering)
         if (hasPrimaryMediaLayer && validBoxArtUrl != null) {
-            val boxCardShape = RoundedCornerShape(8.dp)
+            val boxCardShape = CompanionBoxCardShape8
+            val overlayBoxReq = remember(validBoxArtUrl, context) {
+                ImageRequest.Builder(context)
+                    .data(validBoxArtUrl)
+                    .size(384, 512)
+                    .precision(Precision.INEXACT)
+                    .crossfade(false)
+                    .build()
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -589,10 +637,7 @@ private fun CompanionMediaPreviewFrame(
                     .testTag("companion_media_box_art_overlay")
             ) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(validBoxArtUrl)
-                        .crossfade(true)
-                        .build(),
+                    model = overlayBoxReq,
                     contentDescription = "$title box art",
                     contentScale = ContentScale.Fit,
                     onError = { boxArtFailed = true },

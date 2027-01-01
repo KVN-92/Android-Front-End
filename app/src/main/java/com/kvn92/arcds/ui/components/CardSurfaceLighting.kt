@@ -1132,7 +1132,11 @@ private class AgslStageSpotlightBackend(
         shader.setFloatUniform("uIsLight", isLightFlag)
         shader.setFloatUniform("uTint", beamTint.red, beamTint.green, beamTint.blue)
         paint.shader = shader
-        scope.drawContext.canvas.nativeCanvas.drawRect(0f, 0f, w, h, paint)
+        val maxHalfW = (heroWidth * 2.4f).coerceAtLeast(240f)
+        val drawLeft = (heroCenterX - maxHalfW).coerceAtLeast(0f)
+        val drawRight = (heroCenterX + maxHalfW).coerceAtMost(w)
+        val drawBottom = (heroBottomY + h * 0.28f).coerceAtMost(h)
+        scope.drawContext.canvas.nativeCanvas.drawRect(drawLeft, 0f, drawRight, drawBottom, paint)
     }
 }
 

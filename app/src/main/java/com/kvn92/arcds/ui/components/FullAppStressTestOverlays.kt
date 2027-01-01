@@ -1,11 +1,6 @@
 package com.kvn92.arcds.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -53,6 +48,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +76,7 @@ import com.kvn92.arcds.data.model.StressResourceAudit
 import com.kvn92.arcds.data.model.StressRunDelta
 import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.arcds.ui.theme.LauncherColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -88,6 +87,8 @@ private val StressCardSurface = Color(0xB80E1524)
 private val StressScrim = Color(0xC6020408)
 private val StressHudShape = RoundedCornerShape(14.dp)
 private val StressModalShape = RoundedCornerShape(18.dp)
+private val StressHoldBadgeShape = RoundedCornerShape(10.dp)
+private val StressMetricChipShape = RoundedCornerShape(6.dp)
 
 @Composable
 fun FullAppStressTestOverlays(
@@ -137,20 +138,17 @@ fun FullAppStressTestOverlays(
 
 @Composable
 private fun StressLivePulseDot(color: Color) {
-    val pulseTransition = rememberInfiniteTransition(label = "stress_hud_pulse")
-    val pulseAlphaState = pulseTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 750, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "stress_dot_alpha"
-    )
+    var bright by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(650L)
+            bright = !bright
+        }
+    }
     Box(
         modifier = Modifier
             .size(8.dp)
-            .graphicsLayer { alpha = pulseAlphaState.value }
+            .graphicsLayer { alpha = if (bright) 1f else 0.35f }
             .clip(CircleShape)
             .background(color)
     )
@@ -288,7 +286,7 @@ private fun FullAppStressFloatingHud(
             }
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(StressHoldBadgeShape)
                     .background(
                         if (isHoldingAbort) {
                             LauncherColors.StatusRed.copy(alpha = 0.24f)
@@ -296,7 +294,7 @@ private fun FullAppStressFloatingHud(
                             LauncherColors.StatusRed.copy(alpha = 0.14f)
                         }
                     )
-                    .border(1.dp, badgeBorderColor, RoundedCornerShape(10.dp))
+                    .border(1.dp, badgeBorderColor, StressHoldBadgeShape)
                     .padding(horizontal = 9.dp, vertical = 5.dp)
                     .testTag("stress_test_hold_b_badge"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -388,7 +386,8 @@ private fun FullAppStressFloatingHud(
                         .coerceAtLeast(0f)
                     Text(
                         text = if (isHoldingAbort) {
-                            String.format(Locale.US, "Hold %.1fs", remainingHoldSec)
+                            val tenths = (remainingHoldSec * 10f).roundToInt()
+                            "Hold ${tenths / 10}.${tenths % 10}s"
                         } else {
                             "Hold B (1.5s)"
                         },
@@ -428,9 +427,9 @@ private fun HudMetricChip(
 ) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(StressMetricChipShape)
             .background(Color(0x55111827))
-            .border(0.75.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+            .border(0.75.dp, tint.copy(alpha = 0.35f), StressMetricChipShape)
             .padding(horizontal = 6.dp, vertical = 3.dp)
     ) {
         Text(

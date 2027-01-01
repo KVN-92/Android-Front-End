@@ -2294,7 +2294,7 @@ private fun ReelCarouselCardSlot(
                             lightLeanX = shadowSample.shadowDirX,
                             lightLeanY = shadowSample.shadowDirY
                         )
-                        val shouldRecord = frontFaceLayer != null && abs(offset) < 2.6f && alphaVal >= 0.05f
+                        val shouldRecord = frontFaceLayer != null && abs(offset) < 1.85f && alphaVal >= 0.05f
                         val bevelAlpha = if (item.isConsole) {
                             (lightSample.rimEdgeAlpha * (1f - shadeAlpha * 0.90f)).coerceIn(0f, 0.50f)
                         } else {
@@ -2383,7 +2383,7 @@ private fun ReelCarouselCardSlot(
                 )
             }
 
-            // Single-render glossy mirrored floor reflection reusing frontFaceLayer (skipped past |offset| >= 2.6f)
+            // Single-render glossy mirrored floor reflection reusing frontFaceLayer (skipped past |offset| >= 1.85f)
             if (frontFaceLayer != null) {
                 val cardReflHeightDp = remember(cardHeightPx, densityVal) {
                     with(density) { (cardHeightPx * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION).toDp() }
@@ -2402,7 +2402,7 @@ private fun ReelCarouselCardSlot(
                                 infiniteLoop = geometry.infiniteLoop
                             )
                             val alphaVal = ReelCarouselMath.alphaFor(off, isConsoleDeck = geometry.isConsoleDeck)
-                            if (abs(off) >= 2.6f || alphaVal < 0.05f) {
+                            if (abs(off) >= 1.85f || alphaVal < 0.05f) {
                                 compositingStrategy = CompositingStrategy.Auto
                                 alpha = 0f
                                 return@graphicsLayer
@@ -2435,7 +2435,7 @@ private fun ReelCarouselCardSlot(
                                     count = geometry.count,
                                     infiniteLoop = geometry.infiniteLoop
                                 )
-                                if (abs(off) >= 2.6f || ReelCarouselMath.alphaFor(off, isConsoleDeck = geometry.isConsoleDeck) < 0.05f) {
+                                if (abs(off) >= 1.85f || ReelCarouselMath.alphaFor(off, isConsoleDeck = geometry.isConsoleDeck) < 0.05f) {
                                     return@onDrawBehind
                                 }
                                 withTransform({

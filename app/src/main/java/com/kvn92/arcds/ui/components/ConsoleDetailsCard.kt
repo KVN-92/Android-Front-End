@@ -599,17 +599,26 @@ object AlphaTrimTransformation : Transformation {
         }
 
         return try {
-            val pixels = IntArray(w * h)
-            src.getPixels(pixels, 0, w, 0, 0, w, h)
+            val rowBuf = IntArray(w)
 
             var minY = -1
-            topScan@ for (y in 0 until h) {
-                val rowOffset = y * w
+            var minX = w
+            var maxX = -1
+            for (y in 0 until h) {
+                src.getPixels(rowBuf, 0, w, 0, y, w, 1)
+                var rowFirst = -1
+                var rowLast = -1
                 for (x in 0 until w) {
-                    if ((pixels[rowOffset + x] ushr 24) > ALPHA_THRESHOLD) {
-                        minY = y
-                        break@topScan
+                    if ((rowBuf[x] ushr 24) > ALPHA_THRESHOLD) {
+                        if (rowFirst < 0) rowFirst = x
+                        rowLast = x
                     }
+                }
+                if (rowFirst >= 0) {
+                    minY = y
+                    minX = rowFirst
+                    maxX = rowLast
+                    break
                 }
             }
             if (minY < 0) {
@@ -617,32 +626,37 @@ object AlphaTrimTransformation : Transformation {
             }
 
             var maxY = minY
-            bottomScan@ for (y in (h - 1) downTo minY) {
-                val rowOffset = y * w
+            for (y in (h - 1) downTo (minY + 1)) {
+                src.getPixels(rowBuf, 0, w, 0, y, w, 1)
+                var rowFirst = -1
+                var rowLast = -1
                 for (x in 0 until w) {
-                    if ((pixels[rowOffset + x] ushr 24) > ALPHA_THRESHOLD) {
-                        maxY = y
-                        break@bottomScan
+                    if ((rowBuf[x] ushr 24) > ALPHA_THRESHOLD) {
+                        if (rowFirst < 0) rowFirst = x
+                        rowLast = x
                     }
+                }
+                if (rowFirst >= 0) {
+                    maxY = y
+                    if (rowFirst < minX) minX = rowFirst
+                    if (rowLast > maxX) maxX = rowLast
+                    break
                 }
             }
 
-            var minX = 0
-            leftScan@ for (x in 0 until w) {
-                for (y in minY..maxY) {
-                    if ((pixels[y * w + x] ushr 24) > ALPHA_THRESHOLD) {
+            for (y in (minY + 1) until maxY) {
+                if (minX == 0 && maxX == w - 1) break
+                src.getPixels(rowBuf, 0, w, 0, y, w, 1)
+                for (x in 0 until minX) {
+                    if ((rowBuf[x] ushr 24) > ALPHA_THRESHOLD) {
                         minX = x
-                        break@leftScan
+                        break
                     }
                 }
-            }
-
-            var maxX = w - 1
-            rightScan@ for (x in (w - 1) downTo minX) {
-                for (y in minY..maxY) {
-                    if ((pixels[y * w + x] ushr 24) > ALPHA_THRESHOLD) {
+                for (x in (w - 1) downTo (maxX + 1)) {
+                    if ((rowBuf[x] ushr 24) > ALPHA_THRESHOLD) {
                         maxX = x
-                        break@rightScan
+                        break
                     }
                 }
             }

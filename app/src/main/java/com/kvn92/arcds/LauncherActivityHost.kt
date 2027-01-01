@@ -556,10 +556,22 @@ fun BoundPrimarySurface(
         )
     }
 
+    val stressTestActive by container.stressTestActive.collectAsStateWithLifecycle()
+    val isScorecardModalOpen by remember(container, stressTestActive) {
+        if (stressTestActive) {
+            container.fullAppStressTestRunner.uiState
+                .map { it.showScorecardModal }
+                .distinctUntilChanged()
+        } else {
+            kotlinx.coroutines.flow.flowOf(false)
+        }
+    }.collectAsStateWithLifecycle(initialValue = false)
+
     CompositionLocalProvider(
         LocalConsoleKeyboard provides container.consoleKeyboardController,
         LocalArtworkDebugState provides artworkOverlayState,
         LocalBackdropIdleAtRest provides isBackdropIdleAtRest,
+        com.kvn92.arcds.ui.components.LocalBackdropForcePaused provides (stressTestActive && isScorecardModalOpen),
         com.kvn92.arcds.ui.components.LocalBox3DInspectionState provides box3dInspectionState
     ) {
         Box(modifier = modifier.fillMaxSize()) {
@@ -591,7 +603,6 @@ fun BoundPrimarySurface(
                 dualScreenState = dualScreenDebugState,
                 modifier = Modifier.fillMaxSize()
             )
-            val stressTestActive by container.stressTestActive.collectAsStateWithLifecycle()
             if (stressTestActive) {
                 val stressTestState by container.fullAppStressTestRunner.uiState.collectAsStateWithLifecycle()
                 com.kvn92.arcds.ui.components.FullAppStressTestOverlays(

@@ -182,12 +182,22 @@ fun NormalizedGameClearLogo(
     var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
     val cachedAspect = remember(cleanUrl) { GameLogoAspectCache.get(cleanUrl) }
 
-    val request = remember(cleanUrl, context) {
+    val (decodeW, decodeH) = when (preset) {
+        GameClearLogoPreset.CAROUSEL_TOP_HORIZONTAL -> 720 to 270
+        GameClearLogoPreset.CAROUSEL_TOP_VERTICAL -> 576 to 216
+        GameClearLogoPreset.COMPANION_DOSSIER,
+        GameClearLogoPreset.SPLIT_PANE_HEADER -> 512 to 200
+        GameClearLogoPreset.TILE_OVERLAY,
+        GameClearLogoPreset.COMPACT_HUD -> 320 to 128
+    }
+
+    val request = remember(cleanUrl, context, decodeW, decodeH) {
         ImageRequest.Builder(context)
             .data(cleanUrl)
-            .size(960, 360)
+            .size(decodeW, decodeH)
             .precision(Precision.INEXACT)
             .allowRgb565(false)
+            .allowHardware(false)
             .transformations(AlphaTrimTransformation)
             .crossfade(false)
             .build()
