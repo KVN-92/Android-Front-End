@@ -350,7 +350,13 @@ class PrimaryGameModalActions(
     val onRunningSwitchCloseAndPlay: () -> Unit = {},
     val onRunningSwitchKeepRunning: () -> Unit = {},
     val onRunningSwitchCancel: () -> Unit = {},
-    val onCloseRunningEmulator: () -> Unit = {}
+    val onCloseRunningEmulator: () -> Unit = {},
+    val onBrowseLaunchBoxMedia: (GameItem) -> Unit = {},
+    val onDismissLaunchBoxPicker: () -> Unit = {},
+    val onApplyLaunchBoxSlot: (GameItem, com.kvn92.arcds.data.model.LaunchBoxMediaSlot, String, Int) -> Unit = { _, _, _, _ -> },
+    val onApplyLaunchBoxAll: (GameItem, com.kvn92.arcds.data.model.LaunchBoxResolvedMedia) -> Unit = { _, _ -> },
+    val onSyncLaunchBoxForPicker: (GameItem) -> Unit = {},
+    val launchBoxPickerCommands: kotlinx.coroutines.flow.SharedFlow<ControllerCommand>? = null
 )
 
 @Immutable
@@ -908,7 +914,9 @@ fun PrimaryLauncherSurface(
                     settingsUiState.showAboutArcDsModal ||
                     settingsUiState.showCreditsModal ||
                     settingsUiState.showScraperQueueModal ||
-                    settingsUiState.showScreenRoutingModal
+                    settingsUiState.showLaunchBoxOptionsModal ||
+                    settingsUiState.showScreenRoutingModal ||
+                    libraryUiState.launchBoxPickerGame != null
                 val isSingleScreenGameLibrary = isSingleScreenMode && (
                     (activeHub == LauncherHub.LIBRARY && libraryUiState.isInDetailView) ||
                         (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView)
@@ -1412,6 +1420,27 @@ fun PrimaryLauncherSurface(
                     onCloseAndPlay = gameModalActions.onRunningSwitchCloseAndPlay,
                     onContinueKeepRunning = gameModalActions.onRunningSwitchKeepRunning,
                     onCancel = gameModalActions.onRunningSwitchCancel
+                )
+            }
+
+            libraryUiState.launchBoxPickerGame?.let { pickerGame ->
+                com.kvn92.arcds.ui.components.LaunchBoxGameMediaPickerModal(
+                    game = pickerGame,
+                    candidates = libraryUiState.launchBoxPickerCandidates,
+                    config = libraryUiState.launchBoxConfig,
+                    isLoading = libraryUiState.isLaunchBoxPickerLoading,
+                    statusMessage = libraryUiState.launchBoxPickerStatus,
+                    onApplySingleSlot = { slot, remoteUrl, dbId ->
+                        gameModalActions.onApplyLaunchBoxSlot(pickerGame, slot, remoteUrl, dbId)
+                    },
+                    onApplyAll = { resolved ->
+                        gameModalActions.onApplyLaunchBoxAll(pickerGame, resolved)
+                    },
+                    onSyncCatalogIfMissing = {
+                        gameModalActions.onSyncLaunchBoxForPicker(pickerGame)
+                    },
+                    onDismiss = gameModalActions.onDismissLaunchBoxPicker,
+                    subPageCommands = gameModalActions.launchBoxPickerCommands
                 )
             }
 

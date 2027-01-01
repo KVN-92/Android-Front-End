@@ -106,7 +106,8 @@ data class BackupPreferencesSnapshot(
     val prefer3dBoxArt: Boolean? = null,
     val gamesViewMode: String? = null,
     val gamesGridDensity: String? = null,
-    val gamesListDensity: String? = null
+    val gamesListDensity: String? = null,
+    val launchBoxScraperConfigJson: String? = null
 )
 
 data class BackupGameMetadata(
@@ -266,7 +267,8 @@ object LauncherBackupCodec {
                 "prefer3dBoxArt" to payload.preferences.prefer3dBoxArt,
                 "gamesViewMode" to payload.preferences.gamesViewMode,
                 "gamesGridDensity" to payload.preferences.gamesGridDensity,
-                "gamesListDensity" to payload.preferences.gamesListDensity
+                "gamesListDensity" to payload.preferences.gamesListDensity,
+                "launchBoxScraperConfigJson" to payload.preferences.launchBoxScraperConfigJson
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
             "games" to payload.games.map { game ->
@@ -414,7 +416,8 @@ object LauncherBackupCodec {
             prefer3dBoxArt = prefsObj["prefer3dBoxArt"] as? Boolean,
             gamesViewMode = prefsObj.str("gamesViewMode"),
             gamesGridDensity = prefsObj.str("gamesGridDensity"),
-            gamesListDensity = prefsObj.str("gamesListDensity")
+            gamesListDensity = prefsObj.str("gamesListDensity"),
+            launchBoxScraperConfigJson = prefsObj.str("launchBoxScraperConfigJson")
         )
 
         val emulatorDefaults = root.obj("emulatorDefaults")
@@ -694,6 +697,11 @@ class LauncherBackupManager(
                 preferencesDataSource.setPrefer3dBoxArt(
                     payload.preferences.prefer3dBoxArt ?: existingPrefs.prefer3dBoxArt
                 )
+                payload.preferences.launchBoxScraperConfigJson?.takeIf { it.isNotBlank() }?.let { raw ->
+                    preferencesDataSource.setLaunchBoxScraperConfig(
+                        com.kvn92.arcds.data.model.LaunchBoxScraperConfig.fromJson(raw)
+                    )
+                }
                 preferencesDataSource.setGamesViewMode(
                     payload.preferences.gamesViewMode?.let { LibraryViewMode.fromStored(it, existingPrefs.gamesViewMode) }
                         ?: existingPrefs.gamesViewMode
@@ -1001,7 +1009,8 @@ class LauncherBackupManager(
                 prefer3dBoxArt = prefs.prefer3dBoxArt,
                 gamesViewMode = prefs.gamesViewMode.name,
                 gamesGridDensity = prefs.gamesGridDensity.name,
-                gamesListDensity = prefs.gamesListDensity.name
+                gamesListDensity = prefs.gamesListDensity.name,
+                launchBoxScraperConfigJson = prefs.launchBoxScraperConfig.toJson()
             ),
             emulatorDefaults = emulatorDefaults,
             games = games.map { game ->

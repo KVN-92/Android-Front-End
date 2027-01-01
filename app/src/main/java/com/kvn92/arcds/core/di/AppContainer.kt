@@ -195,13 +195,18 @@ class AppContainer(context: Context) {
         preferencesDataSource = preferencesDataSource
     )
     val romHashCalculator = RomHashCalculator(appContext)
+    val launchBoxCatalogIndexer = com.kvn92.arcds.data.remote.impl.LaunchBoxCatalogIndexer(
+        indexDir = java.io.File(appContext.filesDir, "launchbox_index/v1"),
+        httpClient = httpClient
+    )
     val artworkScraper = LayeredArtworkScraper(
         httpClient = httpClient,
         diskCache = artworkDiskCache,
         consoleCatalog = consoleCatalog,
         preferencesDataSource = preferencesDataSource,
         romHashCalculator = romHashCalculator,
-        onRomHashComputed = { gameId, md5 -> database.gameDao().setRomMd5Hash(gameId, md5) }
+        onRomHashComputed = { gameId, md5 -> database.gameDao().setRomMd5Hash(gameId, md5) },
+        launchBoxIndexer = launchBoxCatalogIndexer
     )
     val shizukuController: ShizukuController = ShizukuController(
         context = appContext,

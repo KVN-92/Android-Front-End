@@ -341,7 +341,13 @@ fun BoundPrimarySurface(
             onRunningSwitchCloseAndPlay = container.libraryViewModel::confirmCloseAndPlayRunningSwitch,
             onRunningSwitchKeepRunning = container.libraryViewModel::confirmKeepRunningAndPlaySwitch,
             onRunningSwitchCancel = container.libraryViewModel::dismissRunningSwitchPrompt,
-            onCloseRunningEmulator = container.libraryViewModel::closeRunningEmulatorFromMenu
+            onCloseRunningEmulator = container.libraryViewModel::closeRunningEmulatorFromMenu,
+            onBrowseLaunchBoxMedia = container.libraryViewModel::openLaunchBoxMediaPicker,
+            onDismissLaunchBoxPicker = container.libraryViewModel::dismissLaunchBoxMediaPicker,
+            onApplyLaunchBoxSlot = container.libraryViewModel::applyLaunchBoxSingleSlot,
+            onApplyLaunchBoxAll = container.libraryViewModel::applyLaunchBoxAllMedia,
+            onSyncLaunchBoxForPicker = container.libraryViewModel::syncLaunchBoxForPicker,
+            launchBoxPickerCommands = container.libraryViewModel.launchBoxPickerCommands
         )
     }
 
@@ -507,11 +513,36 @@ fun BoundPrimarySurface(
     }
 
     val isBackdropIdleAtRest by container.sessionCoordinator.isBackdropIdleAtRest.collectAsStateWithLifecycle()
+    val isGamesCarouselActive = (
+        (activeHub == com.kvn92.arcds.data.model.LauncherHub.LIBRARY &&
+            libraryState.isInDetailView &&
+            settingsState.preferences.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL) ||
+            (activeHub == com.kvn92.arcds.data.model.LauncherHub.ROMM &&
+                rommState.isInDetailView &&
+                settingsState.preferences.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL)
+        )
+    val latestIsGamesCarouselActive by androidx.compose.runtime.rememberUpdatedState(isGamesCarouselActive)
+    androidx.compose.runtime.DisposableEffect(container) {
+        container.sessionCoordinator.is3dBoxCarouselActiveProvider = { latestIsGamesCarouselActive }
+        onDispose {
+            container.sessionCoordinator.is3dBoxCarouselActiveProvider = { false }
+            container.sessionCoordinator.set3dBoxRotatedFromFront(false)
+        }
+    }
+    val box3dInspectionState = remember(container) {
+        com.kvn92.arcds.ui.components.Box3DInspectionState(
+            rightStickVectorFlow = container.inputRouter.rightStickVector,
+            resetPulseFlow = container.sessionCoordinator.box3dResetPulse,
+            onRotatedStateChanged = container.sessionCoordinator::set3dBoxRotatedFromFront,
+            onDetentHaptic = { container.haptics.tick() }
+        )
+    }
 
     CompositionLocalProvider(
         LocalConsoleKeyboard provides container.consoleKeyboardController,
         LocalArtworkDebugState provides artworkOverlayState,
-        LocalBackdropIdleAtRest provides isBackdropIdleAtRest
+        LocalBackdropIdleAtRest provides isBackdropIdleAtRest,
+        com.kvn92.arcds.ui.components.LocalBox3DInspectionState provides box3dInspectionState
     ) {
         Box(modifier = modifier.fillMaxSize()) {
             PrimaryLauncherSurface(

@@ -74,6 +74,7 @@ fun GameActionMenuDialog(
     onToggleInCollection: (collectionId: String) -> Unit,
     onCreateCollectionClick: () -> Unit,
     onFetchCoverArt: () -> Unit,
+    onBrowseLaunchBoxMedia: () -> Unit = {},
     onAttachLocalGuide: () -> Unit,
     onPickLocalArt: (LocalArtSlot) -> Unit = {},
     onPickVideoSnap: () -> Unit = {},
@@ -420,7 +421,7 @@ fun GameActionMenuDialog(
                             }
                         }
 
-                        // Fixed 11 rows (indices 0..10) matching LibraryViewModel exactly
+                        // Fixed 12 rows (indices 0..11) matching LibraryViewModel & GAME_DETAILS_DRAWER_ROW_COUNT
                         item(key = "detail_0") {
                             DrawerActionRow(
                                 title = "Fetch Artwork & Info",
@@ -432,93 +433,103 @@ fun GameActionMenuDialog(
                         }
                         item(key = "detail_1") {
                             DrawerActionRow(
-                                title = "Pick Custom Box Art",
-                                valuePill = "Image",
-                                accentColor = style.primaryAccent,
+                                title = "Browse LaunchBox Media",
+                                subtitle = "Pick Front, Back, Spine, 3D Box & more",
+                                valuePill = "LBDB",
+                                accentColor = LauncherColors.FocusCyan,
                                 focused = focusedRowIndex == 1,
-                                onClick = { onPickLocalArt(LocalArtSlot.BOX_ART) }
+                                onClick = onBrowseLaunchBoxMedia
                             )
                         }
                         item(key = "detail_2") {
                             DrawerActionRow(
-                                title = "Pick Custom Hero Banner",
+                                title = "Pick Custom Box Art",
                                 valuePill = "Image",
                                 accentColor = style.primaryAccent,
                                 focused = focusedRowIndex == 2,
-                                onClick = { onPickLocalArt(LocalArtSlot.HERO_ART) }
+                                onClick = { onPickLocalArt(LocalArtSlot.BOX_ART) }
                             )
                         }
                         item(key = "detail_3") {
                             DrawerActionRow(
-                                title = "Pick Custom Clear Logo",
-                                valuePill = "PNG",
+                                title = "Pick Custom Hero Banner",
+                                valuePill = "Image",
                                 accentColor = style.primaryAccent,
                                 focused = focusedRowIndex == 3,
-                                onClick = { onPickLocalArt(LocalArtSlot.CLEAR_LOGO) }
+                                onClick = { onPickLocalArt(LocalArtSlot.HERO_ART) }
                             )
                         }
                         item(key = "detail_4") {
                             DrawerActionRow(
-                                title = "Pick Preview Video Clip",
-                                valuePill = if (game.videoUriOverride != null) "Custom" else "Auto",
-                                accentColor = LauncherColors.FocusCyan,
+                                title = "Pick Custom Clear Logo",
+                                valuePill = "PNG",
+                                accentColor = style.primaryAccent,
                                 focused = focusedRowIndex == 4,
-                                onClick = onPickVideoSnap
+                                onClick = { onPickLocalArt(LocalArtSlot.CLEAR_LOGO) }
                             )
                         }
                         item(key = "detail_5") {
                             DrawerActionRow(
-                                title = "Attach Manual / Guide",
-                                valuePill = if (!game.guideUriOverride.isNullOrBlank()) "Attached" else "Pick",
-                                accentColor = style.primaryAccent,
+                                title = "Pick Preview Video Clip",
+                                valuePill = if (game.videoUriOverride != null) "Custom" else "Auto",
+                                accentColor = LauncherColors.FocusCyan,
                                 focused = focusedRowIndex == 5,
-                                onClick = onAttachLocalGuide
+                                onClick = onPickVideoSnap
                             )
                         }
                         item(key = "detail_6") {
                             DrawerActionRow(
-                                title = "Edit Display Title",
-                                subtitle = game.displayTitle,
+                                title = "Attach Manual / Guide",
+                                valuePill = if (!game.guideUriOverride.isNullOrBlank()) "Attached" else "Pick",
                                 accentColor = style.primaryAccent,
                                 focused = focusedRowIndex == 6,
-                                onClick = { onOpenTextEdit(GameTextEditField.DISPLAY_TITLE) }
+                                onClick = onAttachLocalGuide
                             )
                         }
                         item(key = "detail_7") {
                             DrawerActionRow(
-                                title = "RetroAchievements Game ID",
-                                valuePill = game.raGameIdOverride?.takeIf { it.isNotBlank() }?.let { "#$it" } ?: "Auto",
-                                accentColor = LauncherColors.AccentAmber,
+                                title = "Edit Display Title",
+                                subtitle = game.displayTitle,
+                                accentColor = style.primaryAccent,
                                 focused = focusedRowIndex == 7,
-                                onClick = { onOpenTextEdit(GameTextEditField.RA_GAME_ID) }
+                                onClick = { onOpenTextEdit(GameTextEditField.DISPLAY_TITLE) }
                             )
                         }
                         item(key = "detail_8") {
                             DrawerActionRow(
-                                title = "Game Scratchpad Notes",
-                                subtitle = game.notes.ifBlank { "Add passwords, clues, or reminders" },
-                                accentColor = style.primaryAccent,
+                                title = "RetroAchievements Game ID",
+                                valuePill = game.raGameIdOverride?.takeIf { it.isNotBlank() }?.let { "#$it" } ?: "Auto",
+                                accentColor = LauncherColors.AccentAmber,
                                 focused = focusedRowIndex == 8,
-                                onClick = { onOpenTextEdit(GameTextEditField.NOTES) }
+                                onClick = { onOpenTextEdit(GameTextEditField.RA_GAME_ID) }
                             )
                         }
                         item(key = "detail_9") {
                             DrawerActionRow(
+                                title = "Game Scratchpad Notes",
+                                subtitle = game.notes.ifBlank { "Add passwords, clues, or reminders" },
+                                accentColor = style.primaryAccent,
+                                focused = focusedRowIndex == 9,
+                                onClick = { onOpenTextEdit(GameTextEditField.NOTES) }
+                            )
+                        }
+                        item(key = "detail_10") {
+                            DrawerActionRow(
                                 title = "Reset Custom Media",
                                 subtitle = "Remove custom picked images & clip",
                                 accentColor = LauncherColors.StatusRed,
-                                focused = focusedRowIndex == 9,
+                                focused = focusedRowIndex == 10,
                                 destructive = true,
                                 onClick = onResetCustomMedia
                             )
                         }
-                        item(key = "detail_10") {
+                        item(key = "detail_11") {
                             DrawerSwitchRow(
                                 title = "Hide from Library",
                                 subtitle = "Move to Hidden filter",
                                 checked = game.isHidden,
                                 accentColor = LauncherColors.AccentAmber,
-                                focused = focusedRowIndex == 10,
+                                focused = focusedRowIndex == 11,
                                 onToggle = onToggleHidden
                             )
                         }

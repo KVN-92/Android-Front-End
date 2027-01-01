@@ -31,16 +31,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CollectionsBookmark
 import androidx.compose.material3.Icon
@@ -774,6 +773,151 @@ fun PrewarmConsoleDetailsLogos(
     }
 }
 
+/**
+ * Pure-Kotlin vertical layout budget solver ensuring [ConsoleDetailsCard] always fits cleanly
+ * on a single screen (both Dual-Screen Screen 2 and Single-Screen 50/50 split) with zero scrolling
+ * and zero bottom cutoff across heights `320dp..720dp`.
+ */
+@Immutable
+data class ConsoleDetailsLayoutBudget(
+    val topPaddingDp: Float,
+    val bottomPaddingDp: Float,
+    val itemSpacingDp: Float,
+    val logoSlotHeightDp: Float,
+    val logoScaleFactor: Float,
+    val metaFontSp: Float,
+    val statsFontSp: Float,
+    val synopsisFontSp: Float,
+    val synopsisLineHeightSp: Float,
+    val synopsisMaxLines: Int,
+    val bestGamesHeaderHeightDp: Float,
+    val bestGameCardHeightDp: Float,
+    val bestGamesUseSingleRow: Boolean,
+    val bestGamesGapDp: Float,
+    val totalUsedHeightDp: Float
+)
+
+object ConsoleDetailsViewportBudget {
+    fun solve(
+        availWidthDp: Float,
+        availHeightDp: Float,
+        isFullScreenShowcase: Boolean,
+        hasStatsLine: Boolean,
+        bestGamesCount: Int
+    ): ConsoleDetailsLayoutBudget {
+        val safeW = availWidthDp.coerceAtLeast(180f)
+        val safeH = availHeightDp.coerceAtLeast(180f)
+        val isCompactHeight = safeH < 340f
+        val bestGamesUseSingleRow = safeW >= 480f
+        val clampedBestCount = bestGamesCount.coerceIn(0, 3)
+
+        val topPad = if (isFullScreenShowcase) {
+            (safeH * 0.045f).coerceIn(8f, 22f)
+        } else {
+            (safeH * 0.025f).coerceIn(5f, 12f)
+        }
+        val bottomPad = if (isFullScreenShowcase) {
+            (safeH * 0.028f).coerceIn(6f, 14f)
+        } else {
+            (safeH * 0.022f).coerceIn(5f, 12f)
+        }
+        val usableH = (safeH - topPad - bottomPad).coerceAtLeast(120f)
+        var itemSpacing = when {
+            safeH < 340f -> 4f
+            safeH < 420f -> 6f
+            isFullScreenShowcase -> 9f
+            else -> 7f
+        }
+        val showStats = isFullScreenShowcase && hasStatsLine
+        val numItems = 4 + (if (showStats) 1 else 0) + (if (clampedBestCount > 0) 1 else 0)
+
+        val metaFontSp = when {
+            isFullScreenShowcase && safeH >= 420f -> 15.5f
+            isFullScreenShowcase -> 13.5f
+            safeH < 360f -> 11.5f
+            else -> 13f
+        }
+        val metaH = metaFontSp + 6f
+        val statsFontSp = if (showStats) (if (safeH >= 420f) 13.5f else 11.5f) else 0f
+        val statsH = if (showStats) statsFontSp + 6f else 0f
+        val dividerH = 1f
+
+        val bestGamesHeaderH = if (clampedBestCount > 0) (if (safeH < 360f) 14f else 16f) else 0f
+        val bestGamesGap = if (clampedBestCount > 0) (if (safeH < 360f) 4f else 6f) else 0f
+        val rowsCount = if (clampedBestCount == 0) 0 else if (bestGamesUseSingleRow) 1 else clampedBestCount
+        var bestGameCardH = when {
+            clampedBestCount == 0 -> 0f
+            bestGamesUseSingleRow -> (safeH * 0.13f).coerceIn(44f, 62f)
+            else -> (safeH * 0.092f).coerceIn(34f, 46f)
+        }
+
+        fun bestBlockHeight(cardH: Float): Float =
+            if (clampedBestCount == 0) 0f
+            else bestGamesHeaderH + bestGamesGap + rowsCount * cardH + (rowsCount - 1) * bestGamesGap
+
+        val synopsisFontSp = when {
+            isFullScreenShowcase && safeH >= 440f -> 14f
+            isFullScreenShowcase && safeH >= 360f -> 12.5f
+            safeH < 360f -> 10.5f
+            else -> 11.5f
+        }
+        val synopsisLineH = synopsisFontSp * 1.32f
+        val minSynH = synopsisLineH * 2f
+
+        val baseLogoSlotH = if (isFullScreenShowcase) {
+            (safeH * 0.21f).coerceIn(54f, 108f)
+        } else {
+            (safeH * 0.17f).coerceIn(42f, 78f)
+        }
+
+        var gapsH = (numItems - 1) * itemSpacing
+        var bestBlockH = bestBlockHeight(bestGameCardH)
+        var remainForLogoAndSyn = usableH - gapsH - metaH - statsH - dividerH - bestBlockH
+        if (remainForLogoAndSyn < 36f + minSynH) {
+            itemSpacing = itemSpacing.coerceAtMost(3f)
+            gapsH = (numItems - 1) * itemSpacing
+            if (clampedBestCount > 0) {
+                val minCardH = if (bestGamesUseSingleRow) 28f else 26f
+                val deficit = (36f + minSynH) - (usableH - gapsH - metaH - statsH - dividerH - bestBlockH)
+                if (deficit > 0f && rowsCount > 0) {
+                    bestGameCardH = (bestGameCardH - deficit / rowsCount).coerceAtLeast(minCardH)
+                    bestBlockH = bestBlockHeight(bestGameCardH)
+                }
+            }
+            remainForLogoAndSyn = usableH - gapsH - metaH - statsH - dividerH - bestBlockH
+        }
+
+        val logoSlotH = baseLogoSlotH
+            .coerceAtMost((remainForLogoAndSyn - minSynH).coerceAtLeast(32f))
+            .coerceAtMost((usableH - gapsH - metaH - statsH - dividerH - bestBlockH).coerceAtLeast(24f))
+        val synAvailH = (usableH - gapsH - metaH - statsH - dividerH - bestBlockH - logoSlotH).coerceAtLeast(0f)
+        val synMaxLines = (synAvailH / synopsisLineH).toInt()
+            .coerceIn(if (synAvailH >= synopsisLineH) 1 else 0, 6)
+        val actualSynH = synMaxLines * synopsisLineH
+        val totalUsed = topPad + bottomPad + gapsH + logoSlotH + metaH + statsH + dividerH + actualSynH + bestBlockH
+        val defaultSlotH = DetailsLogoSizing.slotHeightDp(isFullScreenShowcase, isCompactHeight).coerceAtLeast(1f)
+        val logoScale = (logoSlotH / defaultSlotH).coerceIn(0.48f, 1.05f)
+
+        return ConsoleDetailsLayoutBudget(
+            topPaddingDp = topPad,
+            bottomPaddingDp = bottomPad,
+            itemSpacingDp = itemSpacing,
+            logoSlotHeightDp = logoSlotH,
+            logoScaleFactor = logoScale,
+            metaFontSp = metaFontSp,
+            statsFontSp = statsFontSp,
+            synopsisFontSp = synopsisFontSp,
+            synopsisLineHeightSp = synopsisLineH,
+            synopsisMaxLines = synMaxLines,
+            bestGamesHeaderHeightDp = bestGamesHeaderH,
+            bestGameCardHeightDp = bestGameCardH,
+            bestGamesUseSingleRow = bestGamesUseSingleRow,
+            bestGamesGapDp = bestGamesGap,
+            totalUsedHeightDp = totalUsed
+        )
+    }
+}
+
 private data class SettledConsoleDetailsFrame(
     val data: ConsoleDetailsCardData,
     val direction: Int
@@ -915,6 +1059,22 @@ fun ConsoleDetailsCard(
             modifier = Modifier.fillMaxSize()
         ) { frame ->
             val active = frame.data
+            val budget = remember(
+                maxWidth,
+                maxHeight,
+                isFullScreenShowcase,
+                active.statsLineText,
+                active.bestGames.size,
+                active.consoleId
+            ) {
+                ConsoleDetailsViewportBudget.solve(
+                    availWidthDp = maxWidth.value,
+                    availHeightDp = maxHeight.value,
+                    isFullScreenShowcase = isFullScreenShowcase,
+                    hasStatsLine = !active.statsLineText.isNullOrBlank(),
+                    bestGamesCount = if (active.consoleId != null) active.bestGames.size.coerceAtMost(3) else 0
+                )
+            }
             val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
             val bundledConsoleLogoRes = remember(active.consoleId, logoVariant, theme.themePack) {
                 ConsoleBundledArtwork.logoRes(active.consoleId, logoVariant, theme.themePack)
@@ -979,8 +1139,8 @@ fun ConsoleDetailsCard(
                 isFullScreenShowcase = isFullScreenShowcase,
                 isCompactHeight = isCompactHeight
             )
-            val logoWidth: Dp = boxW.dp
-            val logoHeight: Dp = boxH.dp
+            val logoWidth: Dp = (boxW * budget.logoScaleFactor).dp
+            val logoHeight: Dp = (boxH * budget.logoScaleFactor).dp
 
             val metaTextColor = theme.textPrimary.copy(alpha = 0.94f)
             val metaSepColor = theme.textMuted.copy(alpha = 0.78f)
@@ -1048,36 +1208,29 @@ fun ConsoleDetailsCard(
                     .fillMaxWidth()
             }
 
-            // Screen 2 showcase anchors the console logo near the top (28.dp top margin) with metadata
-            // and paragraph flowing cleanly beneath; Single-Screen centers vertically & horizontally.
+            // Always fits cleanly on a single screen with zero vertical scroll & zero cutoff
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
-                        top = if (isFullScreenShowcase) DetailsLogoSizing.FULL_SCREEN_TOP_ANCHOR_PADDING_DP.dp else verticalPadding,
-                        bottom = verticalPadding,
+                        top = budget.topPaddingDp.dp,
+                        bottom = budget.bottomPaddingDp.dp,
                         start = if (isFullScreenShowcase) 0.dp else horizontalPadding,
                         end = if (isFullScreenShowcase) 0.dp else horizontalPadding
                     ),
-                contentAlignment = if (isFullScreenShowcase) Alignment.TopCenter else Alignment.Center
+                contentAlignment = Alignment.Center
             ) {
                 Column(
-                    modifier = columnWidthModifier
-                        .verticalScroll(rememberScrollState()),
+                    modifier = columnWidthModifier,
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(
-                        when {
-                            isFullScreenShowcase && !isCompactHeight -> 11.dp
-                            isCompactHeight -> 6.dp
-                            else -> 8.dp
-                        }
-                    )
+                    verticalArrangement = Arrangement.spacedBy(budget.itemSpacingDp.dp)
                 ) {
                     ConsoleLogoOrTitleHeader(
                         active = active,
                         activeLogoReq = activeLogoReq,
                         logoWidth = logoWidth,
                         logoHeight = logoHeight,
+                        slotHeightDp = budget.logoSlotHeightDp.dp,
                         logoColorFilter = logoColorFilter,
                         logoVariant = logoVariant,
                         isCustomCollectionFolder = isCustomCollectionFolder,
@@ -1089,12 +1242,6 @@ fun ConsoleDetailsCard(
                         }
                     )
 
-                    val baseMetaFontSp = when {
-                        isFullScreenShowcase && isCompactHeight -> DetailsLogoSizing.FULL_SCREEN_COMPACT_META_FONT_SP
-                        isFullScreenShowcase -> DetailsLogoSizing.FULL_SCREEN_META_FONT_SP
-                        isCompactHeight -> DetailsLogoSizing.SINGLE_SCREEN_COMPACT_META_FONT_SP
-                        else -> DetailsLogoSizing.SINGLE_SCREEN_META_FONT_SP
-                    }
                     SingleLineAutoFitMetadataText(
                         text = metadataAnnotated,
                         baseStyle = (if (isFullScreenShowcase) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall).copy(
@@ -1103,7 +1250,7 @@ fun ConsoleDetailsCard(
                             letterSpacing = if (isFullScreenShowcase) 0.42.sp else 0.28.sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        baseFontSizeSp = baseMetaFontSp,
+                        baseFontSizeSp = budget.metaFontSp,
                         minFontSizeSp = DetailsLogoSizing.MIN_SINGLE_LINE_META_FONT_SP,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1117,8 +1264,8 @@ fun ConsoleDetailsCard(
                                 text = statsLine,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = if (isCompactHeight) 13.5.sp else 15.sp,
-                                    lineHeight = 20.sp,
+                                    fontSize = budget.statsFontSp.sp,
+                                    lineHeight = (budget.statsFontSp + 4f).sp,
                                     fontWeight = FontWeight.Medium,
                                     letterSpacing = 0.40.sp,
                                     fontFeatureSettings = "tnum"
@@ -1141,41 +1288,35 @@ fun ConsoleDetailsCard(
                             .background(accentDividerBrush)
                     )
 
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Text(
-                            text = active.synopsis,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = when {
-                                    isFullScreenShowcase && isCompactHeight -> DetailsLogoSizing.FULL_SCREEN_COMPACT_SYNOPSIS_FONT_SP.sp
-                                    isFullScreenShowcase -> DetailsLogoSizing.FULL_SCREEN_SYNOPSIS_FONT_SP.sp
-                                    isCompactHeight -> DetailsLogoSizing.SINGLE_SCREEN_COMPACT_SYNOPSIS_FONT_SP.sp
-                                    else -> DetailsLogoSizing.SINGLE_SCREEN_SYNOPSIS_FONT_SP.sp
-                                },
-                                lineHeight = when {
-                                    isFullScreenShowcase && isCompactHeight -> 20.5.sp
-                                    isFullScreenShowcase -> 23.sp
-                                    isCompactHeight -> 16.5.sp
-                                    else -> 18.sp
-                                },
-                                lineBreak = LineBreak.Paragraph
-                            ),
-                            color = LauncherColors.TextSecondary.copy(alpha = if (isFullScreenShowcase) 0.95f else 0.90f),
-                            textAlign = TextAlign.Justify,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("console_details_synopsis")
-                        )
+                    if (budget.synopsisMaxLines > 0) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = active.synopsis,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = budget.synopsisFontSp.sp,
+                                    lineHeight = budget.synopsisLineHeightSp.sp,
+                                    lineBreak = LineBreak.Paragraph
+                                ),
+                                color = LauncherColors.TextSecondary.copy(alpha = if (isFullScreenShowcase) 0.95f else 0.90f),
+                                textAlign = TextAlign.Justify,
+                                maxLines = budget.synopsisMaxLines,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("console_details_synopsis")
+                            )
+                        }
                     }
 
                     if (active.consoleId != null && active.bestGames.isNotEmpty()) {
                         ConsoleBestGamesRow(
                             bestGames = active.bestGames.take(3),
                             accent = readableAccent,
+                            budget = budget,
                             isFullScreenShowcase = isFullScreenShowcase,
-                            isCompactHeight = isCompactHeight,
                             onBestGameClick = onBestGameClick
                         )
                     }
@@ -1189,150 +1330,155 @@ fun ConsoleDetailsCard(
 private fun ConsoleBestGamesRow(
     bestGames: List<ConsoleBestGameShowcase>,
     accent: Color,
+    budget: ConsoleDetailsLayoutBudget,
     isFullScreenShowcase: Boolean,
-    isCompactHeight: Boolean,
     onBestGameClick: ((GameItem) -> Unit)?
 ) {
     val theme = com.kvn92.arcds.ui.theme.LocalConsoleTheme.current
     val context = LocalContext.current
-    val cardShape = RoundedCornerShape(if (isFullScreenShowcase) 10.dp else 8.dp)
+    val cardShape = RoundedCornerShape(if (isFullScreenShowcase) 9.dp else 7.dp)
+
+    @Composable
+    fun MiniCard(idx: Int, entry: ConsoleBestGameShowcase, modifier: Modifier) {
+        val owned = entry.ownedGame
+        val clickableMod = if (owned != null && onBestGameClick != null) {
+            Modifier.clickable { onBestGameClick(owned) }
+        } else {
+            Modifier
+        }
+        val hasBoxArt = !entry.boxArtUrl.isNullOrBlank()
+        val cardPad = if (budget.bestGameCardHeightDp >= 48f) 6.dp else 4.dp
+        Row(
+            modifier = modifier
+                .height(budget.bestGameCardHeightDp.dp)
+                .clip(cardShape)
+                .background(
+                    if (theme.isLight) Color(0xFFE7EDF5).copy(alpha = 0.72f)
+                    else Color(0xFF0E131D).copy(alpha = 0.78f)
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (owned != null) accent.copy(alpha = 0.56f) else theme.hairlineBorder,
+                    shape = cardShape
+                )
+                .then(clickableMod)
+                .padding(cardPad),
+            horizontalArrangement = Arrangement.spacedBy(if (budget.bestGamesUseSingleRow) 7.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .aspectRatio(0.85f)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (hasBoxArt) Color.Black.copy(alpha = 0.25f) else accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (hasBoxArt) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(entry.boxArtUrl)
+                            .size(160, 180)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = entry.title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(1.dp)
+                    )
+                } else {
+                    Text(
+                        text = "#${idx + 1}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = if (budget.bestGameCardHeightDp >= 44f) 11.sp else 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = accent
+                    )
+                }
+                if (owned != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(3.dp)
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically)
+            ) {
+                Text(
+                    text = entry.title,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorDisplayFontFamily,
+                        fontSize = when {
+                            budget.bestGameCardHeightDp >= 50f -> 11.5.sp
+                            budget.bestGameCardHeightDp >= 40f -> 10.5.sp
+                            else -> 9.5.sp
+                        },
+                        lineHeight = when {
+                            budget.bestGameCardHeightDp >= 50f -> 13.5.sp
+                            budget.bestGameCardHeightDp >= 40f -> 12.sp
+                            else -> 11.sp
+                        },
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = theme.textStrong,
+                    maxLines = if (budget.bestGamesUseSingleRow) 2 else 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${entry.releaseYear} • ${entry.genre}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = if (budget.bestGameCardHeightDp >= 46f) 9.sp else 8.sp
+                    ),
+                    color = theme.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = if (isFullScreenShowcase) 6.dp else 4.dp)
             .testTag("console_details_best_games"),
-        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 5.dp else 7.dp)
+        verticalArrangement = Arrangement.spacedBy(budget.bestGamesGapDp.dp)
     ) {
         Text(
             text = "ESSENTIAL GAMES",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = CollectorHudMonoFontFamily,
-                fontSize = if (isFullScreenShowcase) 11.5.sp else 10.sp,
+                fontSize = if (isFullScreenShowcase) 11.sp else 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.2.sp
             ),
             color = accent.copy(alpha = 0.92f),
             maxLines = 1
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (isFullScreenShowcase) 10.dp else 6.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            bestGames.forEachIndexed { idx, entry ->
-                val owned = entry.ownedGame
-                val clickableMod = if (owned != null && onBestGameClick != null) {
-                    Modifier.clickable { onBestGameClick(owned) }
-                } else {
-                    Modifier
+        if (budget.bestGamesUseSingleRow) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(budget.bestGamesGapDp.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                bestGames.forEachIndexed { idx, entry ->
+                    MiniCard(idx = idx, entry = entry, modifier = Modifier.weight(1f))
                 }
-                val hasBoxArt = !entry.boxArtUrl.isNullOrBlank()
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(cardShape)
-                        .background(
-                            if (theme.isLight) Color(0xFFE7EDF5).copy(alpha = 0.72f)
-                            else Color(0xFF0E131D).copy(alpha = 0.78f)
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = if (owned != null) accent.copy(alpha = 0.56f) else theme.hairlineBorder,
-                            shape = cardShape
-                        )
-                        .then(clickableMod)
-                        .padding(if (isFullScreenShowcase && !isCompactHeight) 9.dp else 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (hasBoxArt) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(if (isFullScreenShowcase) 1.0f else 0.92f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color.Black.copy(alpha = 0.25f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(entry.boxArtUrl)
-                                    .size(200, 200)
-                                    .crossfade(true)
-                                    .build(),
-                                contentDescription = entry.title,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize().padding(2.dp)
-                            )
-                            if (owned != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(4.dp)
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(accent)
-                                )
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "#${idx + 1}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = CollectorHudMonoFontFamily,
-                                    fontSize = if (isFullScreenShowcase) 10.5.sp else 9.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = accent,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(accent.copy(alpha = 0.16f))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
-                            if (owned != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(accent)
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = entry.title,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontSize = when {
-                                isFullScreenShowcase && !isCompactHeight -> 12.sp
-                                isFullScreenShowcase -> 10.5.sp
-                                else -> 9.5.sp
-                            },
-                            lineHeight = when {
-                                isFullScreenShowcase && !isCompactHeight -> 14.5.sp
-                                isFullScreenShowcase -> 13.sp
-                                else -> 11.5.sp
-                            },
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = theme.textStrong,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (hasBoxArt) entry.releaseYear.toString() else "${entry.releaseYear} • ${entry.genre}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontSize = if (isFullScreenShowcase) 9.5.sp else 8.5.sp
-                        ),
-                        color = theme.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(budget.bestGamesGapDp.dp)
+            ) {
+                bestGames.forEachIndexed { idx, entry ->
+                    MiniCard(idx = idx, entry = entry, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -1345,6 +1491,7 @@ private fun ConsoleLogoOrTitleHeader(
     activeLogoReq: ImageRequest?,
     logoWidth: Dp,
     logoHeight: Dp,
+    slotHeightDp: Dp,
     logoColorFilter: ColorFilter?,
     logoVariant: ConsoleLogoVariant,
     isCustomCollectionFolder: Boolean,
@@ -1352,12 +1499,10 @@ private fun ConsoleLogoOrTitleHeader(
     isFullScreenShowcase: Boolean,
     onAspectRatioLoaded: (Float) -> Unit
 ) {
-    val slotHeight = DetailsLogoSizing.slotHeightDp(isFullScreenShowcase, isCompactHeight).dp
-
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(slotHeight),
+            .height(slotHeightDp),
         contentAlignment = Alignment.Center
     ) {
         when {

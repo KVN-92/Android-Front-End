@@ -640,7 +640,7 @@ fun buildGameQuickDrawerRows(
     add(GameQuickDrawerRow.SurpriseMe)
 }
 
-const val GAME_DETAILS_DRAWER_ROW_COUNT = 11
+const val GAME_DETAILS_DRAWER_ROW_COUNT = 12
 
 sealed interface AppQuickDrawerRow {
     data object LaunchSingle : AppQuickDrawerRow

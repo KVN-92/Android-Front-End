@@ -60,10 +60,11 @@ class UiPass4HubsAndSettingsTest {
         assertTrue(allSections.all { it.rows.isNotEmpty() })
 
         val flattened = SettingsCategory.entries.flatMap { it.rows }
-        assertEquals(49, SettingsRow.entries.size)
+        assertEquals(50, SettingsRow.entries.size)
         assertEquals(SettingsRow.entries.size, flattened.size)
         assertEquals(flattened.size, flattened.toSet().size)
         assertEquals(SettingsRow.entries.toSet(), flattened.toSet())
+        assertTrue(SettingsRow.LAUNCHBOX_SCRAPER_OPTIONS in SettingsCategory.LIBRARY_MEDIA.rows)
 
         for (row in SettingsRow.entries) {
             val category = SettingsCategory.categoryForRow(row)
@@ -130,6 +131,7 @@ class UiPass4HubsAndSettingsTest {
                 SettingsRow.SCAN_ROMS,
                 SettingsRow.ARTWORK_FOLDER,
                 SettingsRow.SCRAPE_ARTWORK,
+                SettingsRow.LAUNCHBOX_SCRAPER_OPTIONS,
                 SettingsRow.STEAMGRIDDB_KEY,
                 SettingsRow.CLEAR_ARTWORK_CACHE
             ),

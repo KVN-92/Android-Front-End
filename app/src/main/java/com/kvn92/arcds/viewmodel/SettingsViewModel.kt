@@ -227,6 +227,7 @@ data class SettingsUiState(
     val showRommDialog: Boolean = false,
     val showRaDialog: Boolean = false,
     val showScraperQueueModal: Boolean = false,
+    val showLaunchBoxOptionsModal: Boolean = false,
     val showCreditsModal: Boolean = false,
     val showControllerShortcutsGuide: Boolean = false,
     val showDeveloperLogsModal: Boolean = false,
@@ -323,7 +324,7 @@ data class SettingsUiState(
         get() = isSettingsSearchOpen || pendingBackupRestore != null || showAboutArcDsModal ||
             activeDeveloperSheet != null || showEmulatorDialog || showCustomEmulatorDialog ||
             appPickerConsoleId != null || showSteamGridKeyDialog || showRommDialog || showRaDialog ||
-            showScraperQueueModal || showCreditsModal || showControllerShortcutsGuide ||
+            showScraperQueueModal || showLaunchBoxOptionsModal || showCreditsModal || showControllerShortcutsGuide ||
             showDeveloperLogsModal || showScreenRoutingModal || showShizukuGuide ||
             pendingFolderResetRow != null
 
@@ -691,6 +692,16 @@ class SettingsViewModel(
             is SettingsUiEvent.StartScrapeQueue -> startScrapeQueue(event.mode)
             SettingsUiEvent.CancelScrapeQueue -> cancelScrapeQueue()
             SettingsUiEvent.DismissScrapeQueueModal -> dismissScraperQueueModal()
+            SettingsUiEvent.OpenLaunchBoxOptionsModal -> _uiState.update {
+                it.copy(showScraperQueueModal = false, showLaunchBoxOptionsModal = true)
+            }
+            SettingsUiEvent.DismissLaunchBoxOptionsModal -> _uiState.update {
+                it.copy(showLaunchBoxOptionsModal = false)
+            }
+            is SettingsUiEvent.UpdateLaunchBoxConfig -> viewModelScope.launch {
+                preferencesDataSource.setLaunchBoxScraperConfig(event.config)
+            }
+            SettingsUiEvent.SyncLaunchBoxCatalogNow -> syncLaunchBoxCatalogNow()
             SettingsUiEvent.DismissControllerShortcutsGuide -> dismissControllerShortcutsGuide()
 
             is SettingsUiEvent.CopyDeveloperLogEntry -> copyDeveloperLogEntry(event.entry)
@@ -818,6 +829,10 @@ class SettingsViewModel(
             dismissFolderResetDialog()
             return true
         }
+        if (state.showLaunchBoxOptionsModal) {
+            _uiState.update { it.copy(showLaunchBoxOptionsModal = false) }
+            return true
+        }
         if (state.showScraperQueueModal) {
             dismissScraperQueueModal()
             return true
@@ -899,6 +914,7 @@ class SettingsViewModel(
         }
         if (state.showCustomEmulatorDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
+            state.showLaunchBoxOptionsModal ||
             state.showCreditsModal || state.showControllerShortcutsGuide ||
             state.showDeveloperLogsModal || state.showScreenRoutingModal || state.showShizukuGuide
         ) {
@@ -1178,6 +1194,7 @@ class SettingsViewModel(
         }
         if (state.showCustomEmulatorDialog || state.showSteamGridKeyDialog ||
             state.showRommDialog || state.showRaDialog || state.showScraperQueueModal ||
+            state.showLaunchBoxOptionsModal ||
             state.showCreditsModal || state.showControllerShortcutsGuide || state.showDeveloperLogsModal
         ) {
             when (command) {
@@ -2194,6 +2211,7 @@ class SettingsViewModel(
             SettingsRow.SCAN_ROMS -> scanRomFolder()
             SettingsRow.ARTWORK_FOLDER -> _effects.tryEmit(SettingsUiEffect.LaunchArtworkFolderPicker)
             SettingsRow.SCRAPE_ARTWORK -> _uiState.update { it.copy(showScraperQueueModal = true) }
+            SettingsRow.LAUNCHBOX_SCRAPER_OPTIONS -> _uiState.update { it.copy(showLaunchBoxOptionsModal = true) }
             SettingsRow.STEAMGRIDDB_KEY -> _uiState.update { it.copy(showSteamGridKeyDialog = true) }
             SettingsRow.CLEAR_ARTWORK_CACHE -> clearArtworkCache()
 
@@ -3208,7 +3226,13 @@ class SettingsViewModel(
                         videoPreviewUrl = merged.videoPreviewUrl,
                         metacriticScore = merged.metacriticScore,
                         box3dArtUrl = merged.box3dArtUrl,
-                        spineArtUrl = merged.spineArtUrl
+                        spineArtUrl = merged.spineArtUrl,
+                        boxBackArtUrl = merged.boxBackArtUrl,
+                        boxFullArtUrl = merged.boxFullArtUrl,
+                        cartDiscArtUrl = merged.cartDiscArtUrl,
+                        titleScreenUrl = merged.titleScreenUrl,
+                        bannerArtUrl = merged.bannerArtUrl,
+                        launchboxDbId = merged.launchboxDbId
                     )
                 }
             )
@@ -4225,6 +4249,28 @@ class SettingsViewModel(
             coordinator.requestPermissionAction(LauncherPermissionId.BLUETOOTH_CONNECT)
         } else {
             systemBridge.openBluetoothSettings()
+        }
+    }
+
+    private fun syncLaunchBoxCatalogNow() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val activeConsoleIds = runCatching {
+                gameDao.getLocalCatalogSlimOnce().map { it.consoleId }.toSet()
+            }.getOrDefault(emptySet())
+            val targets = if (activeConsoleIds.isNotEmpty()) {
+                activeConsoleIds
+            } else {
+                setOf("nes", "snes", "n64", "gc", "wii", "gba", "nds", "3ds", "switch", "ps1", "ps2", "psp", "genesis", "dc", "xbox")
+            }
+            val result = artworkScraper.syncLaunchBoxCatalog(
+                targetConsoleIds = targets,
+                reportToQueueState = true
+            )
+            result.onSuccess { summary ->
+                coordinator.postMessage("LaunchBox synced: ${summary.gamesIndexed} games indexed.")
+            }.onFailure { err ->
+                coordinator.postMessage(err.message ?: "LaunchBox sync failed.")
+            }
         }
     }
 

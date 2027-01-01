@@ -363,8 +363,25 @@ class LauncherSessionCoordinator(
     private val _isBackdropIdleAtRest = MutableStateFlow(false)
     val isBackdropIdleAtRest: StateFlow<Boolean> = _isBackdropIdleAtRest.asStateFlow()
 
+    @Volatile
+    var is3dBoxCarouselActiveProvider: () -> Boolean = { false }
+
+    @Volatile
+    private var is3dBoxRotatedFromFront: Boolean = false
+
+    private val _box3dResetPulse = MutableStateFlow(0L)
+    val box3dResetPulse: StateFlow<Long> = _box3dResetPulse.asStateFlow()
+
+    fun set3dBoxRotatedFromFront(rotated: Boolean) {
+        is3dBoxRotatedFromFront = rotated
+    }
+
+    fun shouldCaptureRightStickFor3dBox(): Boolean =
+        shouldDisambiguateFaceHold() && is3dBoxCarouselActiveProvider()
+
     init {
         inputRouter.shouldDisambiguateFaceHold = ::shouldDisambiguateFaceHold
+        inputRouter.captureRightStickFor3dBox = ::shouldCaptureRightStickFor3dBox
         scope.launch {
             inputRouter.events.collect { routed ->
                 handleCommand(routed.command, routed.isRepeat)
@@ -1184,7 +1201,12 @@ class LauncherSessionCoordinator(
             }
             ControllerCommand.RIGHT_STICK_CLICK -> {
                 if (!isRepeat) {
-                    dispatchShortcutSlot(shortcutR3Action, activeHandler)
+                    if (shouldCaptureRightStickFor3dBox() && is3dBoxRotatedFromFront) {
+                        _box3dResetPulse.value = _box3dResetPulse.value + 1L
+                        haptics.tick()
+                    } else {
+                        dispatchShortcutSlot(shortcutR3Action, activeHandler)
+                    }
                 }
             }
             ControllerCommand.RIGHT_STICK_UP -> {

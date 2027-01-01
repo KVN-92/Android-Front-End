@@ -33,7 +33,7 @@ import com.kvn92.arcds.data.local.entity.RaCacheEntity
         DownloadQueueEntity::class,
         RaCacheEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class LauncherDatabase : RoomDatabase() {
@@ -216,6 +216,17 @@ abstract class LauncherDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE games ADD COLUMN boxBackArtUrl TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN boxFullArtUrl TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN cartDiscArtUrl TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN titleScreenUrl TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN bannerArtUrl TEXT")
+                db.execSQL("ALTER TABLE games ADD COLUMN launchboxDbId INTEGER")
+            }
+        }
+
         fun create(context: Context): LauncherDatabase {
             val appContext = context.applicationContext
             migrateLegacyDatabaseIfNeeded(appContext)
@@ -235,7 +246,8 @@ abstract class LauncherDatabase : RoomDatabase() {
                     MIGRATION_8_9,
                     MIGRATION_9_10,
                     MIGRATION_10_11,
-                    MIGRATION_11_12
+                    MIGRATION_11_12,
+                    MIGRATION_12_13
                 )
                 .build()
         }

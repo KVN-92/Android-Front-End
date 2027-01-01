@@ -175,7 +175,13 @@ data class LibraryUiState(
         com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesSingleScreen,
     val consoleSortOrder: com.kvn92.arcds.data.model.ConsoleSortOrder =
         com.kvn92.arcds.data.model.ConsoleSortOrder.ALPHABETICAL,
-    val prefer3dBoxArt: Boolean = true
+    val prefer3dBoxArt: Boolean = true,
+    val launchBoxPickerGame: GameItem? = null,
+    val launchBoxPickerCandidates: List<com.kvn92.arcds.data.model.LaunchBoxCandidateGame> = emptyList(),
+    val isLaunchBoxPickerLoading: Boolean = false,
+    val launchBoxPickerStatus: String = "",
+    val launchBoxConfig: com.kvn92.arcds.data.model.LaunchBoxScraperConfig =
+        com.kvn92.arcds.data.model.LaunchBoxScraperConfig()
 ) {
     val isInDetailView: Boolean
         get() = selectedConsole != null || selectedSmartCollection != null || selectedCustomCollection != null
@@ -257,6 +263,8 @@ class LibraryViewModel(
     private var latestOptimizationMode: EmulatorOptimizationMode = EmulatorOptimizationMode.RETRO_ACHIEVEMENTS
     @Volatile
     private var latestSkippedNonRaWarningGameIds: Set<String> = emptySet()
+    private val _launchBoxPickerCommands = MutableSharedFlow<ControllerCommand>(extraBufferCapacity = 16)
+    val launchBoxPickerCommands: SharedFlow<ControllerCommand> = _launchBoxPickerCommands.asSharedFlow()
     @Volatile
     private var latestObtainiumByPackage: Map<String, ObtainiumPackEntry> = emptyMap()
     @Volatile
@@ -585,7 +593,8 @@ class LibraryViewModel(
                         consoleScreenConfig = snap.consoleScreenConfig,
                         gamesScreenConfig = snap.gamesScreenConfig,
                         consoleSortOrder = snap.prefs.consoleSortOrder,
-                        prefer3dBoxArt = snap.prefs.prefer3dBoxArt
+                        prefer3dBoxArt = snap.prefs.prefer3dBoxArt,
+                        launchBoxConfig = snap.prefs.launchBoxScraperConfig
                     )
                     if (coordinator.activeHub.value == LauncherHub.LIBRARY) {
                         publishCurrentFocus()
@@ -686,6 +695,7 @@ class LibraryViewModel(
         return state.runningEmulatorSwitchPrompt != null ||
             state.nonRaLaunchWarning != null ||
             state.launchError != null ||
+            state.launchBoxPickerGame != null ||
             state.activeTextEditField != null ||
             state.manageCollectionTarget != null ||
             state.showCreateCollectionDialog ||
@@ -787,6 +797,10 @@ class LibraryViewModel(
             dismissLaunchError()
             return true
         }
+        if (state.launchBoxPickerGame != null) {
+            dismissLaunchBoxMediaPicker()
+            return true
+        }
         if (state.activeTextEditField != null) {
             dismissGameTextEditSheet()
             return true
@@ -847,6 +861,10 @@ class LibraryViewModel(
         val activeError = state.launchError
         if (activeError != null) {
             handleLaunchErrorCommand(command, activeError)
+            return
+        }
+        if (state.launchBoxPickerGame != null) {
+            _launchBoxPickerCommands.tryEmit(command)
             return
         }
         if (state.activeTextEditField != null) {
@@ -1296,19 +1314,20 @@ class LibraryViewModel(
     private fun activateGameDetailsDrawerRow(index: Int, game: GameItem) {
         when (index) {
             0 -> scrapeArtworkForSingleGame(game)
-            1 -> requestPickLocalArtwork(game.id, LocalArtSlot.BOX_ART)
-            2 -> requestPickLocalArtwork(game.id, LocalArtSlot.HERO_ART)
-            3 -> requestPickLocalArtwork(game.id, LocalArtSlot.CLEAR_LOGO)
-            4 -> requestPickVideoSnap(game.id)
-            5 -> requestPickGuideForGame(game.id)
-            6 -> openGameTextEditSheet(GameTextEditField.DISPLAY_TITLE)
-            7 -> openGameTextEditSheet(GameTextEditField.RA_GAME_ID)
-            8 -> openGameTextEditSheet(GameTextEditField.NOTES)
-            9 -> {
+            1 -> openLaunchBoxMediaPicker(game)
+            2 -> requestPickLocalArtwork(game.id, LocalArtSlot.BOX_ART)
+            3 -> requestPickLocalArtwork(game.id, LocalArtSlot.HERO_ART)
+            4 -> requestPickLocalArtwork(game.id, LocalArtSlot.CLEAR_LOGO)
+            5 -> requestPickVideoSnap(game.id)
+            6 -> requestPickGuideForGame(game.id)
+            7 -> openGameTextEditSheet(GameTextEditField.DISPLAY_TITLE)
+            8 -> openGameTextEditSheet(GameTextEditField.RA_GAME_ID)
+            9 -> openGameTextEditSheet(GameTextEditField.NOTES)
+            10 -> {
                 haptics.confirm()
                 resetCustomMedia(game.id)
             }
-            10 -> {
+            11 -> {
                 haptics.confirm()
                 setGameHidden(game.id, !game.isHidden)
             }
@@ -1500,6 +1519,10 @@ class LibraryViewModel(
                 ControllerCommand.RIGHT_STICK_DOWN -> handleLaunchErrorCommand(ControllerCommand.MOVE_DOWN, launchErr)
                 else -> Unit
             }
+            return
+        }
+        if (state.launchBoxPickerGame != null) {
+            _launchBoxPickerCommands.tryEmit(command)
             return
         }
         val editField = state.activeTextEditField
@@ -2164,7 +2187,13 @@ class LibraryViewModel(
                         videoPreviewUrl = merged.videoPreviewUrl,
                         metacriticScore = merged.metacriticScore,
                         box3dArtUrl = merged.box3dArtUrl,
-                        spineArtUrl = merged.spineArtUrl
+                        spineArtUrl = merged.spineArtUrl,
+                        boxBackArtUrl = merged.boxBackArtUrl,
+                        boxFullArtUrl = merged.boxFullArtUrl,
+                        cartDiscArtUrl = merged.cartDiscArtUrl,
+                        titleScreenUrl = merged.titleScreenUrl,
+                        bannerArtUrl = merged.bannerArtUrl,
+                        launchboxDbId = merged.launchboxDbId
                     )
                     detailHydrationCache.invalidate(id)
                 }
@@ -2906,7 +2935,13 @@ class LibraryViewModel(
                     videoPreviewUrl = merged.videoPreviewUrl,
                     metacriticScore = merged.metacriticScore,
                     box3dArtUrl = merged.box3dArtUrl,
-                    spineArtUrl = merged.spineArtUrl
+                    spineArtUrl = merged.spineArtUrl,
+                    boxBackArtUrl = merged.boxBackArtUrl,
+                    boxFullArtUrl = merged.boxFullArtUrl,
+                    cartDiscArtUrl = merged.cartDiscArtUrl,
+                    titleScreenUrl = merged.titleScreenUrl,
+                    bannerArtUrl = merged.bannerArtUrl,
+                    launchboxDbId = merged.launchboxDbId
                 )
                 detailHydrationCache.invalidate(fullGame.id)
                 val hasAny = merged.boxArtUrl != null || merged.heroArtUrl != null ||
@@ -2921,6 +2956,215 @@ class LibraryViewModel(
             } else {
                 coordinator.postMessage("No artwork found for ${fullGame.displayTitle}.")
             }
+        }
+    }
+
+    fun openLaunchBoxMediaPicker(game: GameItem) {
+        haptics.confirm()
+        _uiState.update {
+            it.copy(
+                launchBoxPickerGame = game,
+                launchBoxPickerCandidates = emptyList(),
+                isLaunchBoxPickerLoading = true,
+                launchBoxPickerStatus = "Searching local LaunchBox catalog..."
+            )
+        }
+        viewModelScope.launch {
+            val candidates = artworkScraper.searchLaunchBoxCandidates(
+                consoleId = game.consoleId,
+                title = game.title,
+                limit = 12
+            )
+            _uiState.update { current ->
+                if (current.launchBoxPickerGame?.id != game.id) current
+                else current.copy(
+                    launchBoxPickerCandidates = candidates,
+                    isLaunchBoxPickerLoading = false,
+                    launchBoxPickerStatus = if (candidates.isEmpty()) {
+                        "No local LaunchBox match for ${game.displayTitle}. Tap Sync to download Metadata.zip."
+                    } else {
+                        "${candidates.size} match(es) found."
+                    }
+                )
+            }
+        }
+    }
+
+    fun dismissLaunchBoxMediaPicker() {
+        if (_uiState.value.launchBoxPickerGame == null) return
+        haptics.back()
+        _uiState.update {
+            it.copy(
+                launchBoxPickerGame = null,
+                launchBoxPickerCandidates = emptyList(),
+                isLaunchBoxPickerLoading = false,
+                launchBoxPickerStatus = ""
+            )
+        }
+    }
+
+    fun syncLaunchBoxForPicker(game: GameItem) {
+        haptics.confirm()
+        _uiState.update {
+            it.copy(
+                isLaunchBoxPickerLoading = true,
+                launchBoxPickerStatus = "Downloading LaunchBox Metadata.zip..."
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val activeConsoles = runCatching {
+                gameDao.getLocalCatalogSlimOnce().map { it.consoleId }.toSet()
+            }.getOrDefault(emptySet()) + game.consoleId
+            val syncRes = artworkScraper.syncLaunchBoxCatalog(
+                targetConsoleIds = activeConsoles,
+                reportToQueueState = true
+            )
+            if (syncRes.isSuccess) {
+                val candidates = artworkScraper.searchLaunchBoxCandidates(
+                    consoleId = game.consoleId,
+                    title = game.title,
+                    limit = 12
+                )
+                _uiState.update { current ->
+                    if (current.launchBoxPickerGame?.id != game.id) current
+                    else current.copy(
+                        launchBoxPickerCandidates = candidates,
+                        isLaunchBoxPickerLoading = false,
+                        launchBoxPickerStatus = if (candidates.isEmpty()) {
+                            "Synced, but no match found for ${game.displayTitle}."
+                        } else {
+                            "${candidates.size} match(es) found."
+                        }
+                    )
+                }
+            } else {
+                _uiState.update { current ->
+                    if (current.launchBoxPickerGame?.id != game.id) current
+                    else current.copy(
+                        isLaunchBoxPickerLoading = false,
+                        launchBoxPickerStatus = syncRes.exceptionOrNull()?.message ?: "LaunchBox sync failed."
+                    )
+                }
+            }
+        }
+    }
+
+    fun applyLaunchBoxSingleSlot(
+        game: GameItem,
+        slot: com.kvn92.arcds.data.model.LaunchBoxMediaSlot,
+        remoteUrl: String,
+        dbId: Int
+    ) {
+        haptics.confirm()
+        coordinator.postMessage("Caching ${slot.label} for ${game.displayTitle}...")
+        viewModelScope.launch {
+            val fullGame = withContext(Dispatchers.IO) { gameDao.getById(game.id)?.toModel() } ?: game
+            val localUri = artworkScraper.cacheLaunchBoxImageUrl(fullGame, slot, remoteUrl) ?: remoteUrl
+            var nextBack = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_BACK) localUri else fullGame.boxBackArtUrl
+            var nextSpine = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_SPINE) localUri else fullGame.spineArtUrl
+            if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_FULL && _uiState.value.launchBoxConfig.boxFullWrapAutoSlice) {
+                val (slicedBack, slicedSpine) = artworkScraper.sliceFullWrapIfPossible(
+                    game = fullGame,
+                    fullWrapUri = localUri,
+                    needBack = nextBack.isNullOrBlank(),
+                    needSpine = nextSpine.isNullOrBlank()
+                )
+                if (!slicedBack.isNullOrBlank()) nextBack = slicedBack
+                if (!slicedSpine.isNullOrBlank()) nextSpine = slicedSpine
+            }
+            gameDao.updateScrapedArtworkAndMetadata(
+                gameId = fullGame.id,
+                boxArtUrl = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_FRONT) localUri else fullGame.boxArtUrl,
+                heroArtUrl = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.HERO_BG) localUri else fullGame.heroArtUrl,
+                clearLogoUrl = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.CLEAR_LOGO) localUri else fullGame.clearLogoUrl,
+                screenshotUrl = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.SCREENSHOT) localUri else fullGame.screenshotUrl,
+                description = fullGame.description,
+                releaseYear = fullGame.releaseYear,
+                developer = fullGame.developer,
+                publisher = fullGame.publisher,
+                genre = fullGame.genre,
+                players = fullGame.players,
+                rating = fullGame.rating,
+                videoPreviewUrl = fullGame.videoPreviewUrl,
+                metacriticScore = fullGame.metacriticScore,
+                box3dArtUrl = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_3D) localUri else fullGame.box3dArtUrl,
+                spineArtUrl = nextSpine,
+                boxBackArtUrl = nextBack,
+                boxFullArtUrl = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_FULL) localUri else fullGame.boxFullArtUrl,
+                cartDiscArtUrl = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.CART_DISC) localUri else fullGame.cartDiscArtUrl,
+                titleScreenUrl = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.TITLE_SCREEN) localUri else fullGame.titleScreenUrl,
+                bannerArtUrl = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BANNER) localUri else fullGame.bannerArtUrl,
+                launchboxDbId = dbId
+            )
+            detailHydrationCache.invalidate(fullGame.id)
+            coordinator.postMessage("Saved ${slot.label} for ${fullGame.displayTitle}.")
+        }
+    }
+
+    fun applyLaunchBoxAllMedia(
+        game: GameItem,
+        resolved: com.kvn92.arcds.data.model.LaunchBoxResolvedMedia
+    ) {
+        haptics.confirm()
+        coordinator.postMessage("Downloading LaunchBox media pack for ${game.displayTitle}...")
+        viewModelScope.launch {
+            val fullGame = withContext(Dispatchers.IO) { gameDao.getById(game.id)?.toModel() } ?: game
+            suspend fun grab(slot: com.kvn92.arcds.data.model.LaunchBoxMediaSlot, url: String?, current: String?): String? {
+                if (url.isNullOrBlank()) return current
+                return artworkScraper.cacheLaunchBoxImageUrl(fullGame, slot, url) ?: url
+            }
+            val boxFront = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_FRONT, resolved.boxFrontUrl, fullGame.boxArtUrl)
+            var boxBack = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_BACK, resolved.boxBackUrl, fullGame.boxBackArtUrl)
+            var boxSpine = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_SPINE, resolved.boxSpineUrl, fullGame.spineArtUrl)
+            val boxFull = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_FULL, resolved.boxFullUrl, fullGame.boxFullArtUrl)
+            if (!boxFull.isNullOrBlank() && _uiState.value.launchBoxConfig.boxFullWrapAutoSlice &&
+                (boxBack.isNullOrBlank() || boxSpine.isNullOrBlank())
+            ) {
+                val (slicedBack, slicedSpine) = artworkScraper.sliceFullWrapIfPossible(
+                    game = fullGame,
+                    fullWrapUri = boxFull,
+                    needBack = boxBack.isNullOrBlank(),
+                    needSpine = boxSpine.isNullOrBlank()
+                )
+                if (boxBack.isNullOrBlank() && !slicedBack.isNullOrBlank()) boxBack = slicedBack
+                if (boxSpine.isNullOrBlank() && !slicedSpine.isNullOrBlank()) boxSpine = slicedSpine
+            }
+            val box3d = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_3D, resolved.box3dUrl, fullGame.box3dArtUrl)
+            val clearLogo = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.CLEAR_LOGO, resolved.clearLogoUrl, fullGame.clearLogoUrl)
+            val cartDisc = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.CART_DISC, resolved.cartDiscUrl, fullGame.cartDiscArtUrl)
+            val heroBg = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.HERO_BG, resolved.heroBackgroundUrl, fullGame.heroArtUrl)
+            val shot = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.SCREENSHOT, resolved.screenshotUrl, fullGame.screenshotUrl)
+            val titleShot = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.TITLE_SCREEN, resolved.titleScreenUrl, fullGame.titleScreenUrl)
+            val banner = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BANNER, resolved.bannerUrl, fullGame.bannerArtUrl)
+
+            val cfg = _uiState.value.launchBoxConfig
+            gameDao.updateScrapedArtworkAndMetadata(
+                gameId = fullGame.id,
+                boxArtUrl = boxFront,
+                heroArtUrl = heroBg,
+                clearLogoUrl = clearLogo,
+                screenshotUrl = shot,
+                description = if (cfg.richTextMetadata && !resolved.synopsis.isNullOrBlank()) resolved.synopsis else fullGame.description,
+                releaseYear = if (cfg.richTextMetadata) resolved.releaseYear ?: fullGame.releaseYear else fullGame.releaseYear,
+                developer = if (cfg.richTextMetadata) resolved.developer ?: fullGame.developer else fullGame.developer,
+                publisher = if (cfg.richTextMetadata) resolved.publisher ?: fullGame.publisher else fullGame.publisher,
+                genre = if (cfg.richTextMetadata) resolved.genre ?: fullGame.genre else fullGame.genre,
+                players = if (cfg.richTextMetadata) resolved.players ?: fullGame.players else fullGame.players,
+                rating = if (cfg.richTextMetadata) resolved.rating ?: fullGame.rating else fullGame.rating,
+                videoPreviewUrl = fullGame.videoPreviewUrl,
+                metacriticScore = fullGame.metacriticScore,
+                box3dArtUrl = box3d,
+                spineArtUrl = boxSpine,
+                boxBackArtUrl = boxBack,
+                boxFullArtUrl = boxFull,
+                cartDiscArtUrl = cartDisc,
+                titleScreenUrl = titleShot,
+                bannerArtUrl = banner,
+                launchboxDbId = resolved.databaseId
+            )
+            detailHydrationCache.invalidate(fullGame.id)
+            dismissLaunchBoxMediaPicker()
+            coordinator.postMessage("Applied LaunchBox media pack for ${fullGame.displayTitle}.")
         }
     }
 

@@ -321,16 +321,13 @@ object InterchangeableLibraryLayoutMath {
             com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 3
             else -> 4
         }
-        val baseSpacingDp = when (safeDensity) {
-            com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 12f
-            com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 10f
-            else -> 8f
-        }
+        val heightScale = (viewportHeightDp / 480f).coerceIn(0.76f, 1.0f)
         val popPaddingDp = when (safeDensity) {
-            com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 7f
-            com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 6f
-            else -> 5f
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 14f * heightScale
+            com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 11f * heightScale
+            else -> 9f * heightScale
         }
+        val baseSpacingDp = popPaddingDp + 2f
         val titleH = when (safeDensity) {
             com.kvn92.arcds.data.model.LibraryDisplayDensity.LARGE -> 21f
             com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM -> 19f
@@ -413,7 +410,7 @@ object InterchangeableLibraryLayoutMath {
         val lockedHeightDp = (visibleRows * tileHeightDp + (visibleRows - 1) * vSpacingDp + popPaddingDp * 2f)
             .coerceAtMost(availH)
         val focusPopScale = (1f + (2f * (popPaddingDp - 0.5f) / maxOf(tileWidthDp, tileHeightDp)))
-            .coerceIn(1.045f, 1.075f)
+            .coerceIn(1.11f, 1.15f)
 
         return ExactGridMetrics(
             columns = cols,

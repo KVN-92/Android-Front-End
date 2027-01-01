@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.76] - 2027-01-01
+
+### Added
+- **LaunchBox GamesDB Zero-Key Primary Scraper & Full Media Suite:** Added streaming local indexing of LaunchBox `Metadata.zip` (`<Game>`, `<GameAlternateName>`, `<GameImage>`) into per-console JSONL shards covering all 55 ArcDS console platforms with zero API key required. Added Room DB v13 media fields (`boxBackArtUrl`, `boxFullArtUrl`, `cartDiscArtUrl`, `titleScreenUrl`, `bannerArtUrl`, `launchboxDbId`), automatic `Box - Full` wrap slicing into `[Back | Spine | Front]`, full **LaunchBox & Scraper Options** settings screen (provider priority, region priority, auto-sync, reconstructed/fanart fallbacks, and all 11 media type toggles), and a controller-friendly per-game **Browse LaunchBox Media** picker inside the Game Action Drawer (`Details` tab row 2).
+  ![Thick rounded outward-tilted 3D console carousel with tactile popout icons and soft spotlight, rotatable 6-sided physical game box revealing front/spine/back art, 45% sleek gently curved side blade, and zero-cutoff Console Details with horizontal Essential Games mini-cards](docs/changelog/v0_1_0_alpha_76_launchbox_3d_boxes_carousel.webp)
+- **Rotatable 6-Sided 3D Physical Game Box (Right Analog Stick Inspection):** Rendered all 6 faces (`Front`, `Back`, `Left Spine`, `Right Opening Edge`, `Top Edge`, `Bottom Edge`) of the focused game box in the 3D Carousel using zero-allocation `Matrix.setPolyToPoly` homographies with exact shared corner vertices (`0.0px` seam gap), backface culling, and Lambert diffuse shading. Spin freely in 360° yaw and pitch with the Right Analog Stick (resting cleanly at magnetic cardinal detents including `180°` Back Cover hands-free), press **`R3`** to snap back to Front, and see procedural retail Back-of-Box fallbacks (console ribbon, screenshot frame, synopsis, spec table, and barcode) when no rear scan is cached.
+
+### Changed
+- **45% Sleek Curved Side Pop-Out Blades:** Widened all 4 side pop-out blade menus (`Left Pages Menu`, `Right Quick Settings`, `Console Actions`, `RomM Game Actions`) from `35%` to **`45%`** (`SIDE_BLADE_OPEN_WIDTH_FRACTION = 0.45f`) and straightened the arc from `28dp` to a refined **`15dp`** bow (`SIDE_BLADE_CURVE_BOW_DP = 15.dp`).
+- **Thicker Rounded Outward-Tilted 3D Console Carousel & Popout Icons:** Increased console slab thickness (`CONSOLE_SLAB_DEPTH_RATIO = 0.25f`) with smoothed **`18dp`** rounded edges and matching rounded cast shadows, flipped unfocused cards outward into a `32°` convex drum fan, softened stage spotlight & surface falloff while preserving peak brightness, and added 3-layer tactile popout relief (`shadow + specular bevel + tilt parallax`) strictly on hardware Console and Folder cards.
+- **Grid View Softer Lighting & `~1.14×` Focus Pop:** Removed harsh white top-rim glare, diagonal glass streaks, and sharp overhead cones in Grid view while preserving `100%` vivid brightness with a soft wide ambient glow + deeper drop shadow. Boosted focused tile pop to **`1.11×–1.15×`** (`dampingRatio = 0.64f`, `stiffness = 460f`, `-2dp` lift) with viewport-scaled clip-safe padding keeping zero cutoff and exact whole rows.
+- **Single-Screen Zero-Cutoff Console Metadata:** Added deterministic `ConsoleDetailsViewportBudget` height budgeting across `320dp–720dp` viewports, removed vertical scrolling from `ConsoleDetailsCard`, and redesigned the 3 **Essential Games** into sleek horizontal mini-cards (3-across on wide Screen 2, 3 stacked mini-rows on narrow 50/50 split) with box-art thumbnails on the left and title/year/genre on the right.
+
 ## [v0.1.0-alpha.75] - 2027-01-01
 
 ### Added

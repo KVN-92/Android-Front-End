@@ -87,7 +87,7 @@ fun RommGameActionDrawer(
     val accent = LocalPlatformStyle.current.primaryAccent
     val isOled = theme.isOled
     val isLight = theme.isLight
-    val bladeBow = 28.dp
+    val bladeBow = SIDE_BLADE_CURVE_BOW_DP
     val bladeShape = remember { RightCurvedGuideBladeShape(bladeBow) }
     val bladeBgTop = when {
         isOled -> Color(0xF505070C)
@@ -151,7 +151,7 @@ fun RommGameActionDrawer(
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .fillMaxWidth(0.35f)
+                .fillMaxWidth(SIDE_BLADE_OPEN_WIDTH_FRACTION)
                 .graphicsLayer {
                     translationX = size.width * (1f - slideAnim.value)
                 }

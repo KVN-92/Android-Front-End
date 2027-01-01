@@ -141,7 +141,7 @@ fun RightQuickSettingsDrawer(
     val isOled = theme.isOled
     val isLight = theme.isLight
     val animDuration = if (reduceMotion) 0 else 220
-    val bladeBow = 28.dp
+    val bladeBow = SIDE_BLADE_CURVE_BOW_DP
     val bladeShape = remember { RightCurvedGuideBladeShape(bladeBow) }
     val bladeBgTop = when {
         isOled -> Color(0xF505070C)
@@ -192,7 +192,7 @@ fun RightQuickSettingsDrawer(
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(0.35f)
+                    .fillMaxWidth(SIDE_BLADE_OPEN_WIDTH_FRACTION)
                     .clip(bladeShape)
                     .background(Brush.verticalGradient(listOf(bladeBgTop, bladeBgBottom)))
                     .drawWithContent {

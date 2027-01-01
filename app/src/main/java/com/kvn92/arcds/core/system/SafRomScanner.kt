@@ -602,6 +602,27 @@ class SafRomScanner(
                     romStem = romStem,
                     extraMediaRoots = siblingMediaRoots
                 )
+            val resolvedBoxBackArt = previous?.boxBackArtUrl
+                ?: artworkDiskCache.findExistingEsdeArtwork(
+                    esdeSystem = esdeSystem,
+                    mediaTypes = listOf(AppStorageLayout.ESDE_MEDIA_BACKCOVERS),
+                    romStem = romStem,
+                    extraMediaRoots = siblingMediaRoots
+                )
+            val resolvedCartDiscArt = previous?.cartDiscArtUrl
+                ?: artworkDiskCache.findExistingEsdeArtwork(
+                    esdeSystem = esdeSystem,
+                    mediaTypes = listOf(AppStorageLayout.ESDE_MEDIA_PHYSICALMEDIA),
+                    romStem = romStem,
+                    extraMediaRoots = siblingMediaRoots
+                )
+            val resolvedTitleScreen = previous?.titleScreenUrl
+                ?: artworkDiskCache.findExistingEsdeArtwork(
+                    esdeSystem = esdeSystem,
+                    mediaTypes = listOf(AppStorageLayout.ESDE_MEDIA_TITLESCREENS),
+                    romStem = romStem,
+                    extraMediaRoots = siblingMediaRoots
+                )
             val resolvedHeroArt = previous?.heroArtUrl
                 ?: resolveGamelistMediaUri(gamelistBaseDirs, gamelistEntry?.fanartPath)
                 ?: artworkDiskCache.findExistingEsdeArtwork(
@@ -663,6 +684,12 @@ class SafRomScanner(
                 screenshotUrl = resolvedScreenshot,
                 box3dArtUrl = resolvedBox3dArt,
                 spineArtUrl = resolvedSpineArt,
+                boxBackArtUrl = resolvedBoxBackArt,
+                boxFullArtUrl = previous?.boxFullArtUrl,
+                cartDiscArtUrl = resolvedCartDiscArt,
+                titleScreenUrl = resolvedTitleScreen,
+                bannerArtUrl = previous?.bannerArtUrl,
+                launchboxDbId = previous?.launchboxDbId,
                 videoUriOverride = resolvedVideoOverride,
                 videoPreviewUrl = previous?.videoPreviewUrl,
                 storageSource = storageSource,

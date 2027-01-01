@@ -86,6 +86,7 @@ fun ScraperQueueModal(
     onStartQueue: (ScrapeQueueMode) -> Unit,
     onCancelQueue: () -> Unit,
     onDismiss: () -> Unit,
+    onOpenLaunchBoxOptions: () -> Unit = {},
     subPageCommands: SharedFlow<ControllerCommand>? = null,
     onHapticTick: () -> Unit = {},
     onHapticConfirm: () -> Unit = {},
@@ -105,7 +106,7 @@ fun ScraperQueueModal(
     }
 
     var focusedActionIndex by remember(queueState.isRunning) { mutableIntStateOf(0) }
-    val actionCount = if (queueState.isRunning) 1 else 2
+    val actionCount = if (queueState.isRunning) 1 else 3
 
     LaunchedEffect(subPageCommands, queueState.isRunning) {
         subPageCommands?.collect { command ->
@@ -132,10 +133,10 @@ fun ScraperQueueModal(
                     onHapticConfirm()
                     if (queueState.isRunning) {
                         onCancelQueue()
-                    } else if (focusedActionIndex == 0) {
-                        onStartQueue(ScrapeQueueMode.MISSING_ONLY)
-                    } else {
-                        onStartQueue(ScrapeQueueMode.REFRESH_ALL)
+                    } else when (focusedActionIndex) {
+                        0 -> onStartQueue(ScrapeQueueMode.MISSING_ONLY)
+                        1 -> onStartQueue(ScrapeQueueMode.REFRESH_ALL)
+                        else -> onOpenLaunchBoxOptions()
                     }
                 }
                 else -> Unit
@@ -335,7 +336,7 @@ fun ScraperQueueModal(
                     )
                     SettingsSubPageActionCard(
                         title = "Refresh All Metadata & Art",
-                        description = "Re-queries Libretro Thumbnails and SteamGridDB for every game while keeping custom overrides intact.",
+                        description = "Re-queries LaunchBox GamesDB, ScreenScraper, SteamGridDB, and Libretro while keeping custom overrides intact.",
                         icon = Icons.Rounded.Refresh,
                         focused = focusedActionIndex == 1,
                         accent = accent,
@@ -346,6 +347,20 @@ fun ScraperQueueModal(
                             onStartQueue(ScrapeQueueMode.REFRESH_ALL)
                         },
                         modifier = Modifier.testTag("scraper_queue_refresh_all_button")
+                    )
+                    SettingsSubPageActionCard(
+                        title = "LaunchBox & Media Options",
+                        description = "Choose provider & region priority, sync LaunchBox DB, and toggle 3D box faces, backs, spines, carts, logos & flyers.",
+                        icon = Icons.Rounded.AutoAwesome,
+                        focused = focusedActionIndex == 2,
+                        accent = accent,
+                        isOled = isOled,
+                        badge = "OPTIONS",
+                        onClick = {
+                            focusedActionIndex = 2
+                            onOpenLaunchBoxOptions()
+                        },
+                        modifier = Modifier.testTag("scraper_queue_launchbox_options_button")
                     )
                 }
             }

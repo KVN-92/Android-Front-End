@@ -13,6 +13,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
+internal const val SIDE_BLADE_OPEN_WIDTH_FRACTION: Float = 0.45f
+internal val SIDE_BLADE_CURVE_BOW_DP: Dp = 15.dp
+
 /**
  * Convex curved spine shape shared by category rails in Settings, Downloads,
  * Emulator Profiles, and the App Drawer.
@@ -65,7 +68,7 @@ internal fun ContentDrawScope.drawRightCurvedHighlight(
  * `0..width`: quadratic midpoint B(0.5) = 0.25*(w-bow) + 0.5*(w+bow) + 0.25*(w-bow) = w.
  */
 internal class LeftCurvedGuideBladeShape(
-    private val bowDp: Dp = 28.dp
+    private val bowDp: Dp = SIDE_BLADE_CURVE_BOW_DP
 ) : Shape {
     override fun createOutline(
         size: Size,
@@ -89,7 +92,7 @@ internal class LeftCurvedGuideBladeShape(
  * strictly inside `0..width`: quadratic midpoint B(0.5) = 0.25*bow + 0.5*(-bow) + 0.25*bow = 0.
  */
 internal class RightCurvedGuideBladeShape(
-    private val bowDp: Dp = 28.dp
+    private val bowDp: Dp = SIDE_BLADE_CURVE_BOW_DP
 ) : Shape {
     override fun createOutline(
         size: Size,
@@ -113,7 +116,7 @@ internal class RightCurvedGuideBladeShape(
  * [LeftCurvedGuideBladeShape] blade.
  */
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLeftGuideBladeRim(
-    bowDp: Dp = 28.dp,
+    bowDp: Dp = SIDE_BLADE_CURVE_BOW_DP,
     accentColor: Color,
     isLight: Boolean,
     confirmFlash: Float = 0f
@@ -150,7 +153,7 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLeftGuideBlade
  * [RightCurvedGuideBladeShape] blade.
  */
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRightGuideBladeRim(
-    bowDp: Dp = 28.dp,
+    bowDp: Dp = SIDE_BLADE_CURVE_BOW_DP,
     accentColor: Color,
     isLight: Boolean,
     confirmFlash: Float = 0f

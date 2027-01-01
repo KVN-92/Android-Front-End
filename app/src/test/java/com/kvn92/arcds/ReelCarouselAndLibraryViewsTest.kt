@@ -46,7 +46,7 @@ class ReelCarouselAndLibraryViewsTest {
     fun coverFlowShowsNineVisibleSlotsWithFourPerSideAndWrapsCircularly() {
         assertEquals(4, ReelCarouselMath.FLANKS_PER_SIDE)
         assertEquals(6, ReelCarouselMath.MAX_RENDER_OFFSET)
-        assertEquals(65f, ReelCarouselMath.MAX_TILT_DEG, 0.0001f)
+        assertEquals(32f, ReelCarouselMath.MAX_TILT_DEG, 0.0001f)
         assertEquals(0.80f, ReelCarouselMath.GAME_CARD_ASPECT, 0.0001f)
         assertEquals(0.68f, ReelCarouselMath.COVER_FLOW_SPRING_DAMPING, 0.0001f)
 
@@ -84,12 +84,12 @@ class ReelCarouselAndLibraryViewsTest {
         }
         assertTrue("scale at wing 4 should be ~0.60, got ${ReelCarouselMath.scaleFor(4f)}", ReelCarouselMath.scaleFor(4f) in 0.57f..0.63f)
 
-        // Uniform steeper +-65 deg wing tilt
-        assertEquals(65f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = true), 0.0001f)
-        assertEquals(-65f, ReelCarouselMath.tiltAngleDegrees(+1f, isHorizontal = true), 0.0001f)
-        assertEquals(-65f, ReelCarouselMath.tiltAngleDegrees(+4f, isHorizontal = true), 0.0001f)
-        assertEquals(-65f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = false), 0.0001f)
-        assertEquals(65f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = false), 0.0001f)
+        // Uniform outward convex drum tilt (+-32 deg)
+        assertEquals(-32f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = true), 0.0001f)
+        assertEquals(32f, ReelCarouselMath.tiltAngleDegrees(+1f, isHorizontal = true), 0.0001f)
+        assertEquals(32f, ReelCarouselMath.tiltAngleDegrees(+4f, isHorizontal = true), 0.0001f)
+        assertEquals(32f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = false), 0.0001f)
+        assertEquals(-32f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = false), 0.0001f)
         assertEquals(0f, ReelCarouselMath.tiltAngleDegrees(3f, isHorizontal = true, reduceMotion = true), 0.0001f)
 
         // Deep theater darkening & scroll dimming falloffs
@@ -215,7 +215,7 @@ class ReelCarouselAndLibraryViewsTest {
                     assertTrue("lockedW <= vpW (${m.lockedWidthDp} <= $vpW) for $density ${vpW}x$vpH", m.lockedWidthDp <= vpW)
                     assertTrue("lockedH <= vpH (${m.lockedHeightDp} <= $vpH) for $density ${vpW}x$vpH", m.lockedHeightDp <= vpH)
                     assertTrue("popPadding < spacing (${m.popPaddingDp} < ${m.spacingDp})", m.popPaddingDp < m.spacingDp)
-                    assertTrue("focusPopScale >= 1.04 (${m.focusPopScale})", m.focusPopScale >= 1.04f)
+                    assertTrue("focusPopScale >= 1.11 (${m.focusPopScale})", m.focusPopScale >= 1.11f)
                     assertTrue("columns >= 2", m.columns >= 2)
                     assertTrue("visibleRows >= 1", m.visibleRows >= 1)
                     val nextRowTop = m.popPaddingDp + m.visibleRows * (m.tileHeightDp + m.verticalSpacingDp)

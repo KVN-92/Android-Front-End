@@ -154,6 +154,13 @@ object FaceButtonHoldPolicy {
  * - KEYCODE_BUTTON_START / MENU / MODE     -> TOGGLE_QUICK_PANEL
  * - KEYCODE_HOME                           -> HOME
  */
+data class RightStickVector(val x: Float = 0f, val y: Float = 0f) {
+    val magnitude: Float
+        get() = kotlin.math.hypot(x.toDouble(), y.toDouble()).toFloat()
+    val isActive: Boolean
+        get() = magnitude > 0.12f
+}
+
 class ControllerInputRouter(
     private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) {
@@ -162,6 +169,9 @@ class ControllerInputRouter(
 
     private val _controllerActivityPulse = MutableStateFlow(0L)
     val controllerActivityPulse: StateFlow<Long> = _controllerActivityPulse.asStateFlow()
+
+    private val _rightStickVector = MutableStateFlow(RightStickVector())
+    val rightStickVector: StateFlow<RightStickVector> = _rightStickVector.asStateFlow()
 
     private fun pulseControllerActivity() {
         _controllerActivityPulse.value = _controllerActivityPulse.value + 1L
@@ -179,6 +189,13 @@ class ControllerInputRouter(
      */
     @Volatile
     var shouldDisambiguateFaceHold: () -> Boolean = { false }
+
+    /**
+     * When true, analog right-stick movement feeds [rightStickVector] continuously to inspect
+     * the focused 6-sided 3D physical game box without firing discrete RIGHT_STICK_* scrolls.
+     */
+    @Volatile
+    var captureRightStickFor3dBox: () -> Boolean = { false }
 
     @Volatile
     var onInputTrace: ((keyLabel: String, action: String, latencyMs: Float) -> Unit)? = null
@@ -509,6 +526,7 @@ class ControllerInputRouter(
         rightStickPeakDeflection = 0f
         lastRightStickDirection = null
         rightStickSnapbackGuardUntilMs = 0L
+        _rightStickVector.value = RightStickVector()
 
         keyHoldRepeatJob?.cancel()
         keyHoldRepeatJob = null
@@ -642,10 +660,23 @@ class ControllerInputRouter(
         scope: CoroutineScope,
         source: InputSource
     ) {
-        val deflection = maxOf(abs(x), abs(y)).coerceIn(0f, 1f)
+        val clampedX = x.coerceIn(-1f, 1f)
+        val clampedY = y.coerceIn(-1f, 1f)
+        val radialMag = kotlin.math.hypot(clampedX.toDouble(), clampedY.toDouble()).toFloat()
+        val vector = if (radialMag < 0.10f) RightStickVector() else RightStickVector(clampedX, clampedY)
+        _rightStickVector.value = vector
+
+        val deflection = maxOf(abs(clampedX), abs(clampedY)).coerceIn(0f, 1f)
         rightStickDeflection = deflection
         if (deflection > 0.22f) {
             pulseControllerActivity()
+        }
+        if (captureRightStickFor3dBox()) {
+            rightStickRepeatJob?.cancel()
+            rightStickRepeatJob = null
+            activeRightStickDirection = null
+            rightStickPeakDeflection = 0f
+            return
         }
         val previous = activeRightStickDirection
         val resolved = resolveRightStickDirection(

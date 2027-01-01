@@ -74,6 +74,9 @@ data class LauncherPreferences(
     val screenScraperPassword: String = "",
     val screenScraperDevId: String = "",
     val screenScraperDevPassword: String = "",
+    val launchBoxScraperConfig: com.kvn92.arcds.data.model.LaunchBoxScraperConfig = com.kvn92.arcds.data.model.LaunchBoxScraperConfig(),
+    val launchBoxLastSyncEpochMs: Long = 0L,
+    val launchBoxIndexedGamesCount: Int = 0,
     val lastRomScanEpochMs: Long = 0L,
     val lastUpdateCheckEpochMs: Long = 0L,
     val rommBaseUrl: String = "",
@@ -440,6 +443,9 @@ class LauncherPreferencesDataSource(context: Context) {
         val SEAMLESS_AUTO_CLOSE_EMULATORS = booleanPreferencesKey("seamless_auto_close_emulators")
         val LAST_APPLIED_OPT_PATCH_VERSION = intPreferencesKey("last_applied_opt_patch_version")
         val DEVELOPER_MODE_UNLOCKED = booleanPreferencesKey("developer_mode_unlocked")
+        val LAUNCHBOX_SCRAPER_CONFIG_JSON = stringPreferencesKey("launchbox_scraper_config_json")
+        val LAUNCHBOX_LAST_SYNC_EPOCH_MS = longPreferencesKey("launchbox_last_sync_epoch_ms")
+        val LAUNCHBOX_INDEXED_GAMES_COUNT = intPreferencesKey("launchbox_indexed_games_count")
     }
 
     val preferencesFlow: Flow<LauncherPreferences> = dataStore.data
@@ -562,6 +568,11 @@ class LauncherPreferencesDataSource(context: Context) {
                 screenScraperPassword = prefs[Keys.SCREENSCRAPER_PASSWORD] ?: "",
                 screenScraperDevId = prefs[Keys.SCREENSCRAPER_DEV_ID] ?: "",
                 screenScraperDevPassword = prefs[Keys.SCREENSCRAPER_DEV_PASSWORD] ?: "",
+                launchBoxScraperConfig = com.kvn92.arcds.data.model.LaunchBoxScraperConfig.fromJson(
+                    prefs[Keys.LAUNCHBOX_SCRAPER_CONFIG_JSON]
+                ),
+                launchBoxLastSyncEpochMs = prefs[Keys.LAUNCHBOX_LAST_SYNC_EPOCH_MS] ?: 0L,
+                launchBoxIndexedGamesCount = prefs[Keys.LAUNCHBOX_INDEXED_GAMES_COUNT] ?: 0,
                 lastRomScanEpochMs = prefs[Keys.LAST_ROM_SCAN_EPOCH_MS] ?: 0L,
                 lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L,
                 rommBaseUrl = prefs[Keys.ROMM_BASE_URL] ?: "",
@@ -1583,5 +1594,16 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun markOptimizationPatchApplied(patchVersion: Int) {
         dataStore.edit { it[Keys.LAST_APPLIED_OPT_PATCH_VERSION] = patchVersion }
+    }
+
+    suspend fun setLaunchBoxScraperConfig(config: com.kvn92.arcds.data.model.LaunchBoxScraperConfig) {
+        dataStore.edit { it[Keys.LAUNCHBOX_SCRAPER_CONFIG_JSON] = config.toJson() }
+    }
+
+    suspend fun setLaunchBoxSyncStats(lastSyncEpochMs: Long, indexedGamesCount: Int) {
+        dataStore.edit {
+            it[Keys.LAUNCHBOX_LAST_SYNC_EPOCH_MS] = lastSyncEpochMs
+            it[Keys.LAUNCHBOX_INDEXED_GAMES_COUNT] = indexedGamesCount.coerceAtLeast(0)
+        }
     }
 }

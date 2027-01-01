@@ -63,6 +63,7 @@ enum class SettingsRow(val title: String) {
     SCAN_ROMS("Scan ROM Folder"),
     ARTWORK_FOLDER("Game Art & Media Folder (ES-DE)"),
     SCRAPE_ARTWORK("Artwork Scrape Queue"),
+    LAUNCHBOX_SCRAPER_OPTIONS("LaunchBox & Scraper Options"),
     STEAMGRIDDB_KEY("SteamGridDB API Key"),
     CLEAR_ARTWORK_CACHE("Clear Offline Artwork Cache"),
 
@@ -228,6 +229,7 @@ enum class SettingsCategory(
                 rows = listOf(
                     SettingsRow.ARTWORK_FOLDER,
                     SettingsRow.SCRAPE_ARTWORK,
+                    SettingsRow.LAUNCHBOX_SCRAPER_OPTIONS,
                     SettingsRow.STEAMGRIDDB_KEY,
                     SettingsRow.CLEAR_ARTWORK_CACHE
                 )
@@ -931,11 +933,22 @@ object SettingsPresentationBuilder {
                 row = row,
                 title = row.title,
                 subtitle = state.artworkStatus.takeIf { it.isNotBlank() } ?: "Covers, heroes, logos & snaps",
-                bottomDescription = "Open the cancellable bulk artwork scraper (Libretro Thumbnails & SteamGridDB) for box art, hero banners, clear logos, and screenshots.",
+                bottomDescription = "Open the bulk artwork scraper (LaunchBox GamesDB, ScreenScraper, SteamGridDB & Libretro) for all 3D box faces and info.",
                 iconKey = SettingsRowIconKey.ARTWORK,
                 control = SettingsControlKind.ModalOrAction(
                     badgeLabel = if (state.isScrapingArtwork) state.artworkStatus else "Open Queue",
                     isHighlighted = state.isScrapingArtwork
+                )
+            )
+            SettingsRow.LAUNCHBOX_SCRAPER_OPTIONS -> SettingsRowPresentation(
+                row = row,
+                title = row.title,
+                subtitle = "${prefs.launchBoxScraperConfig.providerOrder.label} • ${prefs.launchBoxScraperConfig.enabledMediaCount}/11 media",
+                bottomDescription = "Configure zero-key LaunchBox GamesDB sync, provider & region priority, full-wrap auto-slicing, and every 3D box & media toggle.",
+                iconKey = SettingsRowIconKey.ARTWORK,
+                control = SettingsControlKind.ModalOrAction(
+                    badgeLabel = if (prefs.launchBoxIndexedGamesCount > 0) "${prefs.launchBoxIndexedGamesCount} IDs" else "Configure",
+                    isHighlighted = prefs.launchBoxIndexedGamesCount > 0
                 )
             )
             SettingsRow.STEAMGRIDDB_KEY -> {
@@ -1441,6 +1454,10 @@ sealed interface SettingsUiEvent {
     data class StartScrapeQueue(val mode: ScrapeQueueMode) : SettingsUiEvent
     data object CancelScrapeQueue : SettingsUiEvent
     data object DismissScrapeQueueModal : SettingsUiEvent
+    data object OpenLaunchBoxOptionsModal : SettingsUiEvent
+    data object DismissLaunchBoxOptionsModal : SettingsUiEvent
+    data class UpdateLaunchBoxConfig(val config: com.kvn92.arcds.data.model.LaunchBoxScraperConfig) : SettingsUiEvent
+    data object SyncLaunchBoxCatalogNow : SettingsUiEvent
     data object DismissControllerShortcutsGuide : SettingsUiEvent
 
     // Developer Logs modal

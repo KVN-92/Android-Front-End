@@ -759,6 +759,27 @@ fun SettingsScreen(
                 onStartQueue = { onEvent(SettingsUiEvent.StartScrapeQueue(it)) },
                 onCancelQueue = { onEvent(SettingsUiEvent.CancelScrapeQueue) },
                 onDismiss = { onEvent(SettingsUiEvent.DismissScrapeQueueModal) },
+                onOpenLaunchBoxOptions = { onEvent(SettingsUiEvent.OpenLaunchBoxOptionsModal) },
+                subPageCommands = subPageCommands,
+                onHapticTick = { onEvent(SettingsUiEvent.SubPageHapticTick) },
+                onHapticConfirm = { onEvent(SettingsUiEvent.SubPageHapticConfirm) },
+                onHapticBoundary = { onEvent(SettingsUiEvent.SubPageHapticBoundary) }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = uiState.showLaunchBoxOptionsModal,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(150)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120))
+        ) {
+            com.kvn92.arcds.ui.components.LaunchBoxScraperOptionsModal(
+                config = uiState.preferences.launchBoxScraperConfig,
+                lastSyncEpochMs = uiState.preferences.launchBoxLastSyncEpochMs,
+                indexedGamesCount = uiState.preferences.launchBoxIndexedGamesCount,
+                queueState = uiState.scrapeQueueState,
+                onUpdateConfig = { onEvent(SettingsUiEvent.UpdateLaunchBoxConfig(it)) },
+                onSyncCatalogNow = { onEvent(SettingsUiEvent.SyncLaunchBoxCatalogNow) },
+                onDismiss = { onEvent(SettingsUiEvent.DismissLaunchBoxOptionsModal) },
                 subPageCommands = subPageCommands,
                 onHapticTick = { onEvent(SettingsUiEvent.SubPageHapticTick) },
                 onHapticConfirm = { onEvent(SettingsUiEvent.SubPageHapticConfirm) },

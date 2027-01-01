@@ -187,7 +187,7 @@ class UiPass2StageAndDrawersTest {
             buildAppQuickDrawerRows(listOf("c1"))
         )
 
-        assertEquals(11, GAME_DETAILS_DRAWER_ROW_COUNT)
+        assertEquals(12, GAME_DETAILS_DRAWER_ROW_COUNT)
         assertEquals(2, APP_DETAILS_DRAWER_ROW_COUNT)
     }
 

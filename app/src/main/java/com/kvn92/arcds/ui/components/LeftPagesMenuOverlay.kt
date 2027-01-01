@@ -371,7 +371,7 @@ fun LeftPagesMenuOverlay(
         !reduceMotion &&
         !batterySaverMode
 
-    val bladeBow = 28.dp
+    val bladeBow = SIDE_BLADE_CURVE_BOW_DP
     val bladeShape = remember { LeftCurvedGuideBladeShape(bladeBow) }
     val bladeBgTop = when {
         isOled -> Color(0xF505070C)
@@ -478,7 +478,7 @@ fun LeftPagesMenuOverlay(
             }
         }
 
-        // 2. Open / Confirming / Exiting Full-Height 35% Curved Left Blade
+        // 2. Open / Confirming / Exiting Full-Height 45% Curved Left Blade
         if (state.isVisible) {
             val openProgress = slideAnim.value
             val scrimAlpha = (if (isLight) {
@@ -492,7 +492,7 @@ fun LeftPagesMenuOverlay(
                     .fillMaxSize()
                     .testTag("left_pages_menu_overlay")
             ) {
-                // Soft dim scrim over uncovered 65% stage (tap outside dismisses)
+                // Soft dim scrim over uncovered 55% stage (tap outside dismisses)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -511,12 +511,12 @@ fun LeftPagesMenuOverlay(
                         .testTag("left_pages_menu_scrim")
                 )
 
-                // Symmetrical 35% full-height left blade with sweeping 28dp right convex curve
+                // Symmetrical 45% full-height left blade with sweeping 28dp right convex curve
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .fillMaxHeight()
-                        .fillMaxWidth(0.35f)
+                        .fillMaxWidth(SIDE_BLADE_OPEN_WIDTH_FRACTION)
                         .graphicsLayer {
                             translationX = -size.width * (1f - slideAnim.value)
                         }

@@ -1368,7 +1368,7 @@ private fun ConsoleTileCard(
     val animSpec = remember(config.focusAnimation) { focusSpringFor(config.focusAnimation) }
     val popScale by animateFloatAsState(
         targetValue = if (isPopped && !reduceMotion) (exactMetrics?.focusPopScale ?: config.focusZoomScale) else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.64f, stiffness = 460f),
         label = "console_tile_pop_scale"
     )
     val focusProgress by animateFloatAsState(
@@ -1422,6 +1422,7 @@ private fun ConsoleTileCard(
             .graphicsLayer {
                 scaleX = popScale
                 scaleY = popScale
+                translationY = if (isPopped && !reduceMotion) -2.dp.toPx() * focusProgress else 0f
                 transformOrigin = TransformOrigin.Center
             }
             .hoverable(interactionSource)
@@ -1963,7 +1964,7 @@ private fun GameCoverTileCard(
     val animSpec = remember(config.focusAnimation) { focusSpringFor(config.focusAnimation) }
     val popScale by animateFloatAsState(
         targetValue = if (isPopped && !reduceMotion) (exactMetrics?.focusPopScale ?: config.focusZoomScale) else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.64f, stiffness = 460f),
         label = "game_tile_pop_scale"
     )
     val focusProgress by animateFloatAsState(
@@ -2054,6 +2055,7 @@ private fun GameCoverTileCard(
             .graphicsLayer {
                 scaleX = popScale
                 scaleY = popScale
+                translationY = if (isPopped && !reduceMotion) -2.dp.toPx() * focusProgress else 0f
                 transformOrigin = TransformOrigin.Center
             }
             .hoverable(interactionSource)
