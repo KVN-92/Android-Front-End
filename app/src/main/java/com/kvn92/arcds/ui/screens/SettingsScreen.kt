@@ -766,6 +766,11 @@ fun SettingsScreen(
             ScraperQueueModal(
                 queueState = uiState.scrapeQueueState,
                 cacheLabel = uiState.artworkCacheLabel,
+                scrapeVideoPreviews = uiState.preferences.launchBoxScraperConfig.videoPreview,
+                onToggleVideoPreviews = {
+                    val cfg = uiState.preferences.launchBoxScraperConfig
+                    onEvent(SettingsUiEvent.UpdateLaunchBoxConfig(cfg.copy(videoPreview = !cfg.videoPreview)))
+                },
                 onStartQueue = { onEvent(SettingsUiEvent.StartScrapeQueue(it)) },
                 onCancelQueue = { onEvent(SettingsUiEvent.CancelScrapeQueue) },
                 onDismiss = { onEvent(SettingsUiEvent.DismissScrapeQueueModal) },

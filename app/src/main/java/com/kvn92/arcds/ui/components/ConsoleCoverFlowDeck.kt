@@ -825,6 +825,25 @@ fun ConsoleCoverFlowDeck(
                             themePack = theme.themePack
                         )
                     }
+                    val logoGpuEffectSpec = remember(
+                        logoVariant,
+                        theme.themePack,
+                        isFolderWordmark,
+                        customLogoUrl,
+                        meta.style.primaryAccent,
+                        meta.consoleId,
+                        theme.isLight
+                    ) {
+                        resolveConsoleLogoGpuEffectSpec(
+                            variant = logoVariant,
+                            isFolderWordmark = isFolderWordmark,
+                            hasCustomLogo = customLogoUrl != null,
+                            accent = theme.readableAccent(meta.style.primaryAccent),
+                            consoleId = meta.consoleId,
+                            onLightSurface = theme.isLight,
+                            themePack = theme.themePack
+                        )
+                    }
                     val customLogoReq = remember(customLogoUrl, logoTransformation, context) {
                         customLogoUrl?.let { url ->
                             ImageRequest.Builder(context)
@@ -868,19 +887,24 @@ fun ConsoleCoverFlowDeck(
                             contentAlignment = Alignment.Center
                         ) {
                             if (activeLogoReq != null) {
-                                AsyncImage(
-                                    model = activeLogoReq,
-                                    contentDescription = meta.title,
-                                    contentScale = ContentScale.Fit,
-                                    colorFilter = logoColorFilter,
-                                    onSuccess = { state ->
-                                        val s = state.painter.intrinsicSize
-                                        if (s.width.isFinite() && s.height.isFinite() && s.width > 1f && s.height > 1f) {
-                                            loadedAspectRatio = s.width / s.height
-                                        }
-                                    },
-                                    modifier = Modifier.size(width = normWidthDp.dp, height = normHeightDp.dp)
-                                )
+                                GpuOutlinedLogoWrapper(
+                                    spec = logoGpuEffectSpec,
+                                    logoHeight = normHeightDp.dp
+                                ) {
+                                    AsyncImage(
+                                        model = activeLogoReq,
+                                        contentDescription = meta.title,
+                                        contentScale = ContentScale.Fit,
+                                        colorFilter = logoColorFilter,
+                                        onSuccess = { state ->
+                                            val s = state.painter.intrinsicSize
+                                            if (s.width.isFinite() && s.height.isFinite() && s.width > 1f && s.height > 1f) {
+                                                loadedAspectRatio = s.width / s.height
+                                            }
+                                        },
+                                        modifier = Modifier.size(width = normWidthDp.dp, height = normHeightDp.dp)
+                                    )
+                                }
                             } else {
                                 Text(
                                     text = meta.title,

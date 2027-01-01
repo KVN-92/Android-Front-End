@@ -1,7 +1,14 @@
 package com.kvn92.arcds.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import coil.size.Size
 import coil.transform.Transformation
 import kotlin.math.PI
@@ -44,6 +51,9 @@ object ConsoleHardware3DReliefMath {
     const val MAX_LOCAL_EXTRUSION_DP = 22f
     const val GRID_FOCUSED_3D_LIP_DP = 3.6f
     const val GRID_UNFOCUSED_3D_LIP_DP = 1.8f
+
+    fun shouldUseGpuHardwareRelief(sdkInt: Int): Boolean =
+        sdkInt >= Build.VERSION_CODES.TIRAMISU
 
     fun solveProjected3dDepthDp(
         tiltDeg: Float,
@@ -366,3 +376,157 @@ object ConsoleHardware3DReliefTransformation : Transformation {
         }
     }
 }
+
+private const val CONSOLE_HARDWARE_3D_RELIEF_AGSL = """
+    uniform shader uContent;
+    uniform float2 uShadowOffset;
+    uniform float uShadowAlpha;
+    uniform float2 uDepthOffset;
+    uniform float uDepthAlpha;
+    uniform float3 uDepthColor;
+    uniform float2 uSpecOffset;
+    uniform float uSpecAlpha;
+    uniform float3 uSpecColor;
+    uniform float uStepPx;
+
+    half4 main(float2 fragCoord) {
+        half4 fg = uContent.eval(fragCoord);
+
+        // 1. Single-pass GPU 4-tap bevel & luminance micro-relief lighting on opaque hardware pixels
+        if (fg.a > 0.04) {
+            half4 cL = uContent.eval(fragCoord + float2(-uStepPx, 0.0));
+            half4 cR = uContent.eval(fragCoord + float2(uStepPx, 0.0));
+            half4 cU = uContent.eval(fragCoord + float2(0.0, -uStepPx));
+            half4 cD = uContent.eval(fragCoord + float2(0.0, uStepPx));
+
+            float aL = float(cL.a);
+            float aR = float(cR.a);
+            float aU = float(cU.a);
+            float aD = float(cD.a);
+
+            float lL = dot(float3(cL.rgb), float3(0.299, 0.587, 0.114));
+            float lR = dot(float3(cR.rgb), float3(0.299, 0.587, 0.114));
+            float lU = dot(float3(cU.rgb), float3(0.299, 0.587, 0.114));
+            float lD = dot(float3(cD.rgb), float3(0.299, 0.587, 0.114));
+
+            float hL = aL * 0.60 + lL * 0.40;
+            float hR = aR * 0.60 + lR * 0.40;
+            float hU = aU * 0.60 + lU * 0.40;
+            float hD = aD * 0.60 + lD * 0.40;
+
+            float nx = -(hR - hL) * 1.15;
+            float ny = -(hD - hU) * 1.15;
+            float nz = 1.0;
+            float invLen = 1.0 / sqrt(nx * nx + ny * ny + nz * nz);
+            float ndotl = (nx * -0.22 + ny * -0.68 + nz * 0.70) * invLen;
+            float delta = ndotl - 0.70;
+
+            float gain = delta >= 0.0
+                ? (1.0 + min(delta * 0.34, 0.13))
+                : (1.0 + max(delta * 0.28, -0.12));
+            float bevelAo = (ny > 0.12 && (aL + aR + aU + aD) < 3.8)
+                ? (1.0 - min(ny * 0.08, 0.06))
+                : 1.0;
+            float factor = gain * bevelAo;
+            float3 litRgb = float3(fg.rgb) * factor;
+            if (delta > 0.08) {
+                float specLift = min((delta - 0.08) * 0.11, 0.055) * float(fg.a);
+                litRgb += uSpecColor * specLift;
+            }
+            fg = half4(half3(min(litRgb, float3(fg.a))), fg.a);
+        }
+
+        // 2. Back-to-front premultiplied composite: drop shadow -> depth rim -> specular rim -> foreground
+        float3 accRgb = float3(0.0);
+        float accA = 0.0;
+
+        if (uShadowAlpha > 0.005) {
+            float sa = float(uContent.eval(fragCoord - uShadowOffset).a) * uShadowAlpha;
+            accA = sa;
+        }
+        if (uDepthAlpha > 0.005) {
+            float da = float(uContent.eval(fragCoord - uDepthOffset).a) * uDepthAlpha;
+            accRgb = uDepthColor * da + accRgb * (1.0 - da);
+            accA = da + accA * (1.0 - da);
+        }
+        if (uSpecAlpha > 0.005) {
+            float pa = float(uContent.eval(fragCoord - uSpecOffset).a) * uSpecAlpha;
+            accRgb = uSpecColor * pa + accRgb * (1.0 - pa);
+            accA = pa + accA * (1.0 - pa);
+        }
+
+        float3 outRgb = float3(fg.rgb) + accRgb * (1.0 - float(fg.a));
+        float outA = float(fg.a) + accA * (1.0 - float(fg.a));
+        return half4(half3(clamp(outRgb, 0.0, 1.0)), half(clamp(outA, 0.0, 1.0)));
+    }
+"""
+
+/**
+ * Per-slot cache wrapping the API 33+ GPU 3D hardware relief `RenderEffect`. Quantizes shader
+ * uniforms so settled cards reuse the exact native `RenderEffect` with zero per-frame allocations.
+ */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal class HardwareReliefGpuEffectCache {
+    private val shader = runCatching { RuntimeShader(CONSOLE_HARDWARE_3D_RELIEF_AGSL) }.getOrNull()
+    private var lastKey: Long = Long.MIN_VALUE
+    private var lastColorsKey: Long = Long.MIN_VALUE
+    private var cachedEffect: RenderEffect? = null
+
+    fun resolve(
+        sample: HardwareReliefSample,
+        depthTint: Color,
+        specTint: Color,
+        density: Float
+    ): RenderEffect? {
+        val activeShader = shader ?: return null
+        val shX = qPx(sample.shadowOffsetXDp * density)
+        val shY = qPx(sample.shadowOffsetYDp * density)
+        val shA = qAlpha(sample.shadowAlpha)
+        val dpX = qPx(sample.depthRimOffsetXDp * density)
+        val dpY = qPx(sample.depthRimOffsetYDp * density)
+        val dpA = qAlpha(sample.depthRimAlpha)
+        val spX = qPx(sample.specularRimOffsetXDp * density)
+        val spY = qPx(sample.specularRimOffsetYDp * density)
+        val spA = qAlpha(sample.specularRimAlpha)
+        val stepPx = (1.35f * density).coerceIn(1f, 3.5f)
+
+        var key = 17L
+        key = key * 31L + (shX * 4f).roundToInt()
+        key = key * 31L + (shY * 4f).roundToInt()
+        key = key * 31L + (shA * 50f).roundToInt()
+        key = key * 31L + (dpX * 4f).roundToInt()
+        key = key * 31L + (dpY * 4f).roundToInt()
+        key = key * 31L + (dpA * 50f).roundToInt()
+        key = key * 31L + (spX * 4f).roundToInt()
+        key = key * 31L + (spY * 4f).roundToInt()
+        key = key * 31L + (spA * 50f).roundToInt()
+        val colorsKey = (depthTint.value.toLong() * 31L) + specTint.value.toLong()
+
+        val existing = cachedEffect
+        if (existing != null && key == lastKey && colorsKey == lastColorsKey) {
+            return existing
+        }
+
+        val built = runCatching {
+            activeShader.setFloatUniform("uShadowOffset", shX, shY)
+            activeShader.setFloatUniform("uShadowAlpha", shA)
+            activeShader.setFloatUniform("uDepthOffset", dpX, dpY)
+            activeShader.setFloatUniform("uDepthAlpha", dpA)
+            activeShader.setFloatUniform("uDepthColor", depthTint.red, depthTint.green, depthTint.blue)
+            activeShader.setFloatUniform("uSpecOffset", spX, spY)
+            activeShader.setFloatUniform("uSpecAlpha", spA)
+            activeShader.setFloatUniform("uSpecColor", specTint.red, specTint.green, specTint.blue)
+            activeShader.setFloatUniform("uStepPx", stepPx)
+            AndroidRenderEffect.createRuntimeShaderEffect(activeShader, "uContent").asComposeRenderEffect()
+        }.getOrNull() ?: return null
+
+        lastKey = key
+        lastColorsKey = colorsKey
+        cachedEffect = built
+        return built
+    }
+
+    private fun qPx(value: Float): Float = (value * 4f).roundToInt() / 4f
+    private fun qAlpha(value: Float): Float = ((value.coerceIn(0f, 1f) * 50f).roundToInt() / 50f)
+}
+

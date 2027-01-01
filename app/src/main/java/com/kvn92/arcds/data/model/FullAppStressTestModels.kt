@@ -113,7 +113,13 @@ data class StressResourceAudit(
     val minAvailRamMb: Float = 0f,
     val ramStatus: ResourceStatusRating = ResourceStatusRating.OPTIMAL,
     val heaviestRamPhase: StressPhaseId? = null,
-    val optimizationHints: List<String> = emptyList()
+    val optimizationHints: List<String> = emptyList(),
+    val avgUiDrawMs: Float = 0f,
+    val peakUiDrawMs: Float = 0f,
+    val avgRenderThreadMs: Float = 0f,
+    val gpuOffloadSharePercent: Float = 0f,
+    val bottleneckClassification: String = "Balanced",
+    val activeGpuOffloadFeatures: List<String> = emptyList()
 )
 
 data class StressRecordedIssue(
@@ -147,7 +153,9 @@ data class StressPhaseResult(
     val peakJavaHeapMb: Float = 0f,
     val peakJavaHeapPercent: Float = 0f,
     val peakNativeHeapMb: Float = 0f,
-    val peakCoilCacheMb: Float = 0f
+    val peakCoilCacheMb: Float = 0f,
+    val avgUiDrawMs: Float = 0f,
+    val avgRenderThreadMs: Float = 0f
 )
 
 data class FullAppStressReport(
@@ -312,6 +320,17 @@ object FullAppStressScoring {
         return if (hasWarn) StressPhaseGrade.WARN else StressPhaseGrade.PASS
     }
 
+    fun classifyPipelineBalance(
+        avgUiDrawMs: Float,
+        avgGpuMs: Float,
+        avgSyncUploadMs: Float
+    ): String = when {
+        avgSyncUploadMs >= 2.5f && avgSyncUploadMs >= avgGpuMs * 0.45f -> "Upload-Bound"
+        avgUiDrawMs >= 7.5f && avgUiDrawMs > avgGpuMs * 1.45f -> "CPU UI-Bound"
+        avgGpuMs >= 10.0f && avgGpuMs > avgUiDrawMs * 1.45f -> "GPU-Bound"
+        else -> "Balanced"
+    }
+
     fun buildResourceAudit(
         phases: List<StressPhaseResult>,
         baselineRamMb: Float,
@@ -320,7 +339,8 @@ object FullAppStressScoring {
         cpuCores: Int,
         displayRefreshHz: Float,
         deviceTotalRamMb: Float,
-        minAvailRamMb: Float
+        minAvailRamMb: Float,
+        activeGpuOffloadFeatures: List<String> = emptyList()
     ): StressResourceAudit {
         val evaluated = phases.filter {
             it.grade != StressPhaseGrade.SKIPPED && it.grade != StressPhaseGrade.ABORTED
@@ -357,6 +377,22 @@ object FullAppStressScoring {
         val peakGraphicsMb = evaluated.maxOfOrNull { it.peakGraphicsMb } ?: 0f
         val syncPhases = evaluated.filter { it.avgSyncUploadMs > 0f }
         val avgSyncUploadMs = if (syncPhases.isEmpty()) 0f else syncPhases.map { it.avgSyncUploadMs }.average().toFloat()
+        val uiDrawPhases = evaluated.filter { it.avgUiDrawMs > 0f }
+        val avgUiDrawMs = if (uiDrawPhases.isEmpty()) 0f else uiDrawPhases.map { it.avgUiDrawMs }.average().toFloat()
+        val peakUiDrawMs = uiDrawPhases.maxOfOrNull { it.avgUiDrawMs } ?: 0f
+        val rtPhases = evaluated.filter { it.avgRenderThreadMs > 0f }
+        val avgRenderThreadMs = if (rtPhases.isEmpty()) 0f else rtPhases.map { it.avgRenderThreadMs }.average().toFloat()
+        val pipelineTotalMs = avgUiDrawMs + avgGpuMs + avgSyncUploadMs
+        val gpuOffloadSharePercent = if (pipelineTotalMs > 0.01f) {
+            ((avgGpuMs / pipelineTotalMs) * 100f).coerceIn(0f, 100f)
+        } else {
+            0f
+        }
+        val bottleneckClassification = classifyPipelineBalance(
+            avgUiDrawMs = avgUiDrawMs,
+            avgGpuMs = avgGpuMs,
+            avgSyncUploadMs = avgSyncUploadMs
+        )
         val heaviestGpuPhase = evaluated
             .filter { it.gpuBudgetPercent > 0f || it.peakGraphicsMb > 0f || it.peakGpuMs > 0f }
             .maxByOrNull { maxOf(it.gpuBudgetPercent, it.peakGraphicsMb * 0.4f, it.peakGpuMs * 4f) }
@@ -423,6 +459,21 @@ object FullAppStressScoring {
                 avgGpuBudget,
                 safeRefreshHz,
                 phaseTag
+            )
+        }
+        if (avgSyncUploadMs >= 2.5f) {
+            hints += String.format(
+                Locale.US,
+                "Texture sync/upload elevated (avg %.1fms): favor Hardware Bitmaps and skip CPU bitmap transformations.",
+                avgSyncUploadMs
+            )
+        }
+        if (avgUiDrawMs >= 8.0f && avgGpuMs < 5.0f) {
+            hints += String.format(
+                Locale.US,
+                "Pipeline CPU UI-bound (UI %.1fms vs GPU %.1fms): offload repeated canvas paths and software effects to GPU shaders.",
+                avgUiDrawMs,
+                avgGpuMs
             )
         }
         if (peakGraphicsMb >= GRAPHICS_MEM_WARN_MB) {
@@ -497,7 +548,13 @@ object FullAppStressScoring {
             minAvailRamMb = minAvailRamMb,
             ramStatus = ramStatus,
             heaviestRamPhase = heaviestRamPhase,
-            optimizationHints = hints
+            optimizationHints = hints,
+            avgUiDrawMs = avgUiDrawMs,
+            peakUiDrawMs = peakUiDrawMs,
+            avgRenderThreadMs = avgRenderThreadMs,
+            gpuOffloadSharePercent = gpuOffloadSharePercent,
+            bottleneckClassification = bottleneckClassification,
+            activeGpuOffloadFeatures = activeGpuOffloadFeatures
         )
     }
 

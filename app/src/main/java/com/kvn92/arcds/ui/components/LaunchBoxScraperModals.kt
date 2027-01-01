@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -146,6 +147,7 @@ fun LaunchBoxScraperOptionsModal(
             add(LaunchBoxOptionRowItem("fanart_bg", "Fanart Background", "Wide backdrop wallpaper for detail views.", if (config.fanartBackground) "On" else "Off", true, config.fanartBackground))
             add(LaunchBoxOptionRowItem("gameplay_ss", "Gameplay Screenshots", "In-game screenshots shown in Details and Back-of-Box fallback.", if (config.gameplayScreenshot) "On" else "Off", true, config.gameplayScreenshot))
             add(LaunchBoxOptionRowItem("title_ss", "Title Screen Screenshots", "Authentic title screen captures.", if (config.titleScreenshot) "On" else "Off", true, config.titleScreenshot))
+            add(LaunchBoxOptionRowItem("video_preview", "Video Previews", "Gameplay video previews & trailers played muted after 2 seconds idle.", if (config.videoPreview) "On" else "Off", true, config.videoPreview))
             add(LaunchBoxOptionRowItem("banner_flyer", "Banners & Arcade Flyers", "Supplemental cabinet flyers and horizontal banners.", if (config.bannerAndFlyer) "On" else "Off", true, config.bannerAndFlyer))
             add(LaunchBoxOptionRowItem("rich_meta", "Rich Text Metadata", "Overview, release year, developer, publisher, genres, players & rating.", if (config.richTextMetadata) "On" else "Off", true, config.richTextMetadata))
         }
@@ -188,6 +190,7 @@ fun LaunchBoxScraperOptionsModal(
             "fanart_bg" -> onUpdateConfig(config.copy(fanartBackground = !config.fanartBackground)).also { onHapticConfirm() }
             "gameplay_ss" -> onUpdateConfig(config.copy(gameplayScreenshot = !config.gameplayScreenshot)).also { onHapticConfirm() }
             "title_ss" -> onUpdateConfig(config.copy(titleScreenshot = !config.titleScreenshot)).also { onHapticConfirm() }
+            "video_preview" -> onUpdateConfig(config.copy(videoPreview = !config.videoPreview)).also { onHapticConfirm() }
             "banner_flyer" -> onUpdateConfig(config.copy(bannerAndFlyer = !config.bannerAndFlyer)).also { onHapticConfirm() }
             "rich_meta" -> onUpdateConfig(config.copy(richTextMetadata = !config.richTextMetadata)).also { onHapticConfirm() }
         }
@@ -304,7 +307,7 @@ fun LaunchBoxScraperOptionsModal(
                     }
                 }
                 Text(
-                    text = "${config.enabledMediaCount}/11 media categories active • Zero API key required for LaunchBox GamesDB. Full Wrap covers automatically slice Back & Spine artwork.",
+                    text = "${config.enabledMediaCount}/12 media categories active • Zero API key required for LaunchBox GamesDB. Full Wrap covers automatically slice Back & Spine artwork.",
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
                     color = theme.textMuted
                 )
@@ -431,7 +434,8 @@ fun LaunchBoxGameMediaPickerModal(
             resolved.heroBackgroundUrl?.let { LaunchBoxMediaSlot.HERO_BG to it },
             resolved.screenshotUrl?.let { LaunchBoxMediaSlot.SCREENSHOT to it },
             resolved.titleScreenUrl?.let { LaunchBoxMediaSlot.TITLE_SCREEN to it },
-            resolved.bannerUrl?.let { LaunchBoxMediaSlot.BANNER to it }
+            resolved.bannerUrl?.let { LaunchBoxMediaSlot.BANNER to it },
+            resolved.videoPreviewUrl?.let { LaunchBoxMediaSlot.VIDEO_PREVIEW to it }
         )
     }
 
@@ -591,6 +595,7 @@ fun LaunchBoxGameMediaPickerModal(
                 itemsIndexed(candidates, key = { _, c -> c.databaseId }) { idx, candidate ->
                     val isSel = idx == selectedCandidateIdx
                     val isFocused = isSel && focusedPane == 0
+                    val totalMediaCount = candidate.images.size + (if (!candidate.videoUrl.isNullOrBlank()) 1 else 0)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -627,7 +632,7 @@ fun LaunchBoxGameMediaPickerModal(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = listOfNotNull(candidate.releaseYear?.toString(), "${candidate.images.size} media").joinToString(" • "),
+                                text = listOfNotNull(candidate.releaseYear?.toString(), "$totalMediaCount media").joinToString(" • "),
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily, fontSize = 9.5.sp),
                                 color = theme.textMuted
                             )
@@ -649,6 +654,21 @@ fun LaunchBoxGameMediaPickerModal(
             ) {
                 itemsIndexed(slots, key = { _, pair -> pair.first.name }) { idx, (slot, url) ->
                     val isFocused = focusedPane == 1 && idx == focusedSlotIdx
+                    val isVideo = slot == LaunchBoxMediaSlot.VIDEO_PREVIEW
+                    val thumbData = if (isVideo) {
+                        com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.youTubeThumbnailUrl(url)
+                            ?: resolved?.screenshotUrl
+                            ?: game.screenshotUrl
+                    } else {
+                        url
+                    }
+                    val subtitleText = if (isVideo) {
+                        com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.extractYouTubeVideoId(url)
+                            ?.let { "YouTube • $it" }
+                            ?: url.substringAfterLast('/')
+                    } else {
+                        url.substringAfterLast('/')
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -678,12 +698,31 @@ fun LaunchBoxGameMediaPickerModal(
                                 .background(Color.Black.copy(alpha = 0.3f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
-                                contentDescription = slot.label,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            if (!thumbData.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context).data(thumbData).crossfade(true).build(),
+                                    contentDescription = slot.label,
+                                    contentScale = if (isVideo) ContentScale.Crop else ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            if (isVideo) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color.Black.copy(alpha = 0.68f))
+                                        .border(1.dp, accent.copy(alpha = 0.8f), RoundedCornerShape(999.dp))
+                                        .padding(6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Videocam,
+                                        contentDescription = "Video Preview",
+                                        tint = accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
@@ -695,14 +734,19 @@ fun LaunchBoxGameMediaPickerModal(
                                 color = theme.textStrong
                             )
                             Text(
-                                text = url.substringAfterLast('/'),
+                                text = subtitleText,
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = CollectorHudMonoFontFamily, fontSize = 9.5.sp),
                                 color = theme.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                        Icon(
+                            imageVector = if (isVideo) Icons.Rounded.Videocam else Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }

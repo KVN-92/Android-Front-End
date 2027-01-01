@@ -81,6 +81,7 @@ data class LaunchBoxScraperConfig(
     val gameplayScreenshot: Boolean = true,
     val titleScreenshot: Boolean = true,
     val bannerAndFlyer: Boolean = true,
+    val videoPreview: Boolean = true,
     val richTextMetadata: Boolean = true
 ) {
     fun toJson(): String = buildString {
@@ -101,6 +102,7 @@ data class LaunchBoxScraperConfig(
         append("\"gameplayScreenshot\":").append(gameplayScreenshot).append(',')
         append("\"titleScreenshot\":").append(titleScreenshot).append(',')
         append("\"bannerAndFlyer\":").append(bannerAndFlyer).append(',')
+        append("\"videoPreview\":").append(videoPreview).append(',')
         append("\"richTextMetadata\":").append(richTextMetadata)
         append('}')
     }
@@ -117,7 +119,8 @@ data class LaunchBoxScraperConfig(
             fanartBackground,
             gameplayScreenshot,
             titleScreenshot,
-            bannerAndFlyer
+            bannerAndFlyer,
+            videoPreview
         ).count { it }
 
     companion object {
@@ -144,8 +147,78 @@ data class LaunchBoxScraperConfig(
                 gameplayScreenshot = b("gameplayScreenshot", true),
                 titleScreenshot = b("titleScreenshot", true),
                 bannerAndFlyer = b("bannerAndFlyer", true),
+                videoPreview = b("videoPreview", true),
                 richTextMetadata = b("richTextMetadata", true)
             )
+        }
+    }
+}
+
+/**
+ * Pure-Kotlin normalizer and classifier for LaunchBox `<VideoURL>` / `<ThemeVideoURL>` and
+ * direct video preview stream URLs (zero Android imports for JVM unit testing).
+ */
+object LaunchBoxVideoUrlParser {
+    const val LAUNCHBOX_VIDEOS_BASE_URL = "https://videos.launchbox-app.com"
+    private val VIDEO_EXTENSIONS = setOf("mp4", "webm", "m4v", "mkv")
+    private val YOUTUBE_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
+    private val YOUTUBE_WATCH_V_REGEX = Regex("""(?:youtube\.com|m\.youtube\.com|music\.youtube\.com|www\.youtube\.com)/watch\?(?:[^#]*&)?v=([A-Za-z0-9_-]{11})(?:[&#]|$)""", RegexOption.IGNORE_CASE)
+    private val YOUTUBE_PATH_REGEX = Regex("""(?:youtu\.be|youtube\.com/embed|youtube-nocookie\.com/embed|youtube\.com/shorts|youtube\.com/v)/([A-Za-z0-9_-]{11})(?:[/?#&]|$)""", RegexOption.IGNORE_CASE)
+
+    fun extractYouTubeVideoId(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val match = YOUTUBE_WATCH_V_REGEX.find(trimmed) ?: YOUTUBE_PATH_REGEX.find(trimmed) ?: return null
+        val candidate = match.groupValues.getOrNull(1) ?: return null
+        return candidate.takeIf { YOUTUBE_ID_REGEX.matches(it) }
+    }
+
+    fun isYouTubeUrl(raw: String?): Boolean = extractYouTubeVideoId(raw) != null
+
+    fun youTubeThumbnailUrl(raw: String?): String? =
+        extractYouTubeVideoId(raw)?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+
+    fun isDirectVideoStreamUrl(raw: String?): Boolean {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return false
+        val lower = trimmed.lowercase()
+        val hasSupportedScheme = lower.startsWith("http://") ||
+            lower.startsWith("https://") ||
+            lower.startsWith("file://") ||
+            lower.startsWith("content://")
+        if (!hasSupportedScheme) return false
+        val pathOnly = lower.substringBefore('#').substringBefore('?')
+        val ext = pathOnly.substringAfterLast('.', "")
+        if (ext in VIDEO_EXTENSIONS) return true
+        return "screenscraper.fr" in lower && "media=video" in lower
+    }
+
+    fun normalizeVideoUrl(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        extractYouTubeVideoId(trimmed)?.let { id ->
+            return "https://www.youtube.com/watch?v=$id"
+        }
+        val lower = trimmed.lowercase()
+        val candidate = if (lower.startsWith("http://") ||
+            lower.startsWith("https://") ||
+            lower.startsWith("file://") ||
+            lower.startsWith("content://")
+        ) {
+            trimmed
+        } else {
+            val ext = trimmed.substringBefore('#').substringBefore('?').substringAfterLast('.', "").lowercase()
+            if (ext in VIDEO_EXTENSIONS) {
+                "$LAUNCHBOX_VIDEOS_BASE_URL/${trimmed.trimStart('/')}"
+            } else {
+                return null
+            }
+        }
+        val candidateLower = candidate.lowercase()
+        return when {
+            candidateLower.startsWith("file://") || candidateLower.startsWith("content://") -> candidate
+            isDirectVideoStreamUrl(candidate) -> candidate
+            else -> null
         }
     }
 }
@@ -187,6 +260,7 @@ data class LaunchBoxCandidateGame(
     val genres: String? = null,
     val maxPlayers: String? = null,
     val rating: Float? = null,
+    val videoUrl: String? = null,
     val images: List<LaunchBoxImageEntry> = emptyList()
 )
 
@@ -204,7 +278,8 @@ enum class LaunchBoxMediaSlot(val label: String, val esdeMediaType: String) {
     HERO_BG("Background", "fanart"),
     SCREENSHOT("Screenshot", "screenshots"),
     TITLE_SCREEN("Title Screen", "titlescreens"),
-    BANNER("Banner / Flyer", "marquees")
+    BANNER("Banner / Flyer", "marquees"),
+    VIDEO_PREVIEW("Video Preview", "videos")
 }
 
 /**
@@ -223,6 +298,7 @@ data class LaunchBoxResolvedMedia(
     val screenshotUrl: String? = null,
     val titleScreenUrl: String? = null,
     val bannerUrl: String? = null,
+    val videoPreviewUrl: String? = null,
     val synopsis: String? = null,
     val releaseYear: Int? = null,
     val developer: String? = null,

@@ -428,4 +428,33 @@ class Alpha79FeaturesTest {
         assertTrue(gate.isFirstFrameCommitted)
         assertFalse(gate.markFirstFrameCommitted())
     }
+
+    @Test
+    fun gpuOffloadPoliciesGateApi33AndCoverTargetAnimatedBackdrops() {
+        val expectedStyles = listOf(
+            com.kvn92.arcds.data.model.AnimatedBackgroundStyle.DUAL_SPOTLIGHTS,
+            com.kvn92.arcds.data.model.AnimatedBackgroundStyle.OBSIDIAN_MIST,
+            com.kvn92.arcds.data.model.AnimatedBackgroundStyle.SILK_WAVES,
+            com.kvn92.arcds.data.model.AnimatedBackgroundStyle.AMBIENT_ORBS,
+            com.kvn92.arcds.data.model.AnimatedBackgroundStyle.AURORA_CURTAINS,
+            com.kvn92.arcds.data.model.AnimatedBackgroundStyle.HORIZON_GRID,
+            com.kvn92.arcds.data.model.AnimatedBackgroundStyle.LIQUID_MESH,
+            com.kvn92.arcds.data.model.AnimatedBackgroundStyle.SONIC_RIPPLE_RINGS
+        )
+        assertEquals(8, com.kvn92.arcds.ui.components.BackdropGpuOffloadRegistry.AGSL_SUPPORTED_STYLES.size)
+        for (style in expectedStyles) {
+            assertTrue(
+                "Expected $style to support AGSL GPU shader",
+                com.kvn92.arcds.ui.components.BackdropGpuOffloadRegistry.supportsAgslGpuShader(style)
+            )
+        }
+        assertTrue(com.kvn92.arcds.ui.components.BackdropGpuOffloadRegistry.isAgslAvailable(33))
+        assertFalse(com.kvn92.arcds.ui.components.BackdropGpuOffloadRegistry.isAgslAvailable(32))
+
+        assertTrue(ConsoleHardware3DReliefMath.shouldUseGpuHardwareRelief(33))
+        assertFalse(ConsoleHardware3DReliefMath.shouldUseGpuHardwareRelief(32))
+
+        assertTrue(com.kvn92.arcds.ui.components.ConsoleLogoGpuOffloadPolicy.shouldUseGpuOutline(33))
+        assertFalse(com.kvn92.arcds.ui.components.ConsoleLogoGpuOffloadPolicy.shouldUseGpuOutline(32))
+    }
 }

@@ -290,6 +290,62 @@ class FullAppStressTestLogicTest {
     }
 
     @Test
+    fun pipelineBalanceAndGpuOffloadTelemetryAreClassifiedAndReported() {
+        assertEquals(
+            "Balanced",
+            FullAppStressScoring.classifyPipelineBalance(avgUiDrawMs = 4.2f, avgGpuMs = 5.1f, avgSyncUploadMs = 0.8f)
+        )
+        assertEquals(
+            "CPU UI-Bound",
+            FullAppStressScoring.classifyPipelineBalance(avgUiDrawMs = 9.5f, avgGpuMs = 3.2f, avgSyncUploadMs = 0.6f)
+        )
+        assertEquals(
+            "GPU-Bound",
+            FullAppStressScoring.classifyPipelineBalance(avgUiDrawMs = 3.5f, avgGpuMs = 12.0f, avgSyncUploadMs = 0.8f)
+        )
+        assertEquals(
+            "Upload-Bound",
+            FullAppStressScoring.classifyPipelineBalance(avgUiDrawMs = 4.0f, avgGpuMs = 4.8f, avgSyncUploadMs = 3.2f)
+        )
+
+        val offloadFeatures = listOf("AGSL Backdrops", "GPU 3D Relief", "HW Bitmaps", "Cached Reflections")
+        val cpuBoundPhases = listOf(
+            StressPhaseResult(
+                phase = StressPhaseId.CONSOLE_CAROUSEL,
+                grade = StressPhaseGrade.PASS,
+                durationMs = 8_000L,
+                avgFps = 58f,
+                jankPercent = 4f,
+                worstFrameMs = 24f,
+                peakRamMb = 280f,
+                ramDeltaMb = 12f,
+                avgGpuMs = 3.0f,
+                avgSyncUploadMs = 3.0f,
+                avgUiDrawMs = 9.0f,
+                avgRenderThreadMs = 2.0f
+            )
+        )
+        val audit = FullAppStressScoring.buildResourceAudit(
+            phases = cpuBoundPhases,
+            baselineRamMb = 260f,
+            finalRamMb = 272f,
+            javaHeapMaxMb = 256f,
+            cpuCores = 8,
+            displayRefreshHz = 60f,
+            deviceTotalRamMb = 12_000f,
+            minAvailRamMb = 6_000f,
+            activeGpuOffloadFeatures = offloadFeatures
+        )
+        assertEquals(9.0f, audit.avgUiDrawMs, 0.01f)
+        assertEquals(2.0f, audit.avgRenderThreadMs, 0.01f)
+        assertEquals(20.0f, audit.gpuOffloadSharePercent, 0.1f)
+        assertEquals("Upload-Bound", audit.bottleneckClassification)
+        assertEquals(offloadFeatures, audit.activeGpuOffloadFeatures)
+        assertTrue(audit.optimizationHints.any { it.contains("sync/upload") })
+        assertTrue(audit.optimizationHints.any { it.contains("CPU UI-bound") })
+    }
+
+    @Test
     fun overallScorePenalizesWarningsFailuresLeaksAndEarlyAbort() {
         val allPass = StressPhaseId.entries.map { phase ->
             StressPhaseResult(

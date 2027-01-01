@@ -205,13 +205,16 @@ class PrimaryShellState(
     val keyboardState: ConsoleKeyboardState = ConsoleKeyboardState(),
     val consoleKeyboardController: ConsoleKeyboardController? = null,
     val pendingShizukuReturnClose: PendingAutoCloseCountdown? = null,
-    val shizukuRebootReminder: ShizukuRebootReminder? = null
+    val shizukuRebootReminder: ShizukuRebootReminder? = null,
+    val onboardingState: com.kvn92.arcds.data.model.OnboardingUiState = com.kvn92.arcds.data.model.OnboardingUiState()
 )
 
 @Immutable
 class PrimaryShellActions(
     val onActivatePermission: (LauncherPermissionId) -> Unit = {},
     val onDismissPermissionsChecklist: () -> Unit = {},
+    val onboardingActions: com.kvn92.arcds.ui.components.OnboardingWizardActions =
+        com.kvn92.arcds.ui.components.OnboardingWizardActions(),
     val onSearchQueryChange: (String) -> Unit = {},
     val onSelectSearchResult: (SearchResultItem) -> Unit = {},
     val onDismissSearchOverlay: () -> Unit = {},
@@ -483,6 +486,7 @@ fun PrimaryLauncherSurface(
     val isPermissionsChecklistOpen = shellState.isPermissionsChecklistOpen
     val permissionsChecklistIsFirstRun = shellState.permissionsChecklistIsFirstRun
     val permissionsChecklistFocusedIndex = shellState.permissionsChecklistFocusedIndex
+    val onboardingState = shellState.onboardingState
     val launchIgnition = shellState.launchIgnition
     val isSearchOverlayOpen = shellState.isSearchOverlayOpen
     val searchQuery = shellState.searchQuery
@@ -557,6 +561,7 @@ fun PrimaryLauncherSurface(
 
     val focusKey = when {
         libraryUiState.launchError != null -> "launcherr:${libraryUiState.launchError.focusedActionIndex}"
+        onboardingState.isOpen -> "onboard:${onboardingState.stepIndex}:${onboardingState.focusedRowIndex}:${settingsUiState.preferences.uiSoundPack.name}:${settingsUiState.preferences.themePack.name}"
         isPermissionsChecklistOpen -> "perms:$permissionsChecklistFocusedIndex"
         isSearchOverlayOpen -> "search:$searchOverlayFocusedIndex"
         libraryUiState.manageCollectionTarget != null -> "mgcol:${libraryUiState.manageCollectionFocusedRow}"
@@ -585,6 +590,7 @@ fun PrimaryLauncherSurface(
     }
     var previousFocusKey by remember { mutableStateOf(focusKey) }
     var previousPermissionsOpen by remember { mutableStateOf(isPermissionsChecklistOpen) }
+    var previousOnboardingOpen by remember { mutableStateOf(onboardingState.isOpen) }
 
     LaunchedEffect(launchIgnition?.startedAtMs) {
         if (launchIgnition != null) {
@@ -647,6 +653,12 @@ fun PrimaryLauncherSurface(
         if (isPermissionsChecklistOpen != previousPermissionsOpen) {
             soundPlayer.playSwoosh(rising = isPermissionsChecklistOpen)
             previousPermissionsOpen = isPermissionsChecklistOpen
+        }
+    }
+    LaunchedEffect(onboardingState.isOpen) {
+        if (onboardingState.isOpen != previousOnboardingOpen) {
+            soundPlayer.playSwoosh(rising = onboardingState.isOpen)
+            previousOnboardingOpen = onboardingState.isOpen
         }
     }
     LaunchedEffect(appDrawerState.isOpen) {
@@ -714,6 +726,7 @@ fun PrimaryLauncherSurface(
     val hasModalOpen = isQuickPanelOpen ||
         leftPagesMenuState.isVisible ||
         (isSingleScreenMode && appDrawerState.isOpen) ||
+        onboardingState.isOpen ||
         isPermissionsChecklistOpen ||
         isSearchOverlayOpen ||
         whatsNewDigest != null ||
@@ -1572,6 +1585,20 @@ fun PrimaryLauncherSurface(
             }
 
             AnimatedVisibility(
+                visible = onboardingState.isOpen,
+                enter = fadeIn(tween(if (reduceMotion) 0 else 180)),
+                exit = fadeOut(tween(if (reduceMotion) 0 else 150)),
+                modifier = Modifier.zIndex(35f)
+            ) {
+                com.kvn92.arcds.ui.components.ConsoleOnboardingWizardOverlay(
+                    onboardingState = onboardingState,
+                    settingsUiState = settingsUiState,
+                    actions = shellActions.onboardingActions,
+                    settingsSubPageCommands = settingsSubPageCommands
+                )
+            }
+
+            AnimatedVisibility(
                 visible = whatsNewDigest != null,
                 enter = fadeIn(tween(if (reduceMotion) 0 else 160)),
                 exit = fadeOut(tween(if (reduceMotion) 0 else 140))
@@ -1598,6 +1625,7 @@ fun PrimaryLauncherSurface(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .zIndex(45f)
                         .background(Color.Black.copy(alpha = 0.45f))
                         .consoleClickable { consoleKeyboardController.closeKeepingText() }
                 ) {

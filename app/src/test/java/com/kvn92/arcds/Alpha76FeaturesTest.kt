@@ -8,6 +8,7 @@ import com.kvn92.arcds.data.model.LaunchBoxRegionPriority
 import com.kvn92.arcds.data.model.LaunchBoxScraperConfig
 import com.kvn92.arcds.data.remote.impl.LaunchBoxCatalogIndexer
 import com.kvn92.arcds.data.remote.impl.LaunchBoxFullWrapMath
+import com.kvn92.arcds.data.remote.impl.mergeOnto
 import com.kvn92.arcds.ui.components.ConsoleDetailsViewportBudget
 import com.kvn92.arcds.ui.components.PhysicalBox3DMath
 import com.kvn92.arcds.ui.components.SIDE_BLADE_CURVE_BOW_DP
@@ -285,5 +286,109 @@ class Alpha76FeaturesTest {
                 assertTrue(budget.logoSlotHeightDp >= 24f)
             }
         }
+    }
+
+    @Test
+    fun launchBoxVideoPreviewConfigParsingIndexingAndMergeWork() {
+        // 1. Config defaults, JSON round-trip, and legacy JSON backward compatibility
+        val defaultCfg = LaunchBoxScraperConfig()
+        assertTrue(defaultCfg.videoPreview)
+        assertEquals(12, defaultCfg.enabledMediaCount)
+
+        val disabledCfg = defaultCfg.copy(videoPreview = false)
+        assertEquals(11, disabledCfg.enabledMediaCount)
+        assertFalse(LaunchBoxScraperConfig.fromJson(disabledCfg.toJson()).videoPreview)
+
+        val legacyJson = """{"providerOrder":"LAUNCHBOX_PRIMARY","boxFront":true}"""
+        val parsedLegacy = LaunchBoxScraperConfig.fromJson(legacyJson)
+        assertTrue(parsedLegacy.videoPreview)
+        assertEquals(12, parsedLegacy.enabledMediaCount)
+
+        // 2. LaunchBoxVideoUrlParser YouTube + direct stream normalization
+        val ytWatch = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12s"
+        assertEquals("dQw4w9WgXcQ", com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.extractYouTubeVideoId(ytWatch))
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl(ytWatch))
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.youTubeThumbnailUrl("https://youtu.be/dQw4w9WgXcQ"))
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl("https://youtube.com/embed/dQw4w9WgXcQ"))
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl("https://www.youtube.com/shorts/dQw4w9WgXcQ"))
+        assertEquals("https://cdn.example.com/snaps/mario.mp4?token=1", com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl("https://cdn.example.com/snaps/mario.mp4?token=1"))
+        assertEquals("https://videos.launchbox-app.com/SNES/Chrono.mp4", com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl("SNES/Chrono.mp4"))
+        assertNull(com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl("https://en.wikipedia.org/wiki/Chrono_Trigger"))
+
+        // 3. SAX indexing of <VideoURL>, <ThemeVideoURL> fallback, JSONL round-trip, and schema v2 check
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <LaunchBox>
+              <Game>
+                <DatabaseID>201</DatabaseID>
+                <Name>Super Metroid</Name>
+                <Platform>Super Nintendo Entertainment System</Platform>
+                <VideoURL>https://youtu.be/AbCdEfGhIjK</VideoURL>
+              </Game>
+              <Game>
+                <DatabaseID>202</DatabaseID>
+                <Name>EarthBound</Name>
+                <Platform>Super Nintendo Entertainment System</Platform>
+                <ThemeVideoURL>https://cdn.example.com/eb_theme.webm</ThemeVideoURL>
+              </Game>
+            </LaunchBox>
+        """.trimIndent()
+        val zipBytes = ByteArrayOutputStream().use { baos ->
+            ZipOutputStream(baos).use { zos ->
+                zos.putNextEntry(ZipEntry("Metadata.xml"))
+                zos.write(xml.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            baos.toByteArray()
+        }
+        val tempDir = Files.createTempDirectory("lb_video_test_").toFile()
+        try {
+            val summary = LaunchBoxCatalogIndexer.indexFromZipStream(
+                zipInputStream = ZipInputStream(ByteArrayInputStream(zipBytes)),
+                targetConsoleIds = setOf("snes"),
+                indexDir = tempDir
+            )
+            assertEquals(LaunchBoxCatalogIndexer.INDEX_SCHEMA_VERSION, summary.schemaVersion)
+            val indexer = LaunchBoxCatalogIndexer(indexDir = tempDir)
+            assertTrue(indexer.isSchemaCurrent())
+
+            val metroid = indexer.matchGame("snes", "Super Metroid")!!
+            assertEquals("https://www.youtube.com/watch?v=AbCdEfGhIjK", metroid.videoUrl)
+            val metroidMediaOn = LaunchBoxCatalogIndexer.selectBestMediaForConfig(metroid, null, defaultCfg)
+            val metroidMediaOff = LaunchBoxCatalogIndexer.selectBestMediaForConfig(metroid, null, disabledCfg)
+            assertEquals("https://www.youtube.com/watch?v=AbCdEfGhIjK", metroidMediaOn.videoPreviewUrl)
+            assertNull(metroidMediaOff.videoPreviewUrl)
+
+            val earthbound = indexer.matchGame("snes", "EarthBound")!!
+            assertEquals("https://cdn.example.com/eb_theme.webm", earthbound.videoUrl)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+
+        // 4. mergeOnto preserves videoUriOverride and respects forceRefresh for videoPreviewUrl
+        val baseGame = com.kvn92.arcds.data.model.GameItem(
+            id = "g1",
+            consoleId = "snes",
+            title = "Super Metroid",
+            videoUriOverride = "file:///custom/clip.mp4",
+            videoPreviewUrl = null
+        )
+        val result1 = com.kvn92.arcds.data.remote.impl.ExtendedArtworkResult(
+            boxArtUrl = null,
+            heroArtUrl = null,
+            clearLogoUrl = null,
+            screenshotUrl = null,
+            videoPreviewUrl = "https://www.youtube.com/watch?v=AbCdEfGhIjK"
+        )
+        val merged1 = result1.mergeOnto(baseGame, forceRefresh = false)
+        assertEquals("file:///custom/clip.mp4", merged1.videoUriOverride)
+        assertEquals("https://www.youtube.com/watch?v=AbCdEfGhIjK", merged1.videoPreviewUrl)
+
+        val result2 = result1.copy(videoPreviewUrl = "https://cdn.example.com/new.mp4")
+        val keptExisting = result2.mergeOnto(merged1, forceRefresh = false)
+        assertEquals("https://www.youtube.com/watch?v=AbCdEfGhIjK", keptExisting.videoPreviewUrl)
+        val replaced = result2.mergeOnto(merged1, forceRefresh = true)
+        assertEquals("https://cdn.example.com/new.mp4", replaced.videoPreviewUrl)
+        assertEquals("file:///custom/clip.mp4", replaced.videoUriOverride)
     }
 }

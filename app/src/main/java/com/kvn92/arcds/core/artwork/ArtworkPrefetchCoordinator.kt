@@ -163,6 +163,7 @@ object ArtworkPrefetchCoordinator {
                         .size(widthPx, heightPx)
                         .precision(Precision.INEXACT)
                         .allowRgb565(allowRgb565)
+                        .allowHardware(transformations.isEmpty())
                         .apply {
                             if (transformations.isNotEmpty()) {
                                 transformations(transformations)

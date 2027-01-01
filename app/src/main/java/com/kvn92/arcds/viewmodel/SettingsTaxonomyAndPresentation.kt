@@ -76,8 +76,9 @@ enum class SettingsRow(val title: String) {
     ROMM_SERVER("RomM Server & Login"),
     RETRO_ACHIEVEMENTS("RetroAchievements Account"),
 
-    // 8. System (6 rows)
+    // 8. System (7 rows)
     PERFORMANCE_MODE("Performance Mode"),
+    ONBOARDING_WIZARD("Run Onboarding Setup"),
     PERMISSIONS_CHECKLIST("Permissions & Readiness"),
     EXPORT_BACKUP("Export Launcher Backup"),
     RESTORE_BACKUP("Restore Launcher Backup"),
@@ -278,6 +279,7 @@ enum class SettingsCategory(
                 title = "Performance & Readiness",
                 rows = listOf(
                     SettingsRow.PERFORMANCE_MODE,
+                    SettingsRow.ONBOARDING_WIZARD,
                     SettingsRow.PERMISSIONS_CHECKLIST
                 )
             ),
@@ -934,8 +936,8 @@ object SettingsPresentationBuilder {
             SettingsRow.SCRAPE_ARTWORK -> SettingsRowPresentation(
                 row = row,
                 title = row.title,
-                subtitle = state.artworkStatus.takeIf { it.isNotBlank() } ?: "Covers, heroes, logos & snaps",
-                bottomDescription = "Open the bulk artwork scraper (LaunchBox GamesDB, ScreenScraper, SteamGridDB & Libretro) for all 3D box faces and info.",
+                subtitle = state.artworkStatus.takeIf { it.isNotBlank() } ?: "Covers, 3D boxes, logos & video previews",
+                bottomDescription = "Open the bulk artwork scraper (LaunchBox GamesDB, ScreenScraper, SteamGridDB & Libretro) for all 3D box faces, video previews, and info.",
                 iconKey = SettingsRowIconKey.ARTWORK,
                 control = SettingsControlKind.ModalOrAction(
                     badgeLabel = if (state.isScrapingArtwork) state.artworkStatus else "Open Queue",
@@ -945,8 +947,8 @@ object SettingsPresentationBuilder {
             SettingsRow.LAUNCHBOX_SCRAPER_OPTIONS -> SettingsRowPresentation(
                 row = row,
                 title = row.title,
-                subtitle = "${prefs.launchBoxScraperConfig.providerOrder.label} • ${prefs.launchBoxScraperConfig.enabledMediaCount}/11 media",
-                bottomDescription = "Configure zero-key LaunchBox GamesDB sync, provider & region priority, full-wrap auto-slicing, and every 3D box & media toggle.",
+                subtitle = "${prefs.launchBoxScraperConfig.providerOrder.label} • ${prefs.launchBoxScraperConfig.enabledMediaCount}/12 media",
+                bottomDescription = "Configure zero-key LaunchBox GamesDB sync, provider & region priority, full-wrap auto-slicing, video previews, and every 3D box & media toggle.",
                 iconKey = SettingsRowIconKey.ARTWORK,
                 control = SettingsControlKind.ModalOrAction(
                     badgeLabel = if (prefs.launchBoxIndexedGamesCount > 0) "${prefs.launchBoxIndexedGamesCount} IDs" else "Configure",
@@ -1103,6 +1105,17 @@ object SettingsPresentationBuilder {
                     control = SettingsControlKind.Stepper(valueLabel)
                 )
             }
+            SettingsRow.ONBOARDING_WIZARD -> SettingsRowPresentation(
+                row = row,
+                title = row.title,
+                subtitle = "Controls, display mode, theme & media",
+                bottomDescription = "Replay the 7-step ArcDS console setup wizard to switch Dual-Screen vs Single-Screen mode, pick controls, check permissions, scan ROMs, and configure video previews.",
+                iconKey = SettingsRowIconKey.AUTO_AWESOME,
+                control = SettingsControlKind.ModalOrAction(
+                    badgeLabel = "7 Steps",
+                    isHighlighted = !prefs.onboardingCompleted
+                )
+            )
             SettingsRow.PERMISSIONS_CHECKLIST -> {
                 val granted = state.permissionsReadiness.grantedCount
                 val total = state.permissionsReadiness.totalCount

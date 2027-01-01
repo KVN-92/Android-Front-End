@@ -299,6 +299,30 @@ class LibraryViewModel(
             }
         }
 
+        viewModelScope.launch {
+            var wasRunning = false
+            var lastUpdatedCount = 0
+            artworkScraper.queueState.collect { queue ->
+                val finishedRun = wasRunning && !queue.isRunning
+                val updatedMore = queue.updated > lastUpdatedCount
+                wasRunning = queue.isRunning
+                lastUpdatedCount = queue.updated
+                if (finishedRun || updatedMore) {
+                    detailHydrationCache.clear()
+                    val state = _uiState.value
+                    val focusedGameId = when {
+                        state.isInDetailView -> state.gamesInConsole.getOrNull(state.focusedIndex)?.id
+                        state.landingSection == LibraryLandingSection.CONTINUE_PLAYING ->
+                            state.continuePlayingGames.getOrNull(state.focusedContinueIndex)?.id
+                        else -> null
+                    }
+                    if (focusedGameId != null) {
+                        scheduleHydrateFocusedGame(focusedGameId)
+                    }
+                }
+            }
+        }
+
         shizukuController?.let { controller ->
             viewModelScope.launch {
                 combine(
@@ -2916,6 +2940,17 @@ class LibraryViewModel(
         coordinator.postMessage("Looking up artwork & details for ${game.displayTitle}...")
         viewModelScope.launch {
             val fullGame = withContext(Dispatchers.IO) { gameDao.getById(game.id)?.toModel() } ?: game
+            val cfg = _uiState.value.launchBoxConfig
+            val indexer = artworkScraper.launchBoxIndexer
+            if (indexer != null && cfg.autoSyncCatalog &&
+                (!indexer.hasShard(fullGame.consoleId) || (cfg.videoPreview && !indexer.isSchemaCurrent()))
+            ) {
+                coordinator.postMessage("Syncing LaunchBox catalog for ${fullGame.consoleId.uppercase()}...")
+                artworkScraper.syncLaunchBoxCatalog(
+                    targetConsoleIds = setOf(fullGame.consoleId),
+                    reportToQueueState = true
+                )
+            }
             val res = artworkScraper.syncExtendedArtworkForGame(fullGame, forceRefresh = false)
             val merged = res.mergeOnto(fullGame)
             val changed = merged != fullGame
@@ -2945,14 +2980,16 @@ class LibraryViewModel(
                     launchboxDbId = merged.launchboxDbId
                 )
                 detailHydrationCache.invalidate(fullGame.id)
+                scheduleHydrateFocusedGame(fullGame.id)
                 val hasAny = merged.boxArtUrl != null || merged.heroArtUrl != null ||
                     merged.clearLogoUrl != null || merged.screenshotUrl != null ||
+                    merged.videoPreviewUrl != null ||
                     merged.developer != null || merged.genre != null || merged.rating != null
                 coordinator.postMessage(
                     if (hasAny) "Saved artwork & details for ${fullGame.displayTitle}."
                     else "No artwork found for ${fullGame.displayTitle}."
                 )
-            } else if (res.boxArtUrl != null || res.heroArtUrl != null || res.screenshotUrl != null) {
+            } else if (res.boxArtUrl != null || res.heroArtUrl != null || res.screenshotUrl != null || res.videoPreviewUrl != null) {
                 coordinator.postMessage("Artwork and details are already saved for ${fullGame.displayTitle}.")
             } else {
                 coordinator.postMessage("No artwork found for ${fullGame.displayTitle}.")
@@ -3086,7 +3123,7 @@ class LibraryViewModel(
                 genre = fullGame.genre,
                 players = fullGame.players,
                 rating = fullGame.rating,
-                videoPreviewUrl = fullGame.videoPreviewUrl,
+                videoPreviewUrl = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.VIDEO_PREVIEW) localUri else fullGame.videoPreviewUrl,
                 metacriticScore = fullGame.metacriticScore,
                 box3dArtUrl = if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BOX_3D) localUri else fullGame.box3dArtUrl,
                 spineArtUrl = nextSpine,
@@ -3098,6 +3135,7 @@ class LibraryViewModel(
                 launchboxDbId = dbId
             )
             detailHydrationCache.invalidate(fullGame.id)
+            scheduleHydrateFocusedGame(fullGame.id)
             coordinator.postMessage("Saved ${slot.label} for ${fullGame.displayTitle}.")
         }
     }
@@ -3137,6 +3175,7 @@ class LibraryViewModel(
             val shot = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.SCREENSHOT, resolved.screenshotUrl, fullGame.screenshotUrl)
             val titleShot = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.TITLE_SCREEN, resolved.titleScreenUrl, fullGame.titleScreenUrl)
             val banner = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.BANNER, resolved.bannerUrl, fullGame.bannerArtUrl)
+            val videoPreview = grab(com.kvn92.arcds.data.model.LaunchBoxMediaSlot.VIDEO_PREVIEW, resolved.videoPreviewUrl, fullGame.videoPreviewUrl)
 
             val cfg = _uiState.value.launchBoxConfig
             gameDao.updateScrapedArtworkAndMetadata(
@@ -3152,7 +3191,7 @@ class LibraryViewModel(
                 genre = if (cfg.richTextMetadata) resolved.genre ?: fullGame.genre else fullGame.genre,
                 players = if (cfg.richTextMetadata) resolved.players ?: fullGame.players else fullGame.players,
                 rating = if (cfg.richTextMetadata) resolved.rating ?: fullGame.rating else fullGame.rating,
-                videoPreviewUrl = fullGame.videoPreviewUrl,
+                videoPreviewUrl = videoPreview,
                 metacriticScore = fullGame.metacriticScore,
                 box3dArtUrl = box3d,
                 spineArtUrl = boxSpine,
@@ -3164,6 +3203,7 @@ class LibraryViewModel(
                 launchboxDbId = resolved.databaseId
             )
             detailHydrationCache.invalidate(fullGame.id)
+            scheduleHydrateFocusedGame(fullGame.id)
             dismissLaunchBoxMediaPicker()
             coordinator.postMessage("Applied LaunchBox media pack for ${fullGame.displayTitle}.")
         }
@@ -4277,6 +4317,27 @@ class LibraryViewModel(
             delay(70L)
             val full = withContext(Dispatchers.IO) { gameDao.getById(gameId)?.toModel() } ?: return@launch
             detailHydrationCache.put(full)
+            _uiState.update { current ->
+                val nextGames = if (current.gamesInConsole.any { it.id == gameId }) {
+                    current.gamesInConsole.map { item ->
+                        if (item.id == gameId) LargeLibraryRamOptimizer.mergeHydratedDetail(item, full) else item
+                    }
+                } else {
+                    current.gamesInConsole
+                }
+                val nextContinue = if (current.continuePlayingGames.any { it.id == gameId }) {
+                    current.continuePlayingGames.map { item ->
+                        if (item.id == gameId) LargeLibraryRamOptimizer.mergeHydratedDetail(item, full) else item
+                    }
+                } else {
+                    current.continuePlayingGames
+                }
+                if (nextGames === current.gamesInConsole && nextContinue === current.continuePlayingGames) {
+                    current
+                } else {
+                    current.copy(gamesInConsole = nextGames, continuePlayingGames = nextContinue)
+                }
+            }
             val state = _uiState.value
             val focusedGameId = when {
                 state.isInDetailView -> state.gamesInConsole.getOrNull(state.focusedIndex)?.id

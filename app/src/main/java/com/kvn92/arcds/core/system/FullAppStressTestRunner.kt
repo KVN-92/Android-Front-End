@@ -1329,6 +1329,14 @@ class FullAppStressTestRunner(
         val peakGraphicsMb = snapshotSamples.maxOfOrNull { it.graphicsMemoryMb } ?: 0f
         val syncSamples = snapshotSamples.filter { it.measuredFrames > 0 && it.avgSyncUploadMs > 0f }
         val avgSyncUploadMs = if (syncSamples.isEmpty()) 0f else syncSamples.map { it.avgSyncUploadMs }.average().toFloat()
+        val uiDrawSamples = snapshotSamples.filter { it.measuredFrames > 0 }.map {
+            (it.avgInputMs + it.avgAnimMs + it.avgLayoutMeasureMs + it.avgDrawMs).coerceAtLeast(0f)
+        }.filter { it > 0f }
+        val avgUiDrawMs = if (uiDrawSamples.isEmpty()) 0f else uiDrawSamples.average().toFloat()
+        val rtSamples = snapshotSamples.filter { it.measuredFrames > 0 }.map {
+            (it.avgCommandIssueMs + it.avgSwapBuffersMs).coerceAtLeast(0f)
+        }.filter { it > 0f }
+        val avgRenderThreadMs = if (rtSamples.isEmpty()) 0f else rtSamples.average().toFloat()
 
         val peakJavaHeapMb = snapshotSamples.maxOfOrNull { it.javaHeapUsedMb } ?: 0f
         val peakJavaHeapPercent = snapshotSamples.maxOfOrNull { it.javaHeapPercent } ?: 0f
@@ -1374,7 +1382,9 @@ class FullAppStressTestRunner(
             peakJavaHeapMb = peakJavaHeapMb,
             peakJavaHeapPercent = peakJavaHeapPercent,
             peakNativeHeapMb = peakNativeHeapMb,
-            peakCoilCacheMb = peakCoilCacheMb
+            peakCoilCacheMb = peakCoilCacheMb,
+            avgUiDrawMs = avgUiDrawMs,
+            avgRenderThreadMs = avgRenderThreadMs
         )
         _uiState.update { it.copy(completedPhases = it.completedPhases + result) }
         return result
@@ -1460,6 +1470,21 @@ class FullAppStressTestRunner(
         val worstFrameMs = evaluated.maxOfOrNull { it.worstFrameMs } ?: 0f
         val peakRamMb = max(baselineRamMb, evaluated.maxOfOrNull { it.peakRamMb } ?: baselineRamMb)
         val finalRamMb = performanceTelemetryRecorder.snapshot.value.latest?.totalPssMb ?: peakRamMb
+        val activeGpuOffloadFeatures = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            listOf(
+                "AGSL Backdrops",
+                "AGSL Card Lighting",
+                "GPU 3D Relief",
+                "GPU Logo Outlines",
+                "HW Bitmaps",
+                "Cached Reflections"
+            )
+        } else {
+            listOf(
+                "Cached Reflections",
+                "Unit Brushes"
+            )
+        }
         val resourceAudit = FullAppStressScoring.buildResourceAudit(
             phases = phases,
             baselineRamMb = baselineRamMb,
@@ -1468,7 +1493,8 @@ class FullAppStressTestRunner(
             cpuCores = tracker.cpuCores,
             displayRefreshHz = tracker.displayRefreshHz,
             deviceTotalRamMb = tracker.deviceTotalRamMb,
-            minAvailRamMb = tracker.resolvedMinAvailRamMb()
+            minAvailRamMb = tracker.resolvedMinAvailRamMb(),
+            activeGpuOffloadFeatures = activeGpuOffloadFeatures
         )
         val (overallScore, letterGrade) = FullAppStressScoring.computeOverallScoreAndGrade(
             phases = phases,
@@ -1523,6 +1549,14 @@ class FullAppStressTestRunner(
                 }
             }
             val auditObj = obj.optJSONObject("resourceAudit")
+            val offloadArr = auditObj?.optJSONArray("activeGpuOffloadFeatures")
+            val offloadFeatures = buildList {
+                if (offloadArr != null) {
+                    for (i in 0 until offloadArr.length()) {
+                        offloadArr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                    }
+                }
+            }
             val resourceAudit = com.kvn92.arcds.data.model.StressResourceAudit(
                 avgCpuCorePercent = auditObj?.optDouble("avgCpuCorePercent", 0.0)?.toFloat() ?: 0f,
                 peakCpuCorePercent = auditObj?.optDouble("peakCpuCorePercent", 0.0)?.toFloat() ?: 0f,
@@ -1547,7 +1581,13 @@ class FullAppStressTestRunner(
                 peakNativeHeapMb = auditObj?.optDouble("peakNativeHeapMb", 0.0)?.toFloat() ?: 0f,
                 peakCoilCacheMb = auditObj?.optDouble("peakCoilCacheMb", 0.0)?.toFloat() ?: 0f,
                 deviceTotalRamMb = auditObj?.optDouble("deviceTotalRamMb", 0.0)?.toFloat() ?: 0f,
-                minAvailRamMb = auditObj?.optDouble("minAvailRamMb", 0.0)?.toFloat() ?: 0f
+                minAvailRamMb = auditObj?.optDouble("minAvailRamMb", 0.0)?.toFloat() ?: 0f,
+                avgUiDrawMs = auditObj?.optDouble("avgUiDrawMs", 0.0)?.toFloat() ?: 0f,
+                peakUiDrawMs = auditObj?.optDouble("peakUiDrawMs", 0.0)?.toFloat() ?: 0f,
+                avgRenderThreadMs = auditObj?.optDouble("avgRenderThreadMs", 0.0)?.toFloat() ?: 0f,
+                gpuOffloadSharePercent = auditObj?.optDouble("gpuOffloadSharePercent", 0.0)?.toFloat() ?: 0f,
+                bottleneckClassification = auditObj?.optString("bottleneckClassification", "Balanced") ?: "Balanced",
+                activeGpuOffloadFeatures = offloadFeatures
             )
             FullAppStressReport(
                 completedAtEpochMs = obj.optLong("completedAtEpochMs", 0L),
@@ -1627,6 +1667,14 @@ class FullAppStressTestRunner(
                     put("minAvailRamMb", audit.minAvailRamMb.toDouble())
                     put("ramStatus", audit.ramStatus.name)
                     put("heaviestRamPhase", audit.heaviestRamPhase?.name ?: "")
+                    put("avgUiDrawMs", audit.avgUiDrawMs.toDouble())
+                    put("peakUiDrawMs", audit.peakUiDrawMs.toDouble())
+                    put("avgRenderThreadMs", audit.avgRenderThreadMs.toDouble())
+                    put("gpuOffloadSharePercent", audit.gpuOffloadSharePercent.toDouble())
+                    put("bottleneckClassification", audit.bottleneckClassification)
+                    val offloadJsonArr = JSONArray()
+                    audit.activeGpuOffloadFeatures.forEach { offloadJsonArr.put(it) }
+                    put("activeGpuOffloadFeatures", offloadJsonArr)
                     val hintsArr = JSONArray()
                     audit.optimizationHints.forEach { hintsArr.put(it) }
                     put("optimizationHints", hintsArr)
@@ -1656,6 +1704,7 @@ class FullAppStressTestRunner(
             appendLine("ramBaselineMb=${report.baselineRamMb.toInt()} ramPeakMb=${report.peakRamMb.toInt()} ramFinalMb=${report.finalRamMb.toInt()} leakSuspected=${report.leakSuspected}")
             appendLine("CPU [${audit.cpuStatus.label}]: avg=${String.format(Locale.US, "%.1f", audit.avgCpuCorePercent)}% peak=${String.format(Locale.US, "%.1f", audit.peakCpuCorePercent)}% (1-core) | totalAvg=${String.format(Locale.US, "%.1f", audit.avgCpuTotalCapacityPercent)}% (${audit.cpuCores} cores) peakThreads=${audit.peakThreadCount} hotspot=${audit.heaviestCpuPhase?.shortLabel ?: "N/A"}")
             appendLine("GPU [${audit.gpuStatus.label}]: avg=${String.format(Locale.US, "%.2f", audit.avgGpuMs)}ms peak=${String.format(Locale.US, "%.2f", audit.peakGpuMs)}ms budget=${String.format(Locale.US, "%.0f", audit.avgGpuBudgetPercent)}%@${audit.displayRefreshHz.toInt()}Hz | vramAvg=${audit.avgGraphicsMb.toInt()}MB vramPeak=${audit.peakGraphicsMb.toInt()}MB syncAvg=${String.format(Locale.US, "%.2f", audit.avgSyncUploadMs)}ms hotspot=${audit.heaviestGpuPhase?.shortLabel ?: "N/A"}")
+            appendLine("PIPELINE [${audit.bottleneckClassification}]: uiAvg=${String.format(Locale.US, "%.2f", audit.avgUiDrawMs)}ms uiPeak=${String.format(Locale.US, "%.2f", audit.peakUiDrawMs)}ms syncAvg=${String.format(Locale.US, "%.2f", audit.avgSyncUploadMs)}ms rtAvg=${String.format(Locale.US, "%.2f", audit.avgRenderThreadMs)}ms gpuShare=${String.format(Locale.US, "%.0f", audit.gpuOffloadSharePercent)}% offloads=[${audit.activeGpuOffloadFeatures.joinToString(", ")}]")
             appendLine("RAM [${audit.ramStatus.label}]: pssPeak=${audit.peakRamMb.toInt()}MB/${audit.deviceTotalRamMb.toInt()}MB minAvail=${audit.minAvailRamMb.toInt()}MB | javaPeak=${audit.peakJavaHeapMb.toInt()}MB (${String.format(Locale.US, "%.0f", audit.peakJavaHeapPercent)}%) nativePeak=${audit.peakNativeHeapMb.toInt()}MB coilPeak=${audit.peakCoilCacheMb.toInt()}MB hotspot=${audit.heaviestRamPhase?.shortLabel ?: "N/A"}")
             appendLine("leakAudit=${report.leakCheckSummary}")
             appendLine("safetyBlocksTriggered=${report.safetyBlocksTriggered} issues=${report.issues.size}")

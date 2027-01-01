@@ -1085,6 +1085,75 @@ class AppContainer(context: Context) {
             }
         }
 
+        sessionCoordinator.isOnboardingAuthModalOpenProvider = {
+            val s = settingsViewModel.uiState.value
+            s.showRommDialog || s.showRaDialog
+        }
+        sessionCoordinator.onboardingAuthModalCommandHandler = { cmd ->
+            settingsViewModel.dispatchOnboardingSubPageCommand(cmd)
+        }
+        sessionCoordinator.onboardingAuthModalBackHandler = {
+            settingsViewModel.dismissOnboardingAuthModal()
+        }
+
+        appScope.launch {
+            sessionCoordinator.onboardingFinishedEvents.collect { event ->
+                preferencesDataSource.setOnboardingCompleted(true)
+                if (!event.skipped && event.autoScrapeOnFinish) {
+                    val hasRomFolder = !settingsViewModel.uiState.value.preferences.romRootFolderUri.isNullOrBlank()
+                    val hasGames = libraryViewModel.uiState.value.gamesInConsole.isNotEmpty() ||
+                        libraryViewModel.uiState.value.consoles.isNotEmpty()
+                    if (hasRomFolder) {
+                        if (!hasGames) {
+                            settingsViewModel.scanRomFolder()
+                        } else if (!settingsViewModel.uiState.value.scrapeQueueState.isRunning) {
+                            settingsViewModel.startScrapeQueue(com.kvn92.arcds.data.model.ScrapeQueueMode.MISSING_ONLY)
+                        }
+                    }
+                }
+            }
+        }
+
+        appScope.launch {
+            sessionCoordinator.onboardingActionRequests.collect { action ->
+                when (action) {
+                    is com.kvn92.arcds.data.model.OnboardingAction.RequestPermission ->
+                        sessionCoordinator.requestPermissionAction(action.id)
+                    com.kvn92.arcds.data.model.OnboardingAction.RequestShizukuAutoGrant ->
+                        settingsViewModel.autoGrantPermissionsViaShizuku()
+                    com.kvn92.arcds.data.model.OnboardingAction.PickPrimaryRomFolder ->
+                        settingsViewModel.pickPrimaryRomFolder()
+                    com.kvn92.arcds.data.model.OnboardingAction.PickSecondaryRomFolder ->
+                        settingsViewModel.pickSecondaryRomFolder()
+                    com.kvn92.arcds.data.model.OnboardingAction.ScanRomFolder ->
+                        settingsViewModel.scanRomFolder()
+                    com.kvn92.arcds.data.model.OnboardingAction.OpenRommLogin ->
+                        settingsViewModel.openRommDialogFromOnboarding()
+                    com.kvn92.arcds.data.model.OnboardingAction.OpenRaLogin ->
+                        settingsViewModel.openRaDialogFromOnboarding()
+                }
+            }
+        }
+
+        appScope.launch {
+            sessionCoordinator.onboardingStepDeltaRequests.collect { (step, rowAndForward) ->
+                settingsViewModel.handleOnboardingStepDelta(
+                    step = step,
+                    rowIndex = rowAndForward.first,
+                    forward = rowAndForward.second
+                )
+            }
+        }
+
+        appScope.launch {
+            sessionCoordinator.onboardingRowConfirmRequests.collect { (step, rowIndex) ->
+                settingsViewModel.handleOnboardingRowConfirm(
+                    step = step,
+                    rowIndex = rowIndex
+                )
+            }
+        }
+
         sessionCoordinator.setCanOpenCompanionAppDrawer {
             val mode = companionViewModel.uiState.value.surfaceMode
             mode == com.kvn92.arcds.data.model.CompanionSurfaceMode.BROWSING_HUB ||
@@ -1218,8 +1287,16 @@ class AppContainer(context: Context) {
 
         appScope.launch {
             val prefs = preferencesDataSource.preferencesFlow.first()
-            if (!prefs.permissionsSetupCompleted) {
-                sessionCoordinator.openPermissionsChecklist(firstRun = true)
+            if (!prefs.onboardingCompleted) {
+                val hasSecondary = dualScreenEngine.state.value.hasSecondaryDisplay
+                sessionCoordinator.openOnboardingWizard(
+                    firstRun = true,
+                    initialFocusedDisplayChoice = if (hasSecondary) {
+                        com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.DISPLAY_DUAL_INDEX
+                    } else {
+                        com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.DISPLAY_SINGLE_INDEX
+                    }
+                )
             }
             val versionAdvanced = prefs.lastSeenVersionCode > 0 && (
                 prefs.lastSeenVersionCode < BuildConfig.VERSION_CODE ||

@@ -66,6 +66,16 @@ object CardSurfaceLightingMath {
     const val MAX_CREASE_SHADE_ALPHA = 0.34f
     const val MAX_TILT_REFERENCE_DEG = 50f
 
+    val WARM_STAGE_WHITE = Color(0xFFFFF4E6)
+    const val STAGE_ACCENT_MIX_CARD_SPOT = 0.60f
+    const val STAGE_ACCENT_MIX_SHEEN = 0.58f
+    const val STAGE_ACCENT_MIX_BEAM = 0.58f
+    const val STAGE_ACCENT_MIX_POOL = 0.62f
+    const val STAGE_ACCENT_MIX_RIM = 0.55f
+
+    fun computeStageLightTint(accent: Color, accentWeight: Float): Color =
+        lerp(WARM_STAGE_WHITE, accent, accentWeight.coerceIn(0f, 1f))
+
     fun sampleFor(
         offset: Float,
         tiltAngleDeg: Float,
@@ -87,10 +97,10 @@ object CardSurfaceLightingMath {
         val spillFocus = spillRaw * spillRaw * (3f - 2f * spillRaw)
 
         val spotPower = if (isLightTheme) 0f else focusSpotlightIntensity.coerceIn(0f, 1f)
-        val peakSpot = if (isLightTheme) 0f else 0.16f
+        val peakSpot = if (isLightTheme) 0f else 0.105f
         val centerSpot = peakSpot * centerFocus
-        val neighborSpill = if (isLightTheme) 0f else 0.095f * spillFocus * (1f - centerFocus)
-        val spotlightAlpha = ((centerSpot + neighborSpill) * spotPower).coerceIn(0f, 0.18f)
+        val neighborSpill = if (isLightTheme) 0f else 0.068f * spillFocus * (1f - centerFocus)
+        val spotlightAlpha = ((centerSpot + neighborSpill) * spotPower).coerceIn(0f, 0.125f)
 
         val spotCenterX: Float
         val spotCenterY: Float
@@ -118,12 +128,12 @@ object CardSurfaceLightingMath {
         }
         val sheenScale = if (isLightTheme) 0.85f else 1f
         // Gate specular sheen strictly under the active spotlight so shadowed wings (±2..±4) get zero grey haze.
-        val sheenAlpha = ((0.10f * centerFocus + 0.08f * spillFocus * normTilt) * spotPower * sheenScale)
-            .coerceIn(0f, 0.18f)
+        val sheenAlpha = ((0.065f * centerFocus + 0.055f * spillFocus * normTilt) * spotPower * sheenScale)
+            .coerceIn(0f, 0.12f)
 
         val rimScale = if (isLightTheme) 0.80f else 1f
-        val rimEdgeAlpha = ((0.06f + 0.36f * centerFocus * spotPower + 0.08f * spillFocus * normTilt * spotPower) * rimScale)
-            .coerceIn(0f, 0.48f)
+        val rimEdgeAlpha = ((0.06f + 0.34f * centerFocus * spotPower + 0.08f * spillFocus * normTilt * spotPower) * rimScale)
+            .coerceIn(0f, 0.44f)
 
         val creaseShadeAlpha = ((0.08f + 0.24f * normTilt) * (0.55f + 0.45f * (1f - focus)))
             .coerceIn(0f, MAX_CREASE_SHADE_ALPHA)
@@ -341,8 +351,9 @@ private const val CARD_SURFACE_LIGHTING_AGSL = """
         float darkAlpha = clamp(shadeCombined + crease * (1.0 - shadeCombined * 0.45), 0.0, 0.95);
         float lightScale = uIsLight > 0.5 ? 0.88 : 1.0;
         float lightShadowAtten = 1.0 - darkAlpha * 0.88;
-        float lightAlpha = clamp((spot + sheen) * lightScale * lightShadowAtten, 0.0, 0.44);
-        float3 lightCol = mix(float3(1.0), uAccent, 0.25);
+        float lightAlpha = clamp((spot + sheen) * lightScale * lightShadowAtten, 0.0, 0.26);
+        float3 warmWhite = float3(1.0, 0.957, 0.902);
+        float3 lightCol = mix(warmWhite, uAccent, 0.60);
         float3 darkCol = uDimColor;
 
         float3 outRgb = lightCol * lightAlpha + darkCol * darkAlpha * (1.0 - lightAlpha);
@@ -426,7 +437,8 @@ class CardSurfaceLightingRenderer internal constructor(
     private val agslBackend: Any?
 ) {
     private val shadowInk = if (isLightTheme) Color(0xFF0F172A) else Color.Black
-    private val spotColor = lerp(Color.White, accent, 0.25f)
+    private val spotColor = CardSurfaceLightingMath.computeStageLightTint(accent, CardSurfaceLightingMath.STAGE_ACCENT_MIX_CARD_SPOT)
+    private val sheenTint = CardSurfaceLightingMath.computeStageLightTint(accent, CardSurfaceLightingMath.STAGE_ACCENT_MIX_SHEEN)
     private val unitSpotlightBrush = Brush.radialGradient(
         colorStops = arrayOf(
             0.0f to spotColor,
@@ -458,9 +470,9 @@ class CardSurfaceLightingRenderer internal constructor(
     private val unitSheenBrushHorizontal = Brush.linearGradient(
         colorStops = arrayOf(
             0.00f to Color.Transparent,
-            0.40f to Color.White.copy(alpha = 0.24f),
-            0.50f to Color.White,
-            0.60f to Color.White.copy(alpha = 0.24f),
+            0.40f to sheenTint.copy(alpha = 0.24f),
+            0.50f to sheenTint,
+            0.60f to sheenTint.copy(alpha = 0.24f),
             1.00f to Color.Transparent
         ),
         start = Offset(-0.48f, -0.18f),
@@ -469,9 +481,9 @@ class CardSurfaceLightingRenderer internal constructor(
     private val unitSheenBrushVertical = Brush.linearGradient(
         colorStops = arrayOf(
             0.00f to Color.Transparent,
-            0.40f to Color.White.copy(alpha = 0.24f),
-            0.50f to Color.White,
-            0.60f to Color.White.copy(alpha = 0.24f),
+            0.40f to sheenTint.copy(alpha = 0.24f),
+            0.50f to sheenTint,
+            0.60f to sheenTint.copy(alpha = 0.24f),
             1.00f to Color.Transparent
         ),
         start = Offset(-0.18f, -0.48f),
@@ -564,8 +576,8 @@ class CardSurfaceLightingRenderer internal constructor(
         val dpVal = 1.0f + idx * 0.25f
         Stroke(width = (dpVal * (bevelStrokePx / 1.0f)).coerceAtLeast(1f))
     }
-    private val rimHighlightColor = lerp(Color.White, accent, 0.22f)
-    private val lightRimTint = lerp(Color.White, accent, 0.14f)
+    private val rimHighlightColor = CardSurfaceLightingMath.computeStageLightTint(accent, CardSurfaceLightingMath.STAGE_ACCENT_MIX_RIM)
+    private val lightRimTint = CardSurfaceLightingMath.computeStageLightTint(accent, 0.45f)
 
     /**
      * Layer 1: Draws tight contact shadow + diffused directional cast penumbra leaning away from light.
@@ -856,9 +868,9 @@ class CardSurfaceLightingRenderer internal constructor(
                 }
             }
             // Crisp specular top crest across center & tilted cards catching overhead stage beam
-            val topCrestAlpha = (sample.rimEdgeAlpha * (0.55f + 0.60f * focusWeight)).coerceIn(0f, 0.62f)
+            val topCrestAlpha = (sample.rimEdgeAlpha * (0.48f + 0.50f * focusWeight)).coerceIn(0f, 0.42f)
             scope.drawLine(
-                color = Color.White.copy(alpha = topCrestAlpha),
+                color = rimHighlightColor.copy(alpha = topCrestAlpha),
                 start = Offset(lipInset, rimOffset),
                 end = Offset(w - lipInset, rimOffset),
                 strokeWidth = rimLineStrokePx * (0.9f + 0.7f * focusWeight)
@@ -943,7 +955,7 @@ class CardSurfaceLightingRenderer internal constructor(
                     brush = unitSpotlightBrush,
                     radius = 1f,
                     center = Offset.Zero,
-                    alpha = 0.20f * lit
+                    alpha = 0.18f * lit
                 )
             }
         }
@@ -1070,8 +1082,8 @@ private const val STAGE_SPOTLIGHT_BEAM_AGSL = """
         }
         float2 p = fragCoord;
         float intensity = clamp(uIntensity, 0.0, 1.0);
-        float beamPeak = uIsLight > 0.5 ? 0.20 : 0.36;
-        float poolPeak = uIsLight > 0.5 ? 0.28 : 0.50;
+        float beamPeak = uIsLight > 0.5 ? 0.16 : 0.26;
+        float poolPeak = uIsLight > 0.5 ? 0.22 : 0.38;
 
         // 1. Wide, smoothly feathered volumetric overhead theater cone (no sharp core hotspot)
         float sourceY = -uSize.y * 0.08;
@@ -1100,7 +1112,7 @@ private const val STAGE_SPOTLIGHT_BEAM_AGSL = """
             pool = exp(-dot(d, d) * 1.55) * (poolPeak * 0.72) * intensity;
         }
 
-        float totalAlpha = clamp(beam + pool - beam * pool, 0.0, 0.64);
+        float totalAlpha = clamp(beam + pool - beam * pool, 0.0, 0.48);
         return half4(half3(uTint * totalAlpha), half(totalAlpha));
     }
 """
@@ -1110,7 +1122,7 @@ private class AgslStageSpotlightBackend(
     accent: Color,
     isLightTheme: Boolean
 ) {
-    private val beamTint = lerp(Color.White, accent, 0.25f)
+    private val beamTint = CardSurfaceLightingMath.computeStageLightTint(accent, CardSurfaceLightingMath.STAGE_ACCENT_MIX_BEAM)
     private val isLightFlag = if (isLightTheme) 1f else 0f
 
     fun draw(
@@ -1155,8 +1167,8 @@ class StageSpotlightBackdropRenderer internal constructor(
     private val isLightTheme: Boolean,
     private val agslBackend: Any?
 ) {
-    private val beamTint = lerp(Color.White, accent, 0.25f)
-    private val poolTint = lerp(Color.White, accent, 0.28f)
+    private val beamTint = CardSurfaceLightingMath.computeStageLightTint(accent, CardSurfaceLightingMath.STAGE_ACCENT_MIX_BEAM)
+    private val poolTint = CardSurfaceLightingMath.computeStageLightTint(accent, CardSurfaceLightingMath.STAGE_ACCENT_MIX_POOL)
     private val unitBeamBrush = Brush.radialGradient(
         colorStops = arrayOf(
             0.00f to beamTint,
@@ -1198,8 +1210,8 @@ class StageSpotlightBackdropRenderer internal constructor(
         }
 
         // Zero-allocation multi-layer gradient fallback (API 29–32)
-        val beamAlpha = (if (isLightTheme) 0.20f else 0.36f) * safeIntensity
-        val poolAlpha = (if (isLightTheme) 0.28f else 0.50f) * safeIntensity
+        val beamAlpha = (if (isLightTheme) 0.16f else 0.26f) * safeIntensity
+        val poolAlpha = (if (isLightTheme) 0.22f else 0.38f) * safeIntensity
 
         // Soft wide upper-to-hero volumetric column
         scope.withTransform({

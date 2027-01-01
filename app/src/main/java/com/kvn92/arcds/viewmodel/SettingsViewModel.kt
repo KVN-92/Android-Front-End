@@ -439,6 +439,14 @@ class SettingsViewModel(
                         ids = readiness.items.map { it.id },
                         shizukuAutoGrantAvailable = shizukuSnap.isReady && !readiness.allGranted
                     )
+                    val curState = _uiState.value
+                    coordinator.updateOnboardingContext(
+                        hasSecondaryDisplayHardware = curState.displayState.hasSecondaryDisplay ||
+                            curState.displayState.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY,
+                        permissionIds = readiness.items.map { it.id },
+                        shizukuAutoGrantAvailable = shizukuSnap.isReady && !readiness.allGranted,
+                        hasRemovableSdCard = curState.storageState.hasRemovableSdCard
+                    )
                     if (coordinator.activeHub.value == LauncherHub.SETTINGS) {
                         publishCurrentFocus()
                     }
@@ -572,6 +580,13 @@ class SettingsViewModel(
                     coordinator.updateVisiblePermissions(
                         ids = readiness.items.map { it.id },
                         shizukuAutoGrantAvailable = current.shizukuStatus.isReady && !readiness.allGranted
+                    )
+                    coordinator.updateOnboardingContext(
+                        hasSecondaryDisplayHardware = data.display.hasSecondaryDisplay ||
+                            data.display.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY,
+                        permissionIds = readiness.items.map { it.id },
+                        shizukuAutoGrantAvailable = current.shizukuStatus.isReady && !readiness.allGranted,
+                        hasRemovableSdCard = current.storageState.hasRemovableSdCard
                     )
 
                     val visibleCats = SettingsCategory.visibleCategories(data.prefs)
@@ -2252,6 +2267,7 @@ class SettingsViewModel(
 
             // 8. System
             SettingsRow.PERFORMANCE_MODE -> cyclePerformanceMode(forward = true)
+            SettingsRow.ONBOARDING_WIZARD -> coordinator.openOnboardingWizard(firstRun = false)
             SettingsRow.PERMISSIONS_CHECKLIST -> coordinator.openPermissionsChecklist(firstRun = false)
             SettingsRow.EXPORT_BACKUP -> requestExportLauncherBackup()
             SettingsRow.RESTORE_BACKUP -> requestRestoreLauncherBackup()
@@ -3384,6 +3400,180 @@ class SettingsViewModel(
                 raLoginFailedSlots = emptySet(),
                 raLoginFocusSlot = null
             )
+        }
+    }
+
+    fun pickPrimaryRomFolder() {
+        _effects.tryEmit(
+            SettingsUiEffect.LaunchSafFolderPicker(
+                initialUri = StorageUriUtils.buildInitialDocumentUriForVolume("primary")
+            )
+        )
+    }
+
+    fun pickSecondaryRomFolder() {
+        val sdUuid = _uiState.value.storageState.primarySdCardVolumeUuid
+        if (sdUuid.isNullOrBlank()) {
+            haptics.boundaryThud()
+            coordinator.postMessage("No removable SD card detected.")
+        } else {
+            _effects.tryEmit(
+                SettingsUiEffect.LaunchSecondaryRomFolderPicker(
+                    initialUri = StorageUriUtils.buildInitialDocumentUriForVolume(sdUuid)
+                )
+            )
+        }
+    }
+
+    fun openRommDialogFromOnboarding() {
+        _uiState.update {
+            it.copy(
+                showRommDialog = true,
+                rommLoginBusy = false,
+                rommLoginError = null,
+                rommLoginFailedSlots = emptySet(),
+                rommLoginFocusSlot = null
+            )
+        }
+        haptics.confirm()
+    }
+
+    fun openRaDialogFromOnboarding() {
+        _uiState.update {
+            it.copy(
+                showRaDialog = true,
+                raLoginBusy = false,
+                raLoginError = null,
+                raLoginFailedSlots = emptySet(),
+                raLoginFocusSlot = null
+            )
+        }
+        haptics.confirm()
+    }
+
+    fun dismissOnboardingAuthModal(): Boolean {
+        val state = _uiState.value
+        return when {
+            state.showRommDialog -> {
+                dismissRommDialog()
+                haptics.back()
+                true
+            }
+            state.showRaDialog -> {
+                dismissRaDialog()
+                haptics.back()
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun dispatchOnboardingSubPageCommand(command: ControllerCommand): Boolean {
+        val state = _uiState.value
+        if (!state.showRommDialog && !state.showRaDialog) return false
+        if (state.showRommDialog && command == ControllerCommand.ACTION_X && state.storageState.hasRemovableSdCard) {
+            toggleRomDownloadTarget()
+            return true
+        }
+        val mapped = when (command) {
+            ControllerCommand.RIGHT_STICK_UP -> ControllerCommand.MOVE_UP
+            ControllerCommand.RIGHT_STICK_DOWN -> ControllerCommand.MOVE_DOWN
+            ControllerCommand.RIGHT_STICK_LEFT -> ControllerCommand.MOVE_LEFT
+            ControllerCommand.RIGHT_STICK_RIGHT -> ControllerCommand.MOVE_RIGHT
+            else -> command
+        }
+        _subPageCommands.tryEmit(mapped)
+        return true
+    }
+
+    fun stepBackgroundStyle(forward: Boolean) {
+        cycleAnimatedBackground(forward)
+    }
+
+    fun stepUiSoundPack(forward: Boolean) {
+        cycleUiSoundPack(forward)
+    }
+
+    fun setPrefer3dBoxArt(prefer: Boolean) {
+        viewModelScope.launch { preferencesDataSource.setPrefer3dBoxArt(prefer) }
+        haptics.tick()
+    }
+
+    fun setScrapeVideoPreviews(enabled: Boolean) {
+        val nextCfg = _uiState.value.preferences.launchBoxScraperConfig.copy(videoPreview = enabled)
+        viewModelScope.launch { preferencesDataSource.setLaunchBoxScraperConfig(nextCfg) }
+        haptics.tick()
+    }
+
+    fun handleOnboardingStepDelta(
+        step: com.kvn92.arcds.data.model.OnboardingStep,
+        rowIndex: Int,
+        forward: Boolean
+    ) {
+        val state = _uiState.value
+        when (step) {
+            com.kvn92.arcds.data.model.OnboardingStep.DISPLAY_TOPOLOGY -> {
+                val hasSecondary = state.displayState.hasSecondaryDisplay ||
+                    state.displayState.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY
+                if (hasSecondary && rowIndex == com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.DISPLAY_SWAP_INDEX) {
+                    toggleSwapDisplays()
+                }
+            }
+            com.kvn92.arcds.data.model.OnboardingStep.APPEARANCE_AMBIENCE -> when (rowIndex) {
+                com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.APPEARANCE_THEME_INDEX ->
+                    cycleThemePack(forward)
+                com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.APPEARANCE_BACKGROUND_INDEX ->
+                    stepBackgroundStyle(forward)
+                com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.APPEARANCE_MOTION_INDEX ->
+                    cycleBackgroundMotion(forward)
+                com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.APPEARANCE_SOUND_PACK_INDEX ->
+                    stepUiSoundPack(forward)
+                else -> Unit
+            }
+            com.kvn92.arcds.data.model.OnboardingStep.ARTWORK_MEDIA_SCRAPER -> when (rowIndex) {
+                com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.MEDIA_CONSOLE_VIEW_INDEX ->
+                    cycleConsoleViewMode(forward)
+                com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.MEDIA_GAME_VIEW_INDEX ->
+                    cycleGamesViewMode(forward)
+                com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.MEDIA_BOX_ART_INDEX ->
+                    togglePrefer3dBoxArt()
+                com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.MEDIA_VIDEO_PREVIEW_INDEX ->
+                    setScrapeVideoPreviews(!state.preferences.launchBoxScraperConfig.videoPreview)
+                else -> Unit
+            }
+            else -> Unit
+        }
+    }
+
+    fun handleOnboardingRowConfirm(
+        step: com.kvn92.arcds.data.model.OnboardingStep,
+        rowIndex: Int
+    ) {
+        val state = _uiState.value
+        when (step) {
+            com.kvn92.arcds.data.model.OnboardingStep.WELCOME_CONTROLS -> {
+                val preset = ControllerLayoutPreset.entries.getOrNull(rowIndex) ?: return
+                setControllerLayout(preset)
+            }
+            com.kvn92.arcds.data.model.OnboardingStep.DISPLAY_TOPOLOGY -> {
+                val hasSecondary = state.displayState.hasSecondaryDisplay ||
+                    state.displayState.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY
+                when (rowIndex) {
+                    com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.DISPLAY_DUAL_INDEX ->
+                        setScreenMode(ScreenModePreference.REAL_DUAL_DISPLAY)
+                    com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.DISPLAY_SINGLE_INDEX ->
+                        setScreenMode(ScreenModePreference.SINGLE_LANDSCAPE)
+                    com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.DISPLAY_AUTO_INDEX ->
+                        setScreenMode(ScreenModePreference.AUTO)
+                    com.kvn92.arcds.data.model.ConsoleOnboardingNavigator.DISPLAY_SWAP_INDEX ->
+                        if (hasSecondary) toggleSwapDisplays()
+                }
+            }
+            com.kvn92.arcds.data.model.OnboardingStep.APPEARANCE_AMBIENCE ->
+                handleOnboardingStepDelta(step, rowIndex, forward = true)
+            com.kvn92.arcds.data.model.OnboardingStep.ARTWORK_MEDIA_SCRAPER ->
+                handleOnboardingStepDelta(step, rowIndex, forward = true)
+            else -> Unit
         }
     }
 

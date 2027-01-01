@@ -672,6 +672,9 @@ private fun FullAppStressScorecardModal(
                 item(key = "resource_profile_row") {
                     ResourceProfileRow(audit = report.resourceAudit)
                 }
+                item(key = "pipeline_offload_card") {
+                    PipelineOffloadCard(audit = report.resourceAudit)
+                }
                 if (report.resourceAudit.optimizationHints.isNotEmpty()) {
                     item(key = "optimization_hints_card") {
                         OptimizationHintsCard(
@@ -863,13 +866,24 @@ private fun ResourceProfileRow(audit: StressResourceAudit) {
             } else {
                 String.format(Locale.US, "VRAM %.0f MB", audit.peakGraphicsMb)
             },
-            detailLine = String.format(
-                Locale.US,
-                "%.0f%%@%.0fHz • VRAM %.0f MB",
-                audit.avgGpuBudgetPercent,
-                audit.displayRefreshHz,
-                audit.peakGraphicsMb
-            ),
+            detailLine = if (audit.avgSyncUploadMs > 0f) {
+                String.format(
+                    Locale.US,
+                    "%.0f%%@%.0fHz • Sync %.1fms • %.0fMB",
+                    audit.avgGpuBudgetPercent,
+                    audit.displayRefreshHz,
+                    audit.avgSyncUploadMs,
+                    audit.peakGraphicsMb
+                )
+            } else {
+                String.format(
+                    Locale.US,
+                    "%.0f%%@%.0fHz • VRAM %.0f MB",
+                    audit.avgGpuBudgetPercent,
+                    audit.displayRefreshHz,
+                    audit.peakGraphicsMb
+                )
+            },
             hotspotLabel = "Hotspot: ${audit.heaviestGpuPhase?.shortLabel ?: "N/A"}",
             modifier = Modifier.weight(1f)
         )
@@ -887,6 +901,152 @@ private fun ResourceProfileRow(audit: StressResourceAudit) {
             hotspotLabel = "Hotspot: ${audit.heaviestRamPhase?.shortLabel ?: "N/A"}",
             modifier = Modifier.weight(1f)
         )
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun PipelineOffloadCard(audit: StressResourceAudit) {
+    val totalMs = (audit.avgUiDrawMs + audit.avgSyncUploadMs + audit.avgGpuMs).coerceAtLeast(0f)
+    val uiWeight = if (totalMs > 0.01f) (audit.avgUiDrawMs / totalMs).coerceIn(0f, 1f) else 0.34f
+    val syncWeight = if (totalMs > 0.01f) (audit.avgSyncUploadMs / totalMs).coerceIn(0f, 1f) else 0.16f
+    val gpuWeight = if (totalMs > 0.01f) (audit.avgGpuMs / totalMs).coerceIn(0f, 1f) else 0.50f
+    val badgeTint = if (audit.bottleneckClassification == "Balanced") {
+        LauncherColors.StatusGreen
+    } else {
+        LauncherColors.AccentAmber
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(StressCardSurface)
+            .border(0.85.dp, badgeTint.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag("stress_pipeline_offload_card"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "CPU vs. GPU PIPELINE BALANCE",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.6.sp
+                ),
+                color = Color(0xFFCBD5E1),
+                maxLines = 1
+            )
+            StatusPillBadge(text = audit.bottleneckClassification, tint = badgeTint)
+        }
+
+        // Horizontal ratio bar: CPU UI (cyan) / Sync-Upload (amber) / GPU Render (green)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0x331E293B))
+        ) {
+            if (uiWeight > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .weight(uiWeight)
+                        .fillMaxHeight()
+                        .background(LauncherColors.FocusCyan)
+                )
+            }
+            if (syncWeight > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .weight(syncWeight)
+                        .fillMaxHeight()
+                        .background(LauncherColors.AccentAmber)
+                )
+            }
+            if (gpuWeight > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .weight(gpuWeight)
+                        .fillMaxHeight()
+                        .background(LauncherColors.StatusGreen)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = String.format(Locale.US, "UI %.1fms", audit.avgUiDrawMs),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontSize = 9.5.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = LauncherColors.FocusCyan
+            )
+            Text(
+                text = String.format(Locale.US, "Sync %.1fms", audit.avgSyncUploadMs),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontSize = 9.5.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = LauncherColors.AccentAmber
+            )
+            Text(
+                text = String.format(
+                    Locale.US,
+                    "GPU %.1fms (%.0f%%)",
+                    audit.avgGpuMs,
+                    audit.gpuOffloadSharePercent
+                ),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontSize = 9.5.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = LauncherColors.StatusGreen
+            )
+        }
+
+        if (audit.activeGpuOffloadFeatures.isNotEmpty()) {
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                audit.activeGpuOffloadFeatures.forEach { feature ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(LauncherColors.FocusCyan.copy(alpha = 0.12f))
+                            .border(0.65.dp, LauncherColors.FocusCyan.copy(alpha = 0.38f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = feature,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = LauncherColors.FocusCyan,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

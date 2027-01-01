@@ -195,6 +195,7 @@ class UiPass1DesignAndPermissionsTest {
         )
 
         val encoded = LauncherBackupCodec.encode(payload)
+        assertFalse(encoded.contains("onboardingCompleted"))
         assertFalse(encoded.contains("permissionsSetupCompleted"))
         assertFalse(encoded.contains("bluetoothPermissionAsked"))
         assertFalse(encoded.contains("notificationsPermissionAsked"))

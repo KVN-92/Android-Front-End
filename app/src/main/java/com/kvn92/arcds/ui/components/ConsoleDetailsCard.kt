@@ -7,8 +7,11 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint as AndroidPaint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.RuntimeShader
 import android.os.Build
 import android.os.SystemClock
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -61,6 +64,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -480,8 +486,8 @@ object DetailsLogoSizing {
     const val PORTRAIT_CAROUSEL_WEIGHT: Float = 0.60f
     const val PORTRAIT_DETAILS_WEIGHT: Float = 0.40f
 
-    const val FULL_SCREEN_WIDTH_FRACTION: Float = 0.75f
-    const val FULL_SCREEN_TOP_ANCHOR_PADDING_DP: Float = 28f
+    const val FULL_SCREEN_WIDTH_FRACTION: Float = 0.94f
+    const val FULL_SCREEN_TOP_ANCHOR_PADDING_DP: Float = 10f
 
     const val METADATA_SEPARATOR: String = " • "
     const val MIN_SINGLE_LINE_META_FONT_SP: Float = 11.5f
@@ -492,7 +498,7 @@ object DetailsLogoSizing {
     const val FULL_SCREEN_COMPACT_SLOT_HEIGHT_DP: Float = 78f
 
     const val SINGLE_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 420f
-    const val FULL_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 860f
+    const val FULL_SCREEN_DETAILS_MAX_WIDTH_DP: Float = 1180f
 
     const val SINGLE_SCREEN_META_FONT_SP: Float = 16f
     const val SINGLE_SCREEN_COMPACT_META_FONT_SP: Float = 14.5f
@@ -762,6 +768,142 @@ internal class AlphaTrimAndOutlineTransformation(
     }
 }
 
+/**
+ * Pure-Kotlin policy toggling GPU AGSL logo contrast outlines on Android 13+ (API 33+)
+ * so trimmed console logos share a single RAM-cached bitmap across themes.
+ */
+object ConsoleLogoGpuOffloadPolicy {
+    fun shouldUseGpuOutline(sdkInt: Int): Boolean =
+        sdkInt >= Build.VERSION_CODES.TIRAMISU
+}
+
+@Immutable
+internal data class LogoGpuEffectSpec(
+    val outlineColorArgb: Int,
+    val foregroundTintArgb: Int? = null,
+    val applyDarkInkLift: Boolean = false
+)
+
+private const val LOGO_OUTLINE_AGSL = """
+    uniform shader uContent;
+    uniform float uRadiusPx;
+    uniform float4 uOutlineColor;
+    uniform float uUseTint;
+    uniform float3 uTintColor;
+    uniform float uApplyLift;
+
+    half4 main(float2 fragCoord) {
+        half4 fg = uContent.eval(fragCoord);
+
+        // 8-tap radial alpha dilation for thin anti-aliased contrast edge
+        float r = max(uRadiusPx, 1.0);
+        float d = r * 0.70710678;
+        float outlineA = 0.0;
+        outlineA = max(outlineA, float(uContent.eval(fragCoord + float2(r, 0.0)).a));
+        outlineA = max(outlineA, float(uContent.eval(fragCoord + float2(-r, 0.0)).a));
+        outlineA = max(outlineA, float(uContent.eval(fragCoord + float2(0.0, r)).a));
+        outlineA = max(outlineA, float(uContent.eval(fragCoord + float2(0.0, -r)).a));
+        outlineA = max(outlineA, float(uContent.eval(fragCoord + float2(d, d)).a));
+        outlineA = max(outlineA, float(uContent.eval(fragCoord + float2(-d, d)).a));
+        outlineA = max(outlineA, float(uContent.eval(fragCoord + float2(d, -d)).a));
+        outlineA = max(outlineA, float(uContent.eval(fragCoord + float2(-d, -d)).a));
+        float ea = clamp(outlineA * uOutlineColor.a, 0.0, 1.0);
+
+        float fa = float(fg.a);
+        float3 fgRgb = float3(fg.rgb);
+        if (fa > 0.004) {
+            if (uUseTint > 0.5) {
+                fgRgb = uTintColor * fa;
+            } else if (uApplyLift > 0.5) {
+                float3 unprem = fgRgb / fa;
+                float luma = dot(unprem, float3(0.213, 0.715, 0.072));
+                float3 sat = mix(float3(luma), unprem, 1.22);
+                float3 lifted = clamp(sat * 1.14 + float3(46.0 / 255.0), 0.0, 1.0);
+                fgRgb = lifted * fa;
+            }
+        }
+
+        float3 outRgb = fgRgb + (uOutlineColor.rgb * ea) * (1.0 - fa);
+        float outA = fa + ea * (1.0 - fa);
+        return half4(half3(clamp(outRgb, 0.0, 1.0)), half(clamp(outA, 0.0, 1.0)));
+    }
+"""
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal class LogoOutlineGpuEffectCache {
+    private val shader = runCatching { RuntimeShader(LOGO_OUTLINE_AGSL) }.getOrNull()
+    private var lastSpec: LogoGpuEffectSpec? = null
+    private var lastRadiusQ: Int = -1
+    private var cachedEffect: RenderEffect? = null
+
+    fun resolve(spec: LogoGpuEffectSpec?, radiusPx: Float): RenderEffect? {
+        if (spec == null) return null
+        val activeShader = shader ?: return null
+        val radiusQ = (radiusPx.coerceIn(1f, 6f) * 2f).roundToInt()
+        val existing = cachedEffect
+        if (existing != null && spec == lastSpec && radiusQ == lastRadiusQ) {
+            return existing
+        }
+        val oa = ((spec.outlineColorArgb ushr 24) and 0xFF).coerceIn(180, 255) / 255f
+        val or = ((spec.outlineColorArgb ushr 16) and 0xFF) / 255f
+        val og = ((spec.outlineColorArgb ushr 8) and 0xFF) / 255f
+        val ob = (spec.outlineColorArgb and 0xFF) / 255f
+        val useTint = spec.foregroundTintArgb != null
+        val tintArgb = spec.foregroundTintArgb ?: 0
+        val tr = ((tintArgb ushr 16) and 0xFF) / 255f
+        val tg = ((tintArgb ushr 8) and 0xFF) / 255f
+        val tb = (tintArgb and 0xFF) / 255f
+        val built = runCatching {
+            activeShader.setFloatUniform("uRadiusPx", radiusQ / 2f)
+            activeShader.setFloatUniform("uOutlineColor", or, og, ob, oa)
+            activeShader.setFloatUniform("uUseTint", if (useTint) 1f else 0f)
+            activeShader.setFloatUniform("uTintColor", tr, tg, tb)
+            activeShader.setFloatUniform("uApplyLift", if (spec.applyDarkInkLift) 1f else 0f)
+            AndroidRenderEffect.createRuntimeShaderEffect(activeShader, "uContent").asComposeRenderEffect()
+        }.getOrNull() ?: return null
+        lastSpec = spec
+        lastRadiusQ = radiusQ
+        cachedEffect = built
+        return built
+    }
+}
+
+internal fun resolveConsoleLogoGpuEffectSpec(
+    variant: ConsoleLogoVariant,
+    isFolderWordmark: Boolean,
+    hasCustomLogo: Boolean,
+    accent: Color,
+    consoleId: String?,
+    onLightSurface: Boolean = false,
+    themePack: com.kvn92.arcds.data.model.ConsoleThemePack =
+        if (onLightSurface) com.kvn92.arcds.data.model.ConsoleThemePack.LIGHT
+        else com.kvn92.arcds.data.model.ConsoleThemePack.DARK
+): LogoGpuEffectSpec? {
+    if (!ConsoleLogoGpuOffloadPolicy.shouldUseGpuOutline(Build.VERSION.SDK_INT)) return null
+    val spec = ConsoleBundledArtwork.resolveLogoRenderSpec(
+        variant = variant,
+        themePack = themePack,
+        consoleId = consoleId,
+        isFolderWordmark = isFolderWordmark,
+        hasCustomLogo = hasCustomLogo,
+        accent = accent,
+        onLightSurface = onLightSurface
+    )
+    return when (spec.outline) {
+        ConsoleBundledArtwork.LogoContrastOutline.NONE -> null
+        ConsoleBundledArtwork.LogoContrastOutline.THIN_BLACK -> LogoGpuEffectSpec(
+            outlineColorArgb = 0xEB0B0F19.toInt(),
+            foregroundTintArgb = spec.foregroundTintArgb,
+            applyDarkInkLift = spec.applyDarkInkLift
+        )
+        ConsoleBundledArtwork.LogoContrastOutline.THIN_WHITE -> LogoGpuEffectSpec(
+            outlineColorArgb = 0xF2FFFFFF.toInt(),
+            foregroundTintArgb = spec.foregroundTintArgb,
+            applyDarkInkLift = spec.applyDarkInkLift
+        )
+    }
+}
+
 internal fun resolveConsoleLogoTransformation(
     variant: ConsoleLogoVariant,
     isFolderWordmark: Boolean,
@@ -782,6 +924,11 @@ internal fun resolveConsoleLogoTransformation(
         accent = accent,
         onLightSurface = onLightSurface
     )
+    if (ConsoleLogoGpuOffloadPolicy.shouldUseGpuOutline(Build.VERSION.SDK_INT) &&
+        spec.outline != ConsoleBundledArtwork.LogoContrastOutline.NONE
+    ) {
+        return AlphaTrimTransformation to null
+    }
     return when (spec.outline) {
         ConsoleBundledArtwork.LogoContrastOutline.NONE -> AlphaTrimTransformation to spec.colorFilter
         ConsoleBundledArtwork.LogoContrastOutline.THIN_BLACK -> AlphaTrimAndOutlineTransformation(
@@ -972,12 +1119,12 @@ object ConsoleDetailsViewportBudget {
         val bestGamesUseSingleRow = bestGamesLayoutMode == ConsoleBestGamesLayoutMode.FOUR_ACROSS
 
         val topPad = if (isFullScreenShowcase) {
-            (safeH * (if (hideLogoHeader) 0.055f else 0.045f)).coerceIn(10f, 28f)
+            (safeH * 0.022f).coerceIn(6f, 12f)
         } else {
             (safeH * 0.025f).coerceIn(5f, 12f)
         }
         val bottomPad = if (isFullScreenShowcase) {
-            (safeH * 0.032f).coerceIn(8f, 18f)
+            (safeH * 0.020f).coerceIn(6f, 12f)
         } else {
             (safeH * 0.022f).coerceIn(5f, 12f)
         }
@@ -992,18 +1139,18 @@ object ConsoleDetailsViewportBudget {
         val numItems = (if (hideLogoHeader) 3 else 4) + (if (showStats) 1 else 0) + (if (clampedBestCount > 0) 1 else 0)
 
         val metaFontSp = when {
-            isFullScreenShowcase && safeH >= 420f -> 15f
-            isFullScreenShowcase -> 13f
+            isFullScreenShowcase && safeH >= 420f -> 17f
+            isFullScreenShowcase -> 14.5f
             safeH < 360f -> 11f
             else -> 12.5f
         }
         val metaH = metaFontSp + 6f
-        val statsFontSp = if (showStats) (if (safeH >= 420f) 13f else 11.5f) else 0f
+        val statsFontSp = if (showStats) (if (safeH >= 420f) 14f else 12.5f) else 0f
         val statsH = if (showStats) statsFontSp + 6f else 0f
         val dividerH = 1f
 
         val bestGamesHeaderH = if (clampedBestCount > 0) (if (safeH < 360f) 14f else 16f) else 0f
-        val bestGamesGap = if (clampedBestCount > 0) (if (safeH < 360f) 5f else 8f) else 0f
+        val bestGamesGap = if (clampedBestCount > 0) (if (safeH < 360f) 6f else 10f) else 0f
         val rowsCount = when {
             clampedBestCount == 0 -> 0
             bestGamesLayoutMode == ConsoleBestGamesLayoutMode.FOUR_ACROSS -> 1
@@ -1013,9 +1160,9 @@ object ConsoleDetailsViewportBudget {
         var bestGameCardH = when {
             clampedBestCount == 0 -> 0f
             bestGamesLayoutMode == ConsoleBestGamesLayoutMode.FOUR_ACROSS ->
-                if (hideLogoHeader) (safeH * 0.33f).coerceIn(88f, 156f) else (safeH * 0.22f).coerceIn(66f, 108f)
+                if (hideLogoHeader) (safeH * 0.39f).coerceIn(104f, 192f) else (safeH * 0.27f).coerceIn(76f, 132f)
             bestGamesLayoutMode == ConsoleBestGamesLayoutMode.GRID_2X2 ->
-                if (hideLogoHeader) (safeH * 0.175f).coerceIn(56f, 88f) else (safeH * 0.11f).coerceIn(38f, 56f)
+                if (hideLogoHeader) (safeH * 0.205f).coerceIn(64f, 104f) else (safeH * 0.135f).coerceIn(44f, 68f)
             else -> (safeH * 0.082f).coerceIn(30f, 42f)
         }
 
@@ -1024,9 +1171,9 @@ object ConsoleDetailsViewportBudget {
             else bestGamesHeaderH + bestGamesGap + rowsCount * cardH + (rowsCount - 1) * bestGamesGap
 
         val synopsisFontSp = when {
-            isFullScreenShowcase && hideLogoHeader && safeH >= 440f -> 14.5f
-            isFullScreenShowcase && safeH >= 440f -> 13.5f
-            isFullScreenShowcase && safeH >= 360f -> 12.5f
+            isFullScreenShowcase && hideLogoHeader && safeH >= 440f -> 16f
+            isFullScreenShowcase && safeH >= 440f -> 15f
+            isFullScreenShowcase && safeH >= 360f -> 13.8f
             safeH < 360f -> 10.5f
             else -> 11.5f
         }
@@ -1301,6 +1448,25 @@ fun ConsoleDetailsCard(
                     themePack = theme.themePack
                 )
             }
+            val logoGpuEffectSpec = remember(
+                logoVariant,
+                theme.themePack,
+                isFolderWordmark,
+                customLogoUrl,
+                readableAccent,
+                active.consoleId,
+                theme.isLight
+            ) {
+                resolveConsoleLogoGpuEffectSpec(
+                    variant = logoVariant,
+                    isFolderWordmark = isFolderWordmark,
+                    hasCustomLogo = customLogoUrl != null,
+                    accent = readableAccent,
+                    consoleId = active.consoleId,
+                    onLightSurface = theme.isLight,
+                    themePack = theme.themePack
+                )
+            }
             val activeLogoReq = remember(customLogoUrl, bundledLogoRes, logoTransformation, context, hideLogoHeader) {
                 if (hideLogoHeader) return@remember null
                 val target: Any? = customLogoUrl ?: bundledLogoRes
@@ -1416,6 +1582,7 @@ fun ConsoleDetailsCard(
                             logoHeight = logoHeight,
                             slotHeightDp = budget.logoSlotHeightDp.dp,
                             logoColorFilter = logoColorFilter,
+                            logoGpuEffectSpec = logoGpuEffectSpec,
                             logoVariant = logoVariant,
                             isCustomCollectionFolder = isCustomCollectionFolder,
                             isCompactHeight = isCompactHeight,
@@ -1468,7 +1635,7 @@ fun ConsoleDetailsCard(
 
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(if (isFullScreenShowcase) 0.72f else 0.68f)
+                            .fillMaxWidth(if (isFullScreenShowcase) 0.88f else 0.68f)
                             .height(1.dp)
                             .background(accentDividerBrush)
                     )
@@ -1598,8 +1765,8 @@ private fun ConsoleBestGamesRow(
                 text = entry.title,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = CollectorDisplayFontFamily,
-                    fontSize = 10.5.sp,
-                    lineHeight = 12.5.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 13.5.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 color = theme.textStrong,
@@ -1612,7 +1779,7 @@ private fun ConsoleBestGamesRow(
                 text = if (entry.releaseYear > 0) "${entry.releaseYear} • ${entry.genre}" else entry.genre,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = CollectorHudMonoFontFamily,
-                    fontSize = 8.5.sp
+                    fontSize = 9.5.sp
                 ),
                 color = theme.textMuted,
                 textAlign = TextAlign.Center,
@@ -1799,6 +1966,40 @@ private fun ConsoleBestGamesRow(
     }
 }
 
+/**
+ * Wraps a trimmed console logo in a `4.dp` transparent margin and applies the API 33+ GPU
+ * AGSL 8-tap contrast outline + tint/lift `RenderEffect` without clipping edges.
+ */
+@Composable
+internal fun GpuOutlinedLogoWrapper(
+    spec: LogoGpuEffectSpec?,
+    logoHeight: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    if (spec == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            content()
+        }
+        return
+    }
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val outlineCache = remember { LogoOutlineGpuEffectCache() }
+    val radiusPx = remember(logoHeight, density) {
+        (logoHeight.value * 0.024f * density).coerceIn(1.5f, 3.2f)
+    }
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                renderEffect = outlineCache.resolve(spec = spec, radiusPx = radiusPx)
+            }
+            .padding(4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
+
 @Composable
 private fun ConsoleLogoOrTitleHeader(
     active: ConsoleDetailsCardData,
@@ -1807,6 +2008,7 @@ private fun ConsoleLogoOrTitleHeader(
     logoHeight: Dp,
     slotHeightDp: Dp,
     logoColorFilter: ColorFilter?,
+    logoGpuEffectSpec: LogoGpuEffectSpec?,
     logoVariant: ConsoleLogoVariant,
     isCustomCollectionFolder: Boolean,
     isCompactHeight: Boolean,
@@ -1821,9 +2023,10 @@ private fun ConsoleLogoOrTitleHeader(
     ) {
         when {
             activeLogoReq != null -> {
-                Box(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                    contentAlignment = Alignment.Center
+                GpuOutlinedLogoWrapper(
+                    spec = logoGpuEffectSpec,
+                    logoHeight = logoHeight,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     AsyncImage(
                         model = activeLogoReq,

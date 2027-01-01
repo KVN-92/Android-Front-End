@@ -1,12 +1,21 @@
 package com.kvn92.arcds.ui.components
 
+import android.annotation.SuppressLint
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -52,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,10 +160,16 @@ sealed interface CompanionRatingBadge {
  * for the Dual Screen Screen 2 game showcase. Free of Android/Compose imports for JVM unit testing.
  */
 object CompanionShowcaseLogic {
-    const val TOP_HALF_WEIGHT: Float = 0.52f
-    const val BOTTOM_HALF_WEIGHT: Float = 0.48f
-    const val TOP_LEFT_MEDIA_WEIGHT: Float = 0.54f
-    const val TOP_RIGHT_META_WEIGHT: Float = 0.46f
+    const val TOP_HALF_WEIGHT: Float = 0.56f
+    const val BOTTOM_HALF_WEIGHT: Float = 0.44f
+    const val TOP_LEFT_MEDIA_WEIGHT: Float = 0.56f
+    const val TOP_RIGHT_META_WEIGHT: Float = 0.44f
+
+    const val OUTER_HORIZONTAL_PADDING_DP: Float = 10f
+    const val OUTER_TOP_PADDING_DP: Float = 10f
+    const val OUTER_BOTTOM_PADDING_DP: Float = 8f
+    const val SECTION_SPACING_DP: Float = 8f
+    const val TOP_ROW_GAP_DP: Float = 12f
 
     const val VIDEO_SETTLE_DELAY_MS: Long = 2_000L
     const val MARQUEE_TOP_PAUSE_MS: Long = 2200L
@@ -309,16 +325,21 @@ fun CompanionGameShowcasePane(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(start = 18.dp, end = 18.dp, top = 36.dp, bottom = 14.dp)
+            .padding(
+                start = CompanionShowcaseLogic.OUTER_HORIZONTAL_PADDING_DP.dp,
+                end = CompanionShowcaseLogic.OUTER_HORIZONTAL_PADDING_DP.dp,
+                top = CompanionShowcaseLogic.OUTER_TOP_PADDING_DP.dp,
+                bottom = CompanionShowcaseLogic.OUTER_BOTTOM_PADDING_DP.dp
+            )
             .testTag("companion_game_art_metadata_pane"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(CompanionShowcaseLogic.SECTION_SPACING_DP.dp)
     ) {
-        // TOP HALF (~52%): Top-Left Video/Screenshot/FanArt Preview + Top-Right Structured Metadata
+        // TOP HALF (~56%): Top-Left Video/Screenshot/FanArt Preview + Top-Right Structured Metadata
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(CompanionShowcaseLogic.TOP_HALF_WEIGHT),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(CompanionShowcaseLogic.TOP_ROW_GAP_DP.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CompanionMediaPreviewFrame(
@@ -814,6 +835,23 @@ private fun CompanionTextureVideoPlayer(
     onError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val youTubeVideoId = remember(videoUri) {
+        com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.extractYouTubeVideoId(videoUri)
+    }
+    if (youTubeVideoId != null) {
+        CompanionYouTubeEmbedPlayer(
+            youTubeVideoId = youTubeVideoId,
+            gameTitle = gameTitle,
+            isMuted = isMuted,
+            telemetryHub = telemetryHub,
+            fallbackTargetName = fallbackTargetName,
+            onRenderingStarted = onRenderingStarted,
+            onError = onError,
+            modifier = modifier
+        )
+        return
+    }
+
     val holder = remember(videoUri) { VideoPlayerHolder(telemetryHub) }
 
     LaunchedEffect(isMuted, holder) {
@@ -870,6 +908,224 @@ private fun CompanionTextureVideoPlayer(
         },
         update = {
             holder.setMuted(isMuted)
+        },
+        modifier = modifier
+    )
+}
+
+/**
+ * Sandboxed HTTPS YouTube embed player used when LaunchBox `<VideoURL>` resolves to a YouTube
+ * gameplay preview. Strictly non-focusable and touch-passthrough so D-Pad navigation and parent
+ * tap-to-mute keep working identically to local `TextureView` snaps.
+ */
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+@Composable
+private fun CompanionYouTubeEmbedPlayer(
+    youTubeVideoId: String,
+    gameTitle: String,
+    isMuted: Boolean,
+    telemetryHub: DeveloperTelemetryHub?,
+    fallbackTargetName: String,
+    onRenderingStarted: () -> Unit,
+    onError: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val currentOnRenderingStarted by rememberUpdatedState(onRenderingStarted)
+    val currentOnError by rememberUpdatedState(onError)
+    var hasStartedPlaying by remember(youTubeVideoId) { mutableStateOf(false) }
+    var failed by remember(youTubeVideoId) { mutableStateOf(false) }
+    val disposedFlag = remember(youTubeVideoId) { booleanArrayOf(false) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    val webView = remember(youTubeVideoId, context) {
+        val bridge = object {
+            @JavascriptInterface
+            fun onVideoPlaying() {
+                mainHandler.post {
+                    if (!disposedFlag[0]) {
+                        hasStartedPlaying = true
+                        telemetryHub?.traceVideoEvent(
+                            event = "YOUTUBE_PLAYING",
+                            gameTitle = gameTitle,
+                            uriScheme = "youtube",
+                            detail = "id=$youTubeVideoId"
+                        )
+                        currentOnRenderingStarted()
+                    }
+                }
+            }
+
+            @JavascriptInterface
+            fun onVideoError(code: Int) {
+                mainHandler.post {
+                    if (!disposedFlag[0]) {
+                        failed = true
+                        telemetryHub?.traceVideoEvent(
+                            event = "YOUTUBE_ERROR",
+                            gameTitle = gameTitle,
+                            uriScheme = "youtube",
+                            whatCode = code,
+                            fallbackTarget = fallbackTargetName,
+                            detail = "id=$youTubeVideoId"
+                        )
+                        currentOnError()
+                    }
+                }
+            }
+        }
+        val embedHtml = """
+            <!doctype html>
+            <html>
+            <head>
+              <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no"/>
+              <style>
+                html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; }
+                #player { position:fixed; top:-12%; left:-12%; width:124%; height:124%; border:0; pointer-events:none; }
+              </style>
+            </head>
+            <body>
+              <div id="player"></div>
+              <script src="https://www.youtube.com/iframe_api"></script>
+              <script>
+                var player = null;
+                var wantMuted = true;
+                function onYouTubeIframeAPIReady() {
+                  try {
+                    player = new YT.Player('player', {
+                      videoId: '$youTubeVideoId',
+                      host: 'https://www.youtube-nocookie.com',
+                      playerVars: {
+                        controls: 0,
+                        autoplay: 1,
+                        mute: 1,
+                        playsinline: 1,
+                        loop: 1,
+                        playlist: '$youTubeVideoId',
+                        modestbranding: 1,
+                        rel: 0,
+                        iv_load_policy: 3,
+                        disablekb: 1,
+                        fs: 0,
+                        enablejsapi: 1,
+                        origin: 'https://www.youtube-nocookie.com'
+                      },
+                      events: {
+                        onReady: function(e) {
+                          try {
+                            if (wantMuted) e.target.mute(); else e.target.unMute();
+                            e.target.playVideo();
+                          } catch (_) {}
+                        },
+                        onStateChange: function(e) {
+                          if (e.data === 1 && window.ArcDsYt) {
+                            window.ArcDsYt.onVideoPlaying();
+                          } else if (e.data === 0) {
+                            try { e.target.seekTo(0); e.target.playVideo(); } catch (_) {}
+                          }
+                        },
+                        onError: function(e) {
+                          if (window.ArcDsYt) window.ArcDsYt.onVideoError(e.data || -1);
+                        }
+                      }
+                    });
+                  } catch (err) {
+                    if (window.ArcDsYt) window.ArcDsYt.onVideoError(-2);
+                  }
+                }
+                window.__arcdsSetMuted = function(muted) {
+                  wantMuted = !!muted;
+                  try {
+                    if (player && typeof player.mute === 'function') {
+                      if (wantMuted) player.mute(); else player.unMute();
+                    }
+                  } catch (_) {}
+                };
+              </script>
+            </body>
+            </html>
+        """.trimIndent()
+
+        object : WebView(context) {
+            override fun onTouchEvent(event: MotionEvent?): Boolean = false
+            override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean = false
+            override fun performClick(): Boolean = super.performClick()
+        }.apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = false
+            isLongClickable = false
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.cacheMode = WebSettings.LOAD_DEFAULT
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val host = request?.url?.host?.lowercase().orEmpty()
+                    val allowed = host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")
+                    return !allowed
+                }
+            }
+            addJavascriptInterface(bridge, "ArcDsYt")
+            loadDataWithBaseURL(
+                "https://www.youtube-nocookie.com",
+                embedHtml,
+                "text/html",
+                "UTF-8",
+                null
+            )
+        }
+    }
+
+    LaunchedEffect(youTubeVideoId, isMuted, webView) {
+        if (!failed) {
+            webView.evaluateJavascript(
+                "window.__arcdsSetMuted && window.__arcdsSetMuted($isMuted);",
+                null
+            )
+        }
+    }
+
+    LaunchedEffect(youTubeVideoId) {
+        delay(9000L)
+        if (!hasStartedPlaying && !failed && !disposedFlag[0]) {
+            failed = true
+            telemetryHub?.traceVideoEvent(
+                event = "YOUTUBE_TIMEOUT",
+                gameTitle = gameTitle,
+                uriScheme = "youtube",
+                fallbackTarget = fallbackTargetName,
+                detail = "id=$youTubeVideoId"
+            )
+            currentOnError()
+        }
+    }
+
+    DisposableEffect(youTubeVideoId, webView) {
+        onDispose {
+            disposedFlag[0] = true
+            runCatching {
+                webView.stopLoading()
+                webView.loadUrl("about:blank")
+                webView.removeJavascriptInterface("ArcDsYt")
+                webView.destroy()
+            }
+        }
+    }
+
+    AndroidView(
+        factory = { webView },
+        update = { view ->
+            if (!failed) {
+                view.evaluateJavascript(
+                    "window.__arcdsSetMuted && window.__arcdsSetMuted($isMuted);",
+                    null
+                )
+            }
         },
         modifier = modifier
     )
@@ -1134,7 +1390,7 @@ private fun CompanionMetadataDossierColumn(
 
             // Structured Developer / Release Year / Genre metadata rows.
             Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (developerLabel != null) {
@@ -1268,18 +1524,18 @@ private fun MetadataKeyValueRow(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = CollectorHudMonoFontFamily,
-                fontSize = 10.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.7.sp
             ),
             color = accent.copy(alpha = 0.90f),
             maxLines = 1,
-            modifier = Modifier.width(74.dp)
+            modifier = Modifier.width(76.dp)
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 13.5.sp,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.SemiBold
             ),
             color = LauncherColors.TextPrimary,
@@ -1497,7 +1753,7 @@ private fun CompanionMarqueeDescriptionPane(
             text = stringResource(R.string.companion_description_header),
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = CollectorHudMonoFontFamily,
-                fontSize = 10.sp,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.9.sp
             ),
@@ -1509,7 +1765,13 @@ private fun CompanionMarqueeDescriptionPane(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .graphicsLayer {
+                        compositingStrategy = if (scrollState.maxValue > 4) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
+                    }
                     .drawWithContent {
                         drawContent()
                         if (scrollState.maxValue > 4) {
@@ -1523,14 +1785,14 @@ private fun CompanionMarqueeDescriptionPane(
                 Text(
                     text = sanitized,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.5.sp,
-                        lineHeight = 20.sp
+                        fontSize = 14.5.sp,
+                        lineHeight = 21.5.sp
                     ),
                     color = LauncherColors.TextSecondary.copy(alpha = 0.92f),
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(scrollState)
-                        .padding(vertical = 4.dp)
+                        .padding(vertical = 2.dp)
                         .testTag("companion_marquee_description_text")
                 )
             }

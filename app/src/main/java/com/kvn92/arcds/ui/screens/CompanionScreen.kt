@@ -110,9 +110,19 @@ fun CompanionScreen(
     onWakeCompanion: () -> Unit = {},
     onSleepCompanion: () -> Unit = {},
     onCloseRunningEmulator: () -> Unit = {},
+    onboardingState: com.kvn92.arcds.data.model.OnboardingUiState = com.kvn92.arcds.data.model.OnboardingUiState(),
     modifier: Modifier = Modifier
 ) {
     val status = uiState.systemStatus
+    if (onboardingState.isOpen && uiState.surfaceMode != CompanionSurfaceMode.STEP_ASIDE) {
+        com.kvn92.arcds.ui.components.CompanionOnboardingShowcase(
+            onboardingState = onboardingState,
+            settingsUiState = browsingContext.settingsState,
+            systemStatus = status,
+            modifier = modifier
+        )
+        return
+    }
     val focusedConsoleId = when (uiState.activeHub) {
         LauncherHub.LIBRARY -> {
             val lib = browsingContext.libraryState

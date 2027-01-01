@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -86,6 +87,8 @@ fun ScraperQueueModal(
     onStartQueue: (ScrapeQueueMode) -> Unit,
     onCancelQueue: () -> Unit,
     onDismiss: () -> Unit,
+    scrapeVideoPreviews: Boolean = true,
+    onToggleVideoPreviews: () -> Unit = {},
     onOpenLaunchBoxOptions: () -> Unit = {},
     subPageCommands: SharedFlow<ControllerCommand>? = null,
     onHapticTick: () -> Unit = {},
@@ -106,7 +109,9 @@ fun ScraperQueueModal(
     }
 
     var focusedActionIndex by remember(queueState.isRunning) { mutableIntStateOf(0) }
-    val actionCount = if (queueState.isRunning) 1 else 3
+    val actionCount = if (queueState.isRunning) 1 else 4
+    val actionListState = rememberLazyListState()
+    KeepListItemVisible(state = actionListState, focusedIndex = focusedActionIndex)
 
     LaunchedEffect(subPageCommands, queueState.isRunning) {
         subPageCommands?.collect { command ->
@@ -129,6 +134,13 @@ fun ScraperQueueModal(
                         onHapticBoundary()
                     }
                 }
+                ControllerCommand.MOVE_LEFT,
+                ControllerCommand.MOVE_RIGHT -> {
+                    if (!queueState.isRunning && focusedActionIndex == 2) {
+                        onHapticConfirm()
+                        onToggleVideoPreviews()
+                    }
+                }
                 ControllerCommand.CONFIRM -> {
                     onHapticConfirm()
                     if (queueState.isRunning) {
@@ -136,6 +148,7 @@ fun ScraperQueueModal(
                     } else when (focusedActionIndex) {
                         0 -> onStartQueue(ScrapeQueueMode.MISSING_ONLY)
                         1 -> onStartQueue(ScrapeQueueMode.REFRESH_ALL)
+                        2 -> onToggleVideoPreviews()
                         else -> onOpenLaunchBoxOptions()
                     }
                 }
@@ -181,7 +194,7 @@ fun ScraperQueueModal(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Downloads box art, hero banners, snaps, and clear logos across your entire library. Custom picked images are never overwritten.",
+                    text = "Downloads box art, hero banners, snaps, clear logos, and video previews across your library. Custom picked media is never overwritten.",
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
                     color = LauncherColors.TextSecondary
                 )
@@ -304,64 +317,95 @@ fun ScraperQueueModal(
                     color = accent
                 )
 
-                if (queueState.isRunning) {
-                    SettingsSubPageActionCard(
-                        title = "Cancel Active Queue",
-                        description = "Stops remaining artwork downloads safely while preserving everything already cached.",
-                        icon = Icons.Rounded.Cancel,
-                        focused = focusedActionIndex == 0,
-                        accent = LauncherColors.StatusRed,
-                        isOled = isOled,
-                        badge = "STOP",
-                        onClick = {
-                            focusedActionIndex = 0
-                            onCancelQueue()
-                        },
-                        modifier = Modifier.testTag("scraper_queue_cancel_button")
-                    )
-                } else {
-                    SettingsSubPageActionCard(
-                        title = "Missing Artwork Only",
-                        description = "Recommended. Scans only games without box art or hero artwork and fills missing slots fast.",
-                        icon = Icons.Rounded.AutoAwesome,
-                        focused = focusedActionIndex == 0,
-                        accent = accent,
-                        isOled = isOled,
-                        badge = "RECOMMENDED",
-                        onClick = {
-                            focusedActionIndex = 0
-                            onStartQueue(ScrapeQueueMode.MISSING_ONLY)
-                        },
-                        modifier = Modifier.testTag("scraper_queue_missing_button")
-                    )
-                    SettingsSubPageActionCard(
-                        title = "Refresh All Metadata & Art",
-                        description = "Re-queries LaunchBox GamesDB, ScreenScraper, SteamGridDB, and Libretro while keeping custom overrides intact.",
-                        icon = Icons.Rounded.Refresh,
-                        focused = focusedActionIndex == 1,
-                        accent = accent,
-                        isOled = isOled,
-                        badge = "FULL SCAN",
-                        onClick = {
-                            focusedActionIndex = 1
-                            onStartQueue(ScrapeQueueMode.REFRESH_ALL)
-                        },
-                        modifier = Modifier.testTag("scraper_queue_refresh_all_button")
-                    )
-                    SettingsSubPageActionCard(
-                        title = "LaunchBox & Media Options",
-                        description = "Choose provider & region priority, sync LaunchBox DB, and toggle 3D box faces, backs, spines, carts, logos & flyers.",
-                        icon = Icons.Rounded.AutoAwesome,
-                        focused = focusedActionIndex == 2,
-                        accent = accent,
-                        isOled = isOled,
-                        badge = "OPTIONS",
-                        onClick = {
-                            focusedActionIndex = 2
-                            onOpenLaunchBoxOptions()
-                        },
-                        modifier = Modifier.testTag("scraper_queue_launchbox_options_button")
-                    )
+                LazyColumn(
+                    state = actionListState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp)
+                ) {
+                    if (queueState.isRunning) {
+                        item(key = "cancel_queue") {
+                            SettingsSubPageActionCard(
+                                title = "Cancel Active Queue",
+                                description = "Stops remaining artwork downloads safely while preserving everything already cached.",
+                                icon = Icons.Rounded.Cancel,
+                                focused = focusedActionIndex == 0,
+                                accent = LauncherColors.StatusRed,
+                                isOled = isOled,
+                                badge = "STOP",
+                                onClick = {
+                                    focusedActionIndex = 0
+                                    onCancelQueue()
+                                },
+                                modifier = Modifier.testTag("scraper_queue_cancel_button")
+                            )
+                        }
+                    } else {
+                        item(key = "missing_only") {
+                            SettingsSubPageActionCard(
+                                title = "Missing Artwork Only",
+                                description = "Recommended. Scans only games missing box art, hero art, logos, or video previews and fills gaps fast.",
+                                icon = Icons.Rounded.AutoAwesome,
+                                focused = focusedActionIndex == 0,
+                                accent = accent,
+                                isOled = isOled,
+                                badge = "RECOMMENDED",
+                                onClick = {
+                                    focusedActionIndex = 0
+                                    onStartQueue(ScrapeQueueMode.MISSING_ONLY)
+                                },
+                                modifier = Modifier.testTag("scraper_queue_missing_button")
+                            )
+                        }
+                        item(key = "refresh_all") {
+                            SettingsSubPageActionCard(
+                                title = "Refresh All Metadata & Art",
+                                description = "Re-queries LaunchBox GamesDB, ScreenScraper, SteamGridDB, and Libretro while keeping custom overrides intact.",
+                                icon = Icons.Rounded.Refresh,
+                                focused = focusedActionIndex == 1,
+                                accent = accent,
+                                isOled = isOled,
+                                badge = "FULL SCAN",
+                                onClick = {
+                                    focusedActionIndex = 1
+                                    onStartQueue(ScrapeQueueMode.REFRESH_ALL)
+                                },
+                                modifier = Modifier.testTag("scraper_queue_refresh_all_button")
+                            )
+                        }
+                        item(key = "toggle_video_previews") {
+                            SettingsSubPageActionCard(
+                                title = "Scrape Video Previews",
+                                description = "Scrape gameplay video previews from LaunchBox GamesDB & configured providers during queue runs.",
+                                icon = Icons.Rounded.Videocam,
+                                focused = focusedActionIndex == 2,
+                                accent = accent,
+                                isOled = isOled,
+                                badge = if (scrapeVideoPreviews) "ON" else "OFF",
+                                onClick = {
+                                    focusedActionIndex = 2
+                                    onToggleVideoPreviews()
+                                },
+                                modifier = Modifier.testTag("scraper_queue_video_preview_toggle")
+                            )
+                        }
+                        item(key = "launchbox_options") {
+                            SettingsSubPageActionCard(
+                                title = "LaunchBox & Media Options",
+                                description = "Choose provider & region priority, sync LaunchBox DB, and toggle 3D box faces, backs, spines, video previews & flyers.",
+                                icon = Icons.Rounded.AutoAwesome,
+                                focused = focusedActionIndex == 3,
+                                accent = accent,
+                                isOled = isOled,
+                                badge = "OPTIONS",
+                                onClick = {
+                                    focusedActionIndex = 3
+                                    onOpenLaunchBoxOptions()
+                                },
+                                modifier = Modifier.testTag("scraper_queue_launchbox_options_button")
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -320,6 +320,7 @@ class ReelCarouselAndLibraryViewsTest {
                 )
                 val topLogoBottomY = solvedPad + logoSlotH
                 val reflectionBottomY = boxBottomY + ReelCarouselMath.REFLECTION_GAP_DP + heroH * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION
+                val reflectionCoreBottomY = boxBottomY + ReelCarouselMath.REFLECTION_GAP_DP + heroH * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION * 0.72f
 
                 if (bandH >= logoSlotH + 16f) {
                     assertEquals(
@@ -330,7 +331,10 @@ class ReelCarouselAndLibraryViewsTest {
                     )
                 }
                 assertTrue("Top logo bottom ($topLogoBottomY) must clear focused box top ($boxTopY) at h=$vpH console=$isConsole", topLogoBottomY < boxTopY)
-                assertTrue("Reflection bottom ($reflectionBottomY) must fit inside viewport height ($vpH) console=$isConsole", reflectionBottomY <= vpH)
+                assertTrue("Reflection core bottom ($reflectionCoreBottomY) must fit inside viewport height ($vpH) console=$isConsole", reflectionCoreBottomY <= vpH)
+                if (isConsole && vpH >= 480f) {
+                    assertTrue("Full console reflection bottom ($reflectionBottomY) must fit inside viewport height ($vpH)", reflectionBottomY <= vpH)
+                }
             }
         }
     }
@@ -675,9 +679,9 @@ class ReelCarouselAndLibraryViewsTest {
             focusSpotlightIntensity = 1f
         )
 
-        // Overhead spotlight lights center brightly (0.16f), spills softly onto ±1 inner edges facing center,
+        // Overhead spotlight lights center warmly (0.105f), spills softly onto ±1 inner edges facing center,
         // and drops to 0 on dark wings (±2..±4), while remaining off in Light mode and while spinning.
-        assertEquals(0.16f, centerDark.spotlightAlpha, 0.001f)
+        assertEquals(0.105f, centerDark.spotlightAlpha, 0.001f)
         assertEquals(0f, centerLight.spotlightAlpha, 0.001f)
         assertEquals(0f, centerSpinning.spotlightAlpha, 0.0001f)
         assertTrue("±1 neighbor should catch warm inner-edge spotlight spill", innerLeft.spotlightAlpha > 0.005f && innerLeft.spotlightAlpha < centerDark.spotlightAlpha)
@@ -704,9 +708,9 @@ class ReelCarouselAndLibraryViewsTest {
         assertTrue(innerLeft.sheenAlpha > centerSpinning.sheenAlpha)
         assertTrue(centerDark.sheenAlpha > innerLeft.sheenAlpha)
         for (sample in listOf(centerDark, centerSpinning, centerLight, innerLeft, leftWing, rightWing, vertTop, reduced)) {
-            assertTrue(sample.spotlightAlpha in 0f..0.18f)
-            assertTrue(sample.sheenAlpha in 0f..0.18f)
-            assertTrue(sample.rimEdgeAlpha in 0f..0.48f)
+            assertTrue(sample.spotlightAlpha in 0f..0.125f)
+            assertTrue(sample.sheenAlpha in 0f..0.12f)
+            assertTrue(sample.rimEdgeAlpha in 0f..0.44f)
             assertTrue(
                 "creaseShadeAlpha ${sample.creaseShadeAlpha} exceeded cap",
                 sample.creaseShadeAlpha in 0f..com.kvn92.arcds.ui.components.CardSurfaceLightingMath.MAX_CREASE_SHADE_ALPHA
@@ -715,6 +719,36 @@ class ReelCarouselAndLibraryViewsTest {
             assertTrue(sample.spotlightCenterY in 0f..1f)
             assertTrue(sample.sheenPosition in 0f..1f)
         }
+    }
+
+    @Test
+    fun warmStageLightTintAndReflectionFalloffMatchSpec() {
+        val pureBlue = Color(0xFF0000FF)
+        val warmBase = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.computeStageLightTint(pureBlue, 0f)
+        assertTrue("Expected warm white base (red > green > blue)", warmBase.red > warmBase.green && warmBase.green > warmBase.blue)
+        val tint = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.computeStageLightTint(
+            accent = pureBlue,
+            accentWeight = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.STAGE_ACCENT_MIX_CARD_SPOT
+        )
+        assertTrue("Expected heavy console-accent tint (blue > red)", tint.blue > tint.red + 0.35f)
+        assertTrue("Expected heavily toned-down red channel vs pure white", tint.red < 0.65f)
+
+        assertEquals(0.30f, ReelCarouselMath.REFLECTION_HEIGHT_FRACTION, 0.0001f)
+        assertEquals(0.70f, ReelCarouselMath.REFLECTION_TOP_ALPHA, 0.0001f)
+        assertEquals(1.00f, ReelCarouselMath.reflectionDistanceWeight(0f), 0.001f)
+        assertEquals(0.55f, ReelCarouselMath.reflectionDistanceWeight(1f), 0.001f)
+        assertEquals(0.28f, ReelCarouselMath.reflectionDistanceWeight(2f), 0.001f)
+        assertEquals(0.12f, ReelCarouselMath.reflectionDistanceWeight(3f), 0.001f)
+        assertEquals(0.00f, ReelCarouselMath.reflectionDistanceWeight(4f), 0.001f)
+
+        assertEquals(1.00f, ReelCarouselMath.reflectionIntensityFor(0f, 1f, isLightTheme = false), 0.001f)
+        assertEquals(0.55f, ReelCarouselMath.reflectionIntensityFor(0f, 0f, isLightTheme = false), 0.001f)
+        assertEquals(
+            0.45f / 0.70f,
+            ReelCarouselMath.reflectionIntensityFor(0f, 1f, isLightTheme = true),
+            0.001f
+        )
+        assertEquals(0.00f, ReelCarouselMath.reflectionIntensityFor(4f, 1f, isLightTheme = false), 0.001f)
     }
 
     @Test

@@ -139,6 +139,7 @@ data class LauncherPreferences(
     val keyboardClipboardJson: String = "",
     val showFloatingPrompts: Boolean = true,
     val floatingPromptMode: FloatingPromptMode = if (showFloatingPrompts) FloatingPromptMode.AUTO_HIDE else FloatingPromptMode.OFF,
+    val onboardingCompleted: Boolean = false,
     val permissionsSetupCompleted: Boolean = false,
     val bluetoothPermissionAsked: Boolean = false,
     val notificationsPermissionAsked: Boolean = false,
@@ -400,6 +401,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val KEYBOARD_CLIPBOARD_JSON = stringPreferencesKey("keyboard_clipboard_json")
         val SHOW_FLOATING_PROMPTS = booleanPreferencesKey("show_floating_prompts")
         val FLOATING_PROMPT_MODE = stringPreferencesKey("floating_prompt_mode")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val PERMISSIONS_SETUP_COMPLETED = booleanPreferencesKey("permissions_setup_completed")
         val BLUETOOTH_PERMISSION_ASKED = booleanPreferencesKey("bluetooth_permission_asked")
         val NOTIFICATIONS_PERMISSION_ASKED = booleanPreferencesKey("notifications_permission_asked")
@@ -659,6 +661,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 keyboardClipboardJson = prefs[Keys.KEYBOARD_CLIPBOARD_JSON] ?: "",
                 showFloatingPrompts = parsedPromptMode.enabled,
                 floatingPromptMode = parsedPromptMode,
+                onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
                 permissionsSetupCompleted = prefs[Keys.PERMISSIONS_SETUP_COMPLETED] ?: false,
                 bluetoothPermissionAsked = prefs[Keys.BLUETOOTH_PERMISSION_ASKED] ?: false,
                 notificationsPermissionAsked = prefs[Keys.NOTIFICATIONS_PERMISSION_ASKED] ?: false,
@@ -804,6 +807,15 @@ class LauncherPreferencesDataSource(context: Context) {
         dataStore.edit {
             it[Keys.FLOATING_PROMPT_MODE] = mode.name
             it[Keys.SHOW_FLOATING_PROMPTS] = mode.enabled
+        }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        dataStore.edit {
+            it[Keys.ONBOARDING_COMPLETED] = completed
+            if (completed) {
+                it[Keys.PERMISSIONS_SETUP_COMPLETED] = true
+            }
         }
     }
 

@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.84] - 2027-01-01
+
+### Added
+- **7-Step Console-OS Onboarding Wizard & Dual/Single-Screen Mode Selector:** Rebuilt first-run setup into a full-screen, controller-and-touch 7-step wizard (`OnboardingModels`, `ConsoleOnboardingWizardOverlay`) covering **Controls**, **Display** (explicit **Dual-Screen Mode**, **Single-Screen Mode**, **Auto-Detect Displays**, and optional **Swap Primary & Companion Displays**), **Access** (permissions checklist + 1-press Shizuku auto-grant), **Theme** (live OLED/Dark/Light polarity, animated backdrop, motion mode & UI sound pack previews), **Library** (primary/SD ROM folder pickers + instant scan), **Media** (console/game views, 3D/2D box art preference, LaunchBox video preview toggle & auto-scrape on finish), and **Launch** (inline RomM Cloud & RetroAchievements login overlays reusing verify-before-save error handling). Dual-Screen hardware renders a synchronized `CompanionOnboardingShowcase` on Screen 2, and the wizard is replayable anytime from **Settings → System → Run Onboarding Setup**.
+  ![7-Step Console-OS Onboarding Wizard on Step 2 Choose Your Screen Mode showing the 7-segment top progress bar, Dual-Screen vs Single-Screen options, Swap Displays toggle, Companion Screen 2 live preview inset, and controller legend bar](docs/changelog/v0_1_0_alpha_84_console_onboarding_dual_single_mode.webp)
+- **LaunchBox Video Preview Scraping, Streaming ES-DE Cache & YouTube Trailer Playback:** Added `videoPreview` (`12/12` media toggle) to `LaunchBoxScraperConfig`, **LaunchBox Options**, and the **Artwork Scrape Queue** modal, plus a selectable `VIDEO_PREVIEW` slot in `LaunchBoxGameMediaPickerModal`. Upgraded `LaunchBoxCatalogIndexer` to schema `v2` (`<VideoURL>`, `<ThemeVideoURL>`, `<GameVideo>`), added chunked `48 MB` `videos/<stem>.<ext>` streaming cache support in `ArtworkDiskCache`, added sandboxed `CompanionYouTubeEmbedPlayer` (`youtube-nocookie.com`) fallback for LaunchBox trailer URLs alongside local ES-DE video playback, and hydrated updated video previews live across Single- and Dual-Screen detail views.
+
+### Changed
+- **Warmer Console-Accent Stage Lighting & Distance-Graded Studio Floor Reflections:** Replaced overly white focused glare with warmer console-accent-tinted spotlight, sheen, and rim lighting (`computeStageLightTint`), lifted focused hero mirror reflections to `0.70f`, and graded flanking reflections cleanly downward with distance (`ReflectionTier` power-curve falloff) across both Carousels and `ConsoleCoverFlowDeck`.
+- **Expanded Low-Padding Second Screen Metadata Showcase:** Tightened outer and card framing padding across `CompanionBrowsingSurface`, `ConsoleDetailsCard`, and `CompanionGameShowcase`, yielding taller **`96–176dp`** 4-across / **`62–98dp`** 2×2 Essential Game cards and a wider 2-column Showcase + Collector's Briefing split.
+  ![Split showcase featuring the lowered 50-degree inward-tilted 3D console carousel under warm console-accent stage spotlighting with 70% distance-graded mirror floor reflections alongside the expanded Screen 2 Game Showcase playing a LaunchBox Video Preview with AGSL GPU Shader badge](docs/changelog/v0_1_0_alpha_84_warm_lighting_reflections_video_gpu.webp)
+
+### Performance
+- **CPU-to-GPU AGSL Shader Offload & Stress Test Pipeline Telemetry:** Added `BackdropGpuShaders` (API 33+ `RuntimeShader` GPU offload for `DUAL_SPOTLIGHTS`, `OBSIDIAN_MIST`, `LIQUID_MESH`, and `AURORA_CURTAINS` with clean Canvas fallbacks), accelerated `ConsoleHardware3DRelief` with a `2×` downsampled Sobel fast path, disk-persisted relief WebPs, and `Dispatchers.Default` prewarming, and surfaced live `PipelineOffloadSnapshot` / `PipelineOffloadCard` metrics inside the 45s Resource & Stress Scorecard.
+
 ## [v0.1.0-alpha.83] - 2027-01-01
 
 ### Performance

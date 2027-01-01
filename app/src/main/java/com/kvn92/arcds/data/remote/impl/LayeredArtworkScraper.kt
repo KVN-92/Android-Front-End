@@ -81,7 +81,8 @@ data class ExtendedArtworkResult(
     val cartDiscArtUrl: String? = null,
     val titleScreenUrl: String? = null,
     val bannerArtUrl: String? = null,
-    val launchboxDbId: Int? = null
+    val launchboxDbId: Int? = null,
+    val videoPreviewUrl: String? = null
 )
 
 /**
@@ -95,6 +96,7 @@ fun ExtendedArtworkResult.mergeOnto(game: GameItem, forceRefresh: Boolean = fals
         forceRefresh || EsdeGamelistParser.isFallbackAutoDescription(game.description) -> meta!!.synopsis!!
         else -> game.description
     }
+    val candidateVideo = this.videoPreviewUrl ?: meta?.videoPreviewUrl
     return game.copy(
         boxArtUrl = boxArtUrl,
         heroArtUrl = heroArtUrl,
@@ -108,7 +110,7 @@ fun ExtendedArtworkResult.mergeOnto(game: GameItem, forceRefresh: Boolean = fals
         titleScreenUrl = titleScreenUrl ?: game.titleScreenUrl,
         bannerArtUrl = bannerArtUrl ?: game.bannerArtUrl,
         launchboxDbId = launchboxDbId ?: meta?.launchboxDbId ?: game.launchboxDbId,
-        videoPreviewUrl = if (forceRefresh) (meta?.videoPreviewUrl ?: game.videoPreviewUrl) else (game.videoPreviewUrl ?: meta?.videoPreviewUrl),
+        videoPreviewUrl = if (forceRefresh) (candidateVideo ?: game.videoPreviewUrl) else (game.videoPreviewUrl?.takeIf { it.isNotBlank() } ?: candidateVideo),
         description = nextDescription,
         releaseYear = if (forceRefresh) (meta?.releaseYear ?: game.releaseYear) else (game.releaseYear ?: meta?.releaseYear),
         developer = game.developer?.takeIf { it.isNotBlank() } ?: meta?.developer,
@@ -453,11 +455,66 @@ class LayeredArtworkScraper(
         launchBoxIndexer?.searchCandidates(consoleId, title, limit).orEmpty()
     }
 
+    suspend fun cacheOrResolveVideoPreviewUrl(
+        game: GameItem,
+        remoteUrl: String,
+        forceRefresh: Boolean = false
+    ): String? = withContext(Dispatchers.IO) {
+        val normalized = com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl(remoteUrl)
+            ?: return@withContext null
+        val esdeSystem = consoleCatalog.esdeFolderForConsoleId(game.consoleId)
+        val romStem = com.kvn92.arcds.core.system.EsdeNaming.extractRomStem(game.romUri, game.title)
+        if (!forceRefresh) {
+            diskCache.findExistingEsdeVideo(esdeSystem, romStem)?.let { return@withContext it }
+        }
+        if (com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.isYouTubeUrl(normalized)) {
+            return@withContext normalized
+        }
+        if (normalized.startsWith("file://") || normalized.startsWith("content://")) {
+            return@withContext normalized
+        }
+        if (forceRefresh) {
+            diskCache.deleteEsdeVideo(esdeSystem, romStem)
+        }
+        val cached = runCatching {
+            val request = Request.Builder()
+                .url(normalized)
+                .header("User-Agent", USER_AGENT)
+                .get()
+                .build()
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) error("Video download failed (${response.code})")
+                val body = response.body ?: error("Empty video response body")
+                val contentType = response.header("Content-Type")
+                if (contentType?.trim()?.lowercase()?.startsWith("text/html") == true) {
+                    error("Video URL returned HTML page instead of video stream")
+                }
+                if (body.contentLength() > MAX_VIDEO_BYTES) {
+                    error("Video preview exceeded 48 MB safety limit")
+                }
+                body.byteStream().use { stream ->
+                    diskCache.putVideoStream(
+                        esdeSystem = esdeSystem,
+                        romStem = romStem,
+                        input = stream,
+                        remoteUrl = normalized,
+                        contentType = contentType,
+                        maxBytes = MAX_VIDEO_BYTES
+                    )
+                }
+            }
+        }.getOrNull()
+        cached ?: normalized.takeIf { com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.isDirectVideoStreamUrl(it) }
+    }
+
     suspend fun cacheLaunchBoxImageUrl(
         game: GameItem,
         slot: com.kvn92.arcds.data.model.LaunchBoxMediaSlot,
         remoteUrl: String
     ): String? = withContext(Dispatchers.IO) {
+        if (slot == com.kvn92.arcds.data.model.LaunchBoxMediaSlot.VIDEO_PREVIEW) {
+            return@withContext cacheOrResolveVideoPreviewUrl(game, remoteUrl, forceRefresh = true)
+        }
         val esdeSystem = consoleCatalog.esdeFolderForConsoleId(game.consoleId)
         val romStem = com.kvn92.arcds.core.system.EsdeNaming.extractRomStem(game.romUri, game.title)
         val stemSuffix = when (slot) {
@@ -687,13 +744,15 @@ class LayeredArtworkScraper(
             game.rating == null ||
             game.releaseYear == null ||
             EsdeGamelistParser.isFallbackAutoDescription(game.description)
+        val needsVideo = lbConfig.videoPreview && game.videoPreviewUrl.isNullOrBlank() && game.videoUriOverride.isNullOrBlank()
         val needsAnyArt = game.boxArtUrl.isNullOrBlank() ||
             game.box3dArtUrl.isNullOrBlank() ||
             game.spineArtUrl.isNullOrBlank() ||
             game.boxBackArtUrl.isNullOrBlank() ||
             game.heroArtUrl.isNullOrBlank() ||
             game.clearLogoUrl.isNullOrBlank() ||
-            game.screenshotUrl.isNullOrBlank()
+            game.screenshotUrl.isNullOrBlank() ||
+            needsVideo
 
         val lbCandidate = if (launchBoxIndexer != null && (forceRefresh || needsMetadata || needsAnyArt || game.launchboxDbId == null)) {
             val byId = game.launchboxDbId?.let { launchBoxIndexer.findByDatabaseId(game.consoleId, it) }
@@ -754,7 +813,7 @@ class LayeredArtworkScraper(
                 titleScreenUrl = lbMedia?.titleScreenUrl,
                 bannerArtUrl = lbMedia?.bannerUrl,
                 launchboxDbId = lbMedia?.databaseId,
-                videoPreviewUrl = ssMeta?.videoPreviewUrl
+                videoPreviewUrl = if (!lbConfig.videoPreview) null else pickByOrder(lbMedia?.videoPreviewUrl, ssMeta?.videoPreviewUrl)
             )
         } else {
             null
@@ -897,6 +956,29 @@ class LayeredArtworkScraper(
                 preferredRemoteUrl = mergedMeta?.screenshotUrl
             ) { fetchScreenshotUrl(game.consoleId, game.title) }
         }
+        val videoDeferred = async(Dispatchers.IO) {
+            if (!lbConfig.videoPreview) return@async game.videoPreviewUrl
+            val existing = game.videoPreviewUrl
+            if (!forceRefresh) {
+                if (!existing.isNullOrBlank() && (
+                        existing.startsWith("file://") ||
+                            existing.startsWith("content://") ||
+                            com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.isYouTubeUrl(existing)
+                        )
+                ) {
+                    return@async existing
+                }
+                diskCache.findExistingEsdeVideo(esdeSystem, romStem)?.let { return@async it }
+            }
+            val targetRemote = mergedMeta?.videoPreviewUrl
+                ?: existing?.takeIf { it.startsWith("http", ignoreCase = true) }
+                ?: return@async existing
+            cacheOrResolveVideoPreviewUrl(
+                game = game,
+                remoteUrl = targetRemote,
+                forceRefresh = forceRefresh
+            ) ?: existing
+        }
 
         var resolvedBack = backDeferred.await()
         var resolvedSpine = spineDeferred.await()
@@ -940,7 +1022,8 @@ class LayeredArtworkScraper(
             cartDiscArtUrl = cartDiscDeferred.await(),
             titleScreenUrl = titleScreenDeferred.await(),
             bannerArtUrl = bannerDeferred.await(),
-            launchboxDbId = lbMedia?.databaseId ?: game.launchboxDbId
+            launchboxDbId = lbMedia?.databaseId ?: game.launchboxDbId,
+            videoPreviewUrl = videoDeferred.await()
         )
     }
 
@@ -982,6 +1065,7 @@ class LayeredArtworkScraper(
                             res.cartDiscArtUrl != game.cartDiscArtUrl ||
                             res.titleScreenUrl != game.titleScreenUrl ||
                             res.bannerArtUrl != game.bannerArtUrl ||
+                            res.videoPreviewUrl != game.videoPreviewUrl ||
                             res.launchboxDbId != game.launchboxDbId ||
                             merged != game
                         if (changed) {
@@ -990,6 +1074,7 @@ class LayeredArtworkScraper(
                                 merged.clearLogoUrl != null || merged.screenshotUrl != null ||
                                 merged.box3dArtUrl != null || merged.spineArtUrl != null ||
                                 merged.boxBackArtUrl != null || merged.cartDiscArtUrl != null ||
+                                merged.videoPreviewUrl != null ||
                                 merged.developer != game.developer || merged.genre != game.genre ||
                                 merged.rating != game.rating || merged.description != game.description
                             ) {
@@ -1043,7 +1128,8 @@ class LayeredArtworkScraper(
                 val activeConsoleIds = games.map { it.consoleId.lowercase() }.toSet()
                 if (launchBoxIndexer != null && lbConfig.autoSyncCatalog) {
                     val missingShards = activeConsoleIds.any { !launchBoxIndexer.hasShard(it) }
-                    if (missingShards || mode == ScrapeQueueMode.REFRESH_ALL) {
+                    val needsVideoSchemaUpgrade = lbConfig.videoPreview && !launchBoxIndexer.isSchemaCurrent()
+                    if (missingShards || needsVideoSchemaUpgrade || mode == ScrapeQueueMode.REFRESH_ALL) {
                         syncLaunchBoxCatalog(
                             targetConsoleIds = activeConsoleIds,
                             reportToQueueState = true
@@ -1061,7 +1147,8 @@ class LayeredArtworkScraper(
                             game.boxBackArtUrl.isNullOrBlank() ||
                             game.heroArtUrl.isNullOrBlank() ||
                             game.screenshotUrl.isNullOrBlank() ||
-                            game.clearLogoUrl.isNullOrBlank()
+                            game.clearLogoUrl.isNullOrBlank() ||
+                            (lbConfig.videoPreview && game.videoPreviewUrl.isNullOrBlank() && game.videoUriOverride.isNullOrBlank())
                     }
                 }
                 if (targets.isEmpty()) {
@@ -1238,6 +1325,7 @@ class LayeredArtworkScraper(
 
     companion object {
         private const val MAX_IMAGE_BYTES = 10 * 1024 * 1024
+        private const val MAX_VIDEO_BYTES = 48L * 1024L * 1024L
         private const val USER_AGENT = "ArcDS-Android"
         private const val DEFAULT_PARALLEL_WORKERS = 4
         private const val MAX_PARALLEL_WORKERS = 8

@@ -1,5 +1,6 @@
 package com.kvn92.arcds.ui.components
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -308,9 +309,12 @@ object ReelCarouselMath {
     const val SHADE_MAX = 0.88f
     const val SCROLL_STAGE_DIM_CENTER = 0.52f
     const val SCROLL_STAGE_DIM_WING_BOOST = 0.16f
-    const val REFLECTION_HEIGHT_FRACTION = 0.20f
-    const val REFLECTION_GAP_DP = 2f
-    const val REFLECTION_TOP_ALPHA = 0.42f
+    const val REFLECTION_HEIGHT_FRACTION = 0.30f
+    const val REFLECTION_GAP_DP = 1.5f
+    const val REFLECTION_TOP_ALPHA = 0.70f
+    const val REFLECTION_LIGHT_TOP_ALPHA = 0.45f
+    const val REFLECTION_SCROLL_FLOOR = 0.55f
+    const val REFLECTION_MAX_OFFSET = 4.0f
 
     const val COMPOSE_CAMERA_DISTANCE_FACTOR = 16f
 
@@ -440,6 +444,41 @@ object ReelCarouselMath {
                 SCROLL_STAGE_DIM_WING_BOOST * (1f - centerWeight)
             )
         return (base + scrollDim).coerceIn(0f, 0.94f)
+    }
+
+    /**
+     * Smooth wing distance falloff for mirrored floor reflections:
+     * `0 -> 1.00`, `1 -> 0.55`, `2 -> 0.28`, `3 -> 0.12`, `>= 4.0 -> 0.00`.
+     */
+    fun reflectionDistanceWeight(offset: Float): Float {
+        val ad = abs(offset)
+        return when {
+            ad <= 1f -> lerpSmooth(1.00f, 0.55f, ad)
+            ad <= 2f -> lerpSmooth(0.55f, 0.28f, ad - 1f)
+            ad <= 3f -> lerpSmooth(0.28f, 0.12f, ad - 2f)
+            ad < REFLECTION_MAX_OFFSET -> lerpSmooth(0.12f, 0.00f, (ad - 3f) / (REFLECTION_MAX_OFFSET - 3f))
+            else -> 0f
+        }.coerceIn(0f, 1f)
+    }
+
+    /**
+     * Effective reflection alpha multiplier factoring in wing distance, scroll state
+     * (`55%` floor while scrolling, blooming to `100%` when stopped), and Light theme (`0.45 / 0.70`).
+     */
+    fun reflectionIntensityFor(
+        offset: Float,
+        spotlightIntensity: Float,
+        isLightTheme: Boolean = false
+    ): Float {
+        val distWeight = reflectionDistanceWeight(offset)
+        if (distWeight <= 0.001f) return 0f
+        return if (isLightTheme) {
+            (distWeight * (REFLECTION_LIGHT_TOP_ALPHA / REFLECTION_TOP_ALPHA)).coerceIn(0f, 1f)
+        } else {
+            val motionMult = REFLECTION_SCROLL_FLOOR +
+                (1f - REFLECTION_SCROLL_FLOOR) * spotlightIntensity.coerceIn(0f, 1f)
+            (distWeight * motionMult).coerceIn(0f, 1f)
+        }
     }
 
     /**
@@ -1247,7 +1286,8 @@ fun Reel3DCarouselStage(
                     isConsole = isConsoleDeck
                 )
             }
-            LaunchedEffect(prewarmUrls, visualCenterIndex, prewarmW, prewarmH, isConsoleDeck, context) {
+            val useGpuRelief = ConsoleHardware3DReliefMath.shouldUseGpuHardwareRelief(Build.VERSION.SDK_INT)
+            LaunchedEffect(prewarmUrls, visualCenterIndex, prewarmW, prewarmH, isConsoleDeck, useGpuRelief, context) {
                 ArtworkPrefetchCoordinator.prewarmCarouselWindow(
                     context = context,
                     urls = prewarmUrls,
@@ -1256,7 +1296,7 @@ fun Reel3DCarouselStage(
                     heightPx = prewarmH,
                     radius = 6,
                     allowRgb565 = !isConsoleDeck,
-                    transformations = if (isConsoleDeck) listOf(ConsoleHardware3DReliefTransformation) else emptyList(),
+                    transformations = if (isConsoleDeck && !useGpuRelief) listOf(ConsoleHardware3DReliefTransformation) else emptyList(),
                     settleDelayMs = 240L,
                     skipInnerRadius = 4
                 )
@@ -1471,6 +1511,25 @@ private fun CarouselTopLogoOverlay(
                         themePack = theme.themePack
                     )
                 }
+                val logoGpuEffectSpec = remember(
+                    logoVariant,
+                    theme.themePack,
+                    isFolderWordmark,
+                    customLogoUrl,
+                    readableAccent,
+                    item.consoleId,
+                    theme.isLight
+                ) {
+                    resolveConsoleLogoGpuEffectSpec(
+                        variant = logoVariant,
+                        isFolderWordmark = isFolderWordmark,
+                        hasCustomLogo = customLogoUrl != null,
+                        accent = readableAccent,
+                        consoleId = item.consoleId,
+                        onLightSurface = theme.isLight,
+                        themePack = theme.themePack
+                    )
+                }
                 val logoReq = remember(customLogoUrl, bundledLogoRes, logoTransformation, context) {
                     val target: Any? = customLogoUrl ?: bundledLogoRes
                     target?.let {
@@ -1493,24 +1552,29 @@ private fun CarouselTopLogoOverlay(
                 )
                 when {
                     logoReq != null -> {
-                        AsyncImage(
-                            model = logoReq,
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Fit,
-                            alignment = Alignment.Center,
-                            colorFilter = logoColorFilter,
-                            onSuccess = { state ->
-                                val sz = state.painter.intrinsicSize
-                                if (sz.width.isFinite() && sz.height.isFinite() && sz.width > 1f && sz.height > 1f) {
-                                    val ar = sz.width / sz.height
-                                    ConsoleLogoAspectCache.put(aspectCacheKey, ar)
-                                    loadedAspect = ar
-                                }
-                            },
-                            modifier = Modifier
-                                .size(width = logoW.dp, height = logoH.dp)
-                                .testTag("console_carousel_top_logo")
-                        )
+                        GpuOutlinedLogoWrapper(
+                            spec = logoGpuEffectSpec,
+                            logoHeight = logoH.dp
+                        ) {
+                            AsyncImage(
+                                model = logoReq,
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Fit,
+                                alignment = Alignment.Center,
+                                colorFilter = logoColorFilter,
+                                onSuccess = { state ->
+                                    val sz = state.painter.intrinsicSize
+                                    if (sz.width.isFinite() && sz.height.isFinite() && sz.width > 1f && sz.height > 1f) {
+                                        val ar = sz.width / sz.height
+                                        ConsoleLogoAspectCache.put(aspectCacheKey, ar)
+                                        loadedAspect = ar
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(width = logoW.dp, height = logoH.dp)
+                                    .testTag("console_carousel_top_logo")
+                            )
+                        }
                     }
                     isCustomCollectionFolder -> {
                         val lockupTint = when (logoVariant.resolveForTheme(theme.pack)) {
@@ -1763,14 +1827,37 @@ private fun ReelCarouselCardSlot(
         Stroke(width = (1.2f * densityVal).coerceAtLeast(1f))
     }
     val consoleFrontBevelColor = remember(item.accent, isLightTheme) {
-        lerp(Color.White, item.accent, 0.28f).copy(alpha = if (isLightTheme) 0.55f else 1f)
+        CardSurfaceLightingMath.computeStageLightTint(
+            item.accent,
+            CardSurfaceLightingMath.STAGE_ACCENT_MIX_SHEEN
+        ).copy(alpha = if (isLightTheme) 0.55f else 1f)
     }
 
     val lightingRenderer = rememberCardSurfaceLightingRenderer(
         accent = item.accent,
         isLightTheme = isLightTheme
     )
+    var artLoadedVersion by remember(item.id, item.imageUrl, item.bundledArtRes) { mutableIntStateOf(0) }
     val frontFaceLayer = if (geometry.isHorizontal) rememberGraphicsLayer() else null
+    val reflectionFaceLayer = if (geometry.isHorizontal) rememberGraphicsLayer() else null
+    val reflectionCacheState = remember {
+        object {
+            var key: String = ""
+            var widthPx: Int = 0
+            var heightPx: Int = 0
+            var version: Int = -1
+        }
+    }
+    val reflectionMaskBrush = remember {
+        Brush.verticalGradient(
+            0.00f to Color.Black.copy(alpha = ReelCarouselMath.REFLECTION_TOP_ALPHA),
+            0.18f to Color.Black.copy(alpha = 0.52f),
+            0.42f to Color.Black.copy(alpha = 0.28f),
+            0.68f to Color.Black.copy(alpha = 0.10f),
+            0.90f to Color.Black.copy(alpha = 0.015f),
+            1.00f to Color.Transparent
+        )
+    }
     val slotShadowCache = remember { SlotFrameSampleCache() }
 
     val targetDecodeSize = remember(item.isConsole, geometry.heroWidthPx, geometry.heroHeightPx) {
@@ -2294,53 +2381,65 @@ private fun ReelCarouselCardSlot(
                             lightLeanX = shadowSample.shadowDirX,
                             lightLeanY = shadowSample.shadowDirY
                         )
-                        val shouldRecord = frontFaceLayer != null && abs(offset) < 1.85f && alphaVal >= 0.05f
                         val bevelAlpha = if (item.isConsole) {
                             (lightSample.rimEdgeAlpha * (1f - shadeAlpha * 0.90f)).coerceIn(0f, 0.50f)
                         } else {
                             0f
                         }
-                        if (shouldRecord) {
+                        if (frontFaceLayer != null && reflectionFaceLayer != null &&
+                            abs(offset) < ReelCarouselMath.REFLECTION_MAX_OFFSET && alphaVal >= 0.05f
+                        ) {
                             val layerSize = IntSize(
                                 width = size.width.roundToInt().coerceAtLeast(1),
                                 height = size.height.roundToInt().coerceAtLeast(1)
                             )
-                            frontFaceLayer.record(layerSize) {
-                                this@drawWithContent.drawContent()
-                                lightingRenderer.drawSurfaceLighting(
-                                    scope = this,
-                                    sample = lightSample,
-                                    shadeAlpha = shadeAlpha,
-                                    isHorizontal = true,
-                                    shadow = shadowSample
-                                )
-                                if (bevelAlpha > 0.01f) {
-                                    drawRoundRect(
-                                        color = consoleFrontBevelColor,
-                                        alpha = bevelAlpha,
-                                        cornerRadius = CornerRadius(cardCornerRadiusPx, cardCornerRadiusPx),
-                                        style = consoleFrontBevelStroke
-                                    )
+                            val cacheKey = "${item.id}|${item.imageUrl.orEmpty()}|${item.bundledArtRes ?: 0}|$isLightTheme"
+                            val isDirty = reflectionCacheState.key != cacheKey ||
+                                reflectionCacheState.widthPx != layerSize.width ||
+                                reflectionCacheState.heightPx != layerSize.height ||
+                                reflectionCacheState.version != artLoadedVersion
+                            if (isDirty) {
+                                frontFaceLayer.record(layerSize) {
+                                    this@drawWithContent.drawContent()
                                 }
-                            }
-                            drawLayer(frontFaceLayer)
-                        } else {
-                            drawContent()
-                            lightingRenderer.drawSurfaceLighting(
-                                scope = this,
-                                sample = lightSample,
-                                shadeAlpha = shadeAlpha,
-                                isHorizontal = geometry.isHorizontal,
-                                shadow = shadowSample
-                            )
-                            if (bevelAlpha > 0.01f) {
-                                drawRoundRect(
-                                    color = consoleFrontBevelColor,
-                                    alpha = bevelAlpha,
-                                    cornerRadius = CornerRadius(cardCornerRadiusPx, cardCornerRadiusPx),
-                                    style = consoleFrontBevelStroke
+                                val reflSize = IntSize(
+                                    width = layerSize.width,
+                                    height = (layerSize.height * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION)
+                                        .roundToInt()
+                                        .coerceAtLeast(1)
                                 )
+                                reflectionFaceLayer.compositingStrategy =
+                                    androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+                                reflectionFaceLayer.record(reflSize) {
+                                    withTransform({
+                                        translate(top = cardHeightPx)
+                                        scale(scaleX = 1f, scaleY = -1f, pivot = Offset.Zero)
+                                    }) {
+                                        drawLayer(frontFaceLayer)
+                                    }
+                                    drawRect(brush = reflectionMaskBrush, blendMode = BlendMode.DstIn)
+                                }
+                                reflectionCacheState.key = cacheKey
+                                reflectionCacheState.widthPx = layerSize.width
+                                reflectionCacheState.heightPx = layerSize.height
+                                reflectionCacheState.version = artLoadedVersion
                             }
+                        }
+                        drawContent()
+                        lightingRenderer.drawSurfaceLighting(
+                            scope = this,
+                            sample = lightSample,
+                            shadeAlpha = shadeAlpha,
+                            isHorizontal = geometry.isHorizontal,
+                            shadow = shadowSample
+                        )
+                        if (bevelAlpha > 0.01f) {
+                            drawRoundRect(
+                                color = consoleFrontBevelColor,
+                                alpha = bevelAlpha,
+                                cornerRadius = CornerRadius(cardCornerRadiusPx, cardCornerRadiusPx),
+                                style = consoleFrontBevelStroke
+                            )
                         }
                     }
                     .combinedClickable(
@@ -2379,12 +2478,13 @@ private fun ReelCarouselCardSlot(
                             infiniteLoop = geometry.infiniteLoop
                         )
                     },
-                    spotlightIntensityProvider = { currentSpotlightIntensity() }
+                    spotlightIntensityProvider = { currentSpotlightIntensity() },
+                    onPrimaryArtLoaded = { artLoadedVersion++ }
                 )
             }
 
-            // Single-render glossy mirrored floor reflection reusing frontFaceLayer (skipped past |offset| >= 1.85f)
-            if (frontFaceLayer != null) {
+            // Single GPU blit of the pre-masked mirrored studio reflection (zero per-frame offscreen FBO)
+            if (reflectionFaceLayer != null) {
                 val cardReflHeightDp = remember(cardHeightPx, densityVal) {
                     with(density) { (cardHeightPx * ReelCarouselMath.REFLECTION_HEIGHT_FRACTION).toDp() }
                 }
@@ -2395,6 +2495,7 @@ private fun ReelCarouselCardSlot(
                         .requiredSize(width = cardWidthDp, height = cardReflHeightDp)
                         .graphicsLayer {
                             clip = true
+                            compositingStrategy = CompositingStrategy.Auto
                             val off = CardSurfaceLightingMath.offsetForIndex(
                                 index = slotIndex,
                                 visualPosition = currentPosition(),
@@ -2402,50 +2503,30 @@ private fun ReelCarouselCardSlot(
                                 infiniteLoop = geometry.infiniteLoop
                             )
                             val alphaVal = ReelCarouselMath.alphaFor(off, isConsoleDeck = geometry.isConsoleDeck)
-                            if (abs(off) >= 1.85f || alphaVal < 0.05f) {
-                                compositingStrategy = CompositingStrategy.Auto
+                            if (abs(off) >= ReelCarouselMath.REFLECTION_MAX_OFFSET || alphaVal < 0.05f) {
                                 alpha = 0f
                                 return@graphicsLayer
                             }
-                            compositingStrategy = CompositingStrategy.Offscreen
-                            val cw = (1f - abs(off)).coerceIn(0f, 1f)
-                            val spot = currentSpotlightIntensity()
-                            alpha = if (isLightTheme) {
-                                (cw * 0.88f + (1f - cw) * 0.26f).coerceIn(0.18f, 1f)
-                            } else {
-                                (
-                                    cw * (0.18f + 0.82f * spot) +
-                                        (1f - cw) * (0.12f - abs(off) * 0.025f).coerceAtLeast(0.04f)
-                                    ).coerceIn(0.04f, 1f)
-                            }
-                        }
-                        .drawWithCache {
-                            val reflectionMask = Brush.verticalGradient(
-                                0.00f to Color.Black.copy(alpha = ReelCarouselMath.REFLECTION_TOP_ALPHA),
-                                0.14f to Color.Black.copy(alpha = 0.26f),
-                                0.34f to Color.Black.copy(alpha = 0.12f),
-                                0.60f to Color.Black.copy(alpha = 0.035f),
-                                0.86f to Color.Black.copy(alpha = 0.005f),
-                                1.00f to Color.Transparent
+                            alpha = ReelCarouselMath.reflectionIntensityFor(
+                                offset = off,
+                                spotlightIntensity = currentSpotlightIntensity(),
+                                isLightTheme = isLightTheme
                             )
-                            onDrawBehind {
-                                val off = CardSurfaceLightingMath.offsetForIndex(
-                                    index = slotIndex,
-                                    visualPosition = currentPosition(),
-                                    count = geometry.count,
-                                    infiniteLoop = geometry.infiniteLoop
-                                )
-                                if (abs(off) >= 1.85f || ReelCarouselMath.alphaFor(off, isConsoleDeck = geometry.isConsoleDeck) < 0.05f) {
-                                    return@onDrawBehind
-                                }
-                                withTransform({
-                                    translate(top = cardHeightPx)
-                                    scale(scaleX = 1f, scaleY = -1f, pivot = Offset.Zero)
-                                }) {
-                                    drawLayer(frontFaceLayer)
-                                }
-                                drawRect(brush = reflectionMask, blendMode = BlendMode.DstIn)
+                        }
+                        .drawBehind {
+                            val off = CardSurfaceLightingMath.offsetForIndex(
+                                index = slotIndex,
+                                visualPosition = currentPosition(),
+                                count = geometry.count,
+                                infiniteLoop = geometry.infiniteLoop
+                            )
+                            if (abs(off) >= ReelCarouselMath.REFLECTION_MAX_OFFSET ||
+                                reflectionCacheState.version < 0 ||
+                                ReelCarouselMath.alphaFor(off, isConsoleDeck = geometry.isConsoleDeck) < 0.05f
+                            ) {
+                                return@drawBehind
                             }
+                            drawLayer(reflectionFaceLayer)
                         }
                 )
             }
@@ -2507,12 +2588,14 @@ private fun ReelCardArtwork(
     isLightTheme: Boolean = false,
     reduceMotion: Boolean = false,
     offsetProvider: () -> Float = { 0f },
-    spotlightIntensityProvider: () -> Float = { 1f }
+    spotlightIntensityProvider: () -> Float = { 1f },
+    onPrimaryArtLoaded: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val currentOffset by rememberUpdatedState(offsetProvider)
     val currentSpotlight by rememberUpdatedState(spotlightIntensityProvider)
+    val currentOnPrimaryArtLoaded by rememberUpdatedState(onPrimaryArtLoaded)
     var loadedAspect by remember(item.imageUrl) { mutableStateOf<Float?>(null) }
     val artScale = when {
         item.isConsole || item.fitArtwork -> ContentScale.Fit
@@ -2532,16 +2615,17 @@ private fun ReelCardArtwork(
     } else {
         Modifier.fillMaxSize()
     }
-    val urlRequest = remember(item.imageUrl, context, targetDecodeWidthPx, targetDecodeHeightPx, item.isConsole) {
+    val useGpuRelief = ConsoleHardware3DReliefMath.shouldUseGpuHardwareRelief(Build.VERSION.SDK_INT)
+    val urlRequest = remember(item.imageUrl, context, targetDecodeWidthPx, targetDecodeHeightPx, item.isConsole, useGpuRelief) {
         item.imageUrl?.takeIf { it.isNotBlank() }?.let { url ->
             ImageRequest.Builder(context)
                 .data(url)
                 .size(targetDecodeWidthPx, targetDecodeHeightPx)
                 .precision(Precision.INEXACT)
                 .allowRgb565(!item.isConsole)
+                .allowHardware(!item.isConsole || useGpuRelief)
                 .apply {
-                    if (item.isConsole) {
-                        allowHardware(false)
+                    if (item.isConsole && !useGpuRelief) {
                         transformations(ConsoleHardware3DReliefTransformation)
                     }
                 }
@@ -2549,16 +2633,16 @@ private fun ReelCardArtwork(
                 .build()
         }
     }
-    val resRequest = remember(item.bundledArtRes, context, targetDecodeWidthPx, targetDecodeHeightPx, item.isConsole) {
+    val resRequest = remember(item.bundledArtRes, context, targetDecodeWidthPx, targetDecodeHeightPx, item.isConsole, useGpuRelief) {
         item.bundledArtRes?.let { resId ->
             ImageRequest.Builder(context)
                 .data(resId)
                 .size(targetDecodeWidthPx, targetDecodeHeightPx)
                 .precision(Precision.INEXACT)
                 .allowRgb565(!item.isConsole)
+                .allowHardware(!item.isConsole || useGpuRelief)
                 .apply {
-                    if (item.isConsole) {
-                        allowHardware(false)
+                    if (item.isConsole && !useGpuRelief) {
                         transformations(ConsoleHardware3DReliefTransformation)
                     }
                 }
@@ -2567,13 +2651,29 @@ private fun ReelCardArtwork(
         }
     }
 
-    val shadowTint = remember { ColorFilter.tint(Color.Black, BlendMode.SrcIn) }
-    val depthRimTint = remember(item.solidBackgroundColor, isLightTheme) {
+    val depthRimBaseColor = remember(item.solidBackgroundColor, isLightTheme) {
         val base = item.solidBackgroundColor ?: Color(0xFF0D1017)
-        ColorFilter.tint(lerp(base, Color.Black, if (isLightTheme) 0.30f else 0.56f), BlendMode.SrcIn)
+        lerp(base, Color.Black, if (isLightTheme) 0.30f else 0.56f)
     }
-    val specularRimTint = remember(item.accent) {
-        ColorFilter.tint(lerp(Color.White, item.accent, 0.25f), BlendMode.SrcIn)
+    val shadowTint = remember { ColorFilter.tint(Color.Black, BlendMode.SrcIn) }
+    val depthRimTint = remember(depthRimBaseColor) {
+        ColorFilter.tint(depthRimBaseColor, BlendMode.SrcIn)
+    }
+    val specularRimColor = remember(item.accent) {
+        CardSurfaceLightingMath.computeStageLightTint(
+            item.accent,
+            CardSurfaceLightingMath.STAGE_ACCENT_MIX_SHEEN
+        )
+    }
+    val specularRimTint = remember(specularRimColor) {
+        ColorFilter.tint(specularRimColor, BlendMode.SrcIn)
+    }
+    val gpuReliefCache = remember(useGpuRelief) {
+        if (useGpuRelief && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            HardwareReliefGpuEffectCache()
+        } else {
+            null
+        }
     }
 
     fun reliefSample(): HardwareReliefSample {
@@ -2595,6 +2695,34 @@ private fun ReelCardArtwork(
     ) {
         if (!item.isConsole) {
             drawLayerContent(baseArtModifier, null, true)
+            return
+        }
+        if (useGpuRelief && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && gpuReliefCache != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        renderEffect = gpuReliefCache.resolve(
+                            sample = reliefSample(),
+                            depthTint = depthRimBaseColor,
+                            specTint = specularRimColor,
+                            density = density
+                        )
+                    }
+            ) {
+                drawLayerContent(
+                    baseArtModifier.graphicsLayer {
+                        val s = reliefSample()
+                        translationX = s.parallaxXDp * density
+                        translationY = s.parallaxYDp * density
+                        scaleX = s.foregroundScale
+                        scaleY = s.foregroundScale
+                    },
+                    null,
+                    true
+                )
+            }
             return
         }
         Box(
@@ -2656,7 +2784,7 @@ private fun ReelCardArtwork(
     }
 
     when {
-        urlRequest != null && item.isConsole -> ConsoleReliefPainterBox(
+        urlRequest != null && item.isConsole && !useGpuRelief -> ConsoleReliefPainterBox(
             request = urlRequest,
             contentDescription = item.title,
             contentScale = artScale,
@@ -2665,22 +2793,31 @@ private fun ReelCardArtwork(
             specularRimTint = specularRimTint,
             density = density,
             reliefSample = ::reliefSample,
+            modifier = baseArtModifier,
             onSuccessAspect = { loadedAspect = it },
-            modifier = baseArtModifier
+            onPrimaryArtLoaded = currentOnPrimaryArtLoaded
         )
-        urlRequest != null -> AsyncImage(
-            model = urlRequest,
-            contentDescription = item.title,
-            contentScale = artScale,
-            onSuccess = { state ->
-                val sz = state.painter.intrinsicSize
-                if (sz.width > 0f && sz.height > 0f) {
-                    loadedAspect = sz.width / sz.height
-                }
-            },
-            modifier = baseArtModifier
-        )
-        resRequest != null && item.isConsole -> ConsoleReliefPainterBox(
+        urlRequest != null -> ConsoleReliefLayers { layerMod, filter, isPrimary ->
+            AsyncImage(
+                model = urlRequest,
+                contentDescription = if (isPrimary) item.title else null,
+                contentScale = artScale,
+                colorFilter = filter,
+                onSuccess = if (isPrimary) {
+                    { state ->
+                        val sz = state.painter.intrinsicSize
+                        if (sz.width > 0f && sz.height > 0f) {
+                            loadedAspect = sz.width / sz.height
+                        }
+                        currentOnPrimaryArtLoaded()
+                    }
+                } else {
+                    null
+                },
+                modifier = layerMod
+            )
+        }
+        resRequest != null && item.isConsole && !useGpuRelief -> ConsoleReliefPainterBox(
             request = resRequest,
             contentDescription = item.title,
             contentScale = artScale,
@@ -2689,14 +2826,23 @@ private fun ReelCardArtwork(
             specularRimTint = specularRimTint,
             density = density,
             reliefSample = ::reliefSample,
-            modifier = baseArtModifier
+            modifier = baseArtModifier,
+            onPrimaryArtLoaded = currentOnPrimaryArtLoaded
         )
-        resRequest != null -> AsyncImage(
-            model = resRequest,
-            contentDescription = item.title,
-            contentScale = artScale,
-            modifier = baseArtModifier
-        )
+        resRequest != null -> ConsoleReliefLayers { layerMod, filter, isPrimary ->
+            AsyncImage(
+                model = resRequest,
+                contentDescription = if (isPrimary) item.title else null,
+                contentScale = artScale,
+                colorFilter = filter,
+                onSuccess = if (isPrimary) {
+                    { currentOnPrimaryArtLoaded() }
+                } else {
+                    null
+                },
+                modifier = layerMod
+            )
+        }
         item.isConsole && item.consoleId != null -> ConsoleReliefLayers { layerMod, filter, _ ->
             val isShadow = filter === shadowTint
             val isDepth = filter === depthRimTint
@@ -2801,8 +2947,9 @@ private fun ConsoleReliefPainterBox(
     specularRimTint: ColorFilter,
     density: Float,
     reliefSample: () -> HardwareReliefSample,
+    modifier: Modifier = Modifier,
     onSuccessAspect: ((Float) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onPrimaryArtLoaded: (() -> Unit)? = null
 ) {
     val painter = rememberAsyncImagePainter(
         model = request,
@@ -2812,6 +2959,7 @@ private fun ConsoleReliefPainterBox(
             if (onSuccessAspect != null && sz.isSpecified && sz.width > 0f && sz.height > 0f) {
                 onSuccessAspect(sz.width / sz.height)
             }
+            onPrimaryArtLoaded?.invoke()
         }
     )
     Box(

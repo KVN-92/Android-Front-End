@@ -31,7 +31,8 @@ import javax.xml.parsers.SAXParserFactory
 data class LaunchBoxIndexSummary(
     val gamesIndexed: Int,
     val consolesIndexed: Int,
-    val updatedEpochMs: Long
+    val updatedEpochMs: Long,
+    val schemaVersion: Int = 1
 )
 
 /**
@@ -49,6 +50,8 @@ class LaunchBoxCatalogIndexer(
 
     fun hasShard(consoleId: String): Boolean = shardFile(consoleId).let { it.exists() && it.length() > 0L }
 
+    fun isSchemaCurrent(): Boolean = (readManifest()?.schemaVersion ?: 0) >= INDEX_SCHEMA_VERSION
+
     fun shardFile(consoleId: String): File = File(indexDir, "${consoleId.trim().lowercase(Locale.ROOT)}.jsonl")
 
     fun manifestFile(): File = File(indexDir, "manifest.json")
@@ -62,7 +65,8 @@ class LaunchBoxCatalogIndexer(
             LaunchBoxIndexSummary(
                 gamesIndexed = obj.intVal("gamesIndexed") ?: 0,
                 consolesIndexed = obj.intVal("consolesIndexed") ?: 0,
-                updatedEpochMs = (obj["updatedEpochMs"] as? Number)?.toLong() ?: 0L
+                updatedEpochMs = (obj["updatedEpochMs"] as? Number)?.toLong() ?: 0L,
+                schemaVersion = obj.intVal("schemaVersion") ?: 1
             )
         }.getOrNull()
     }
@@ -217,6 +221,7 @@ class LaunchBoxCatalogIndexer(
 
     companion object {
         const val METADATA_ZIP_URL = "https://gamesdb.launchbox-app.com/Metadata.zip"
+        const val INDEX_SCHEMA_VERSION = 2
 
         /**
          * Complete mapping from all 55 ArcDS console IDs to canonical LaunchBox `<Platform>` names.
@@ -390,6 +395,11 @@ class LaunchBoxCatalogIndexer(
                 screenshotUrl = if (config.gameplayScreenshot) pick(listOf("Screenshot - Gameplay", "Screenshot - Game Select")) else null,
                 titleScreenUrl = if (config.titleScreenshot) pick(listOf("Screenshot - Game Title")) else null,
                 bannerUrl = pick(bannerTypes),
+                videoPreviewUrl = if (config.videoPreview) {
+                    com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl(entry.videoUrl)
+                } else {
+                    null
+                },
                 synopsis = if (config.richTextMetadata) entry.overview?.takeIf { it.isNotBlank() } else null,
                 releaseYear = if (config.richTextMetadata) entry.releaseYear else null,
                 developer = if (config.richTextMetadata) entry.developer?.takeIf { it.isNotBlank() } else null,
@@ -450,6 +460,7 @@ class LaunchBoxCatalogIndexer(
                 private var inGame = false
                 private var inAlt = false
                 private var inImage = false
+                private var inVideo = false
                 private var currentTag = ""
                 private val textBuf = StringBuilder(256)
 
@@ -463,6 +474,7 @@ class LaunchBoxCatalogIndexer(
                 private var gGenres = ""
                 private var gPlayers = ""
                 private var gRating: Float? = null
+                private var gVideoUrl = ""
 
                 private var aId = 0
                 private var aName = ""
@@ -471,6 +483,9 @@ class LaunchBoxCatalogIndexer(
                 private var iFile = ""
                 private var iType = ""
                 private var iRegion = ""
+
+                private var vId = 0
+                private var vUrl = ""
 
                 private var parsedGames = 0
 
@@ -482,6 +497,7 @@ class LaunchBoxCatalogIndexer(
                             inGame = true
                             gId = 0; gName = ""; gPlatform = ""; gOverview = ""
                             gReleaseYear = null; gDev = ""; gPub = ""; gGenres = ""; gPlayers = ""; gRating = null
+                            gVideoUrl = ""
                         }
                         "GameAlternateName" -> {
                             inAlt = true; aId = 0; aName = ""
@@ -489,11 +505,14 @@ class LaunchBoxCatalogIndexer(
                         "GameImage" -> {
                             inImage = true; iId = 0; iFile = ""; iType = ""; iRegion = ""
                         }
+                        "GameVideo" -> {
+                            inVideo = true; vId = 0; vUrl = ""
+                        }
                     }
                 }
 
                 override fun characters(ch: CharArray, start: Int, length: Int) {
-                    if (inGame || inAlt || inImage) {
+                    if (inGame || inAlt || inImage || inVideo) {
                         textBuf.append(ch, start, length)
                     }
                 }
@@ -501,21 +520,23 @@ class LaunchBoxCatalogIndexer(
                 override fun endElement(uri: String?, localName: String?, qName: String) {
                     val value = textBuf.toString().trim()
                     when {
-                        inGame -> when (qName) {
-                            "DatabaseID" -> gId = value.toIntOrNull() ?: 0
-                            "Name" -> gName = value
-                            "Platform" -> gPlatform = value
-                            "Overview" -> gOverview = value
-                            "ReleaseYear" -> gReleaseYear = value.take(4).toIntOrNull()
-                            "ReleaseDate" -> if (gReleaseYear == null && value.length >= 4) {
+                        inGame -> when {
+                            qName == "DatabaseID" -> gId = value.toIntOrNull() ?: 0
+                            qName == "Name" -> gName = value
+                            qName == "Platform" -> gPlatform = value
+                            qName == "Overview" -> gOverview = value
+                            qName == "ReleaseYear" -> gReleaseYear = value.take(4).toIntOrNull()
+                            qName == "ReleaseDate" -> if (gReleaseYear == null && value.length >= 4) {
                                 gReleaseYear = value.take(4).toIntOrNull()
                             }
-                            "Developer" -> gDev = value
-                            "Publisher" -> gPub = value
-                            "Genres" -> gGenres = value.replace(";", " / ").trim()
-                            "MaxPlayers" -> gPlayers = value
-                            "CommunityRating" -> gRating = value.toFloatOrNull()?.let { (it / 5f).coerceIn(0f, 1f) }
-                            "Game" -> {
+                            qName == "Developer" -> gDev = value
+                            qName == "Publisher" -> gPub = value
+                            qName == "Genres" -> gGenres = value.replace(";", " / ").trim()
+                            qName == "MaxPlayers" -> gPlayers = value
+                            qName == "CommunityRating" -> gRating = value.toFloatOrNull()?.let { (it / 5f).coerceIn(0f, 1f) }
+                            qName.equals("VideoURL", ignoreCase = true) -> if (value.isNotBlank()) gVideoUrl = value
+                            qName.equals("ThemeVideoURL", ignoreCase = true) -> if (gVideoUrl.isBlank() && value.isNotBlank()) gVideoUrl = value
+                            qName == "Game" -> {
                                 inGame = false
                                 val matchedConsoles = PLATFORM_TO_CONSOLE_IDS[gPlatform.lowercase(Locale.ROOT)]
                                     ?.filter { normalizedTargets.isEmpty() || it in normalizedTargets }
@@ -531,7 +552,8 @@ class LaunchBoxCatalogIndexer(
                                         publisher = gPub.takeIf { it.isNotBlank() },
                                         genres = gGenres.takeIf { it.isNotBlank() },
                                         maxPlayers = gPlayers.takeIf { it.isNotBlank() },
-                                        rating = gRating
+                                        rating = gRating,
+                                        videoUrl = com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl(gVideoUrl)
                                     )
                                     consoleById[gId] = matchedConsoles
                                     parsedGames++
@@ -562,6 +584,24 @@ class LaunchBoxCatalogIndexer(
                                     val rec = gamesById[iId]
                                     if (rec != null && rec.images.size < 40) {
                                         rec.images.add(LaunchBoxImageEntry(iFile, iType, iRegion.takeIf { it.isNotBlank() }))
+                                    }
+                                }
+                            }
+                        }
+                        inVideo -> when {
+                            qName == "DatabaseID" -> vId = value.toIntOrNull() ?: 0
+                            qName.equals("VideoURL", ignoreCase = true) ||
+                                qName.equals("FileName", ignoreCase = true) -> {
+                                if (vUrl.isBlank() && value.isNotBlank()) vUrl = value
+                            }
+                            qName == "GameVideo" -> {
+                                inVideo = false
+                                if (vId > 0 && vUrl.isNotBlank()) {
+                                    val normalized = com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl(vUrl)
+                                    if (normalized != null) {
+                                        gamesById[vId]?.let { rec ->
+                                            if (rec.videoUrl == null) rec.videoUrl = normalized
+                                        }
                                     }
                                 }
                             }
@@ -597,10 +637,11 @@ class LaunchBoxCatalogIndexer(
             val summary = LaunchBoxIndexSummary(
                 gamesIndexed = gamesById.size,
                 consolesIndexed = groupedByConsole.size,
-                updatedEpochMs = System.currentTimeMillis()
+                updatedEpochMs = System.currentTimeMillis(),
+                schemaVersion = INDEX_SCHEMA_VERSION
             )
             File(indexDir, "manifest.json").writeText(
-                "{\"gamesIndexed\":${summary.gamesIndexed},\"consolesIndexed\":${summary.consolesIndexed},\"updatedEpochMs\":${summary.updatedEpochMs}}",
+                "{\"gamesIndexed\":${summary.gamesIndexed},\"consolesIndexed\":${summary.consolesIndexed},\"updatedEpochMs\":${summary.updatedEpochMs},\"schemaVersion\":${summary.schemaVersion}}",
                 Charsets.UTF_8
             )
             return summary
@@ -644,6 +685,7 @@ class LaunchBoxCatalogIndexer(
             val genres: String?,
             val maxPlayers: String?,
             val rating: Float?,
+            var videoUrl: String? = null,
             val alternateNames: MutableList<String> = mutableListOf(),
             val images: MutableList<LaunchBoxImageEntry> = mutableListOf()
         )
@@ -672,6 +714,7 @@ class LaunchBoxCatalogIndexer(
             if (!r.genres.isNullOrBlank()) append(",\"g\":\"").append(escapeJson(r.genres)).append('"')
             if (!r.maxPlayers.isNullOrBlank()) append(",\"pl\":\"").append(escapeJson(r.maxPlayers)).append('"')
             if (r.rating != null) append(",\"rt\":").append(r.rating)
+            if (!r.videoUrl.isNullOrBlank()) append(",\"v\":\"").append(escapeJson(r.videoUrl!!)).append('"')
             if (r.alternateNames.isNotEmpty()) {
                 append(",\"a\":[")
                 r.alternateNames.forEachIndexed { idx, alt ->
@@ -721,6 +764,7 @@ class LaunchBoxCatalogIndexer(
                     genres = obj.str("g"),
                     maxPlayers = obj.str("pl"),
                     rating = (obj["rt"] as? Number)?.toFloat(),
+                    videoUrl = obj.str("v"),
                     images = images
                 )
             }.getOrNull()

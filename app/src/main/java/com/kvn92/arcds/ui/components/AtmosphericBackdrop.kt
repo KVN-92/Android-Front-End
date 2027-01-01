@@ -636,6 +636,42 @@ fun AnimatedBackgroundLayer(
             radius = 1f
         )
     }
+    val auroraPrimaryUnitBrush = remember(drawPrimary) {
+        Brush.verticalGradient(
+            0.0f to Color.Transparent,
+            0.45f to drawPrimary.copy(alpha = 1f),
+            1.0f to Color.Transparent,
+            startY = 0f,
+            endY = 1f
+        )
+    }
+    val auroraSecondaryUnitBrush = remember(drawSecondary) {
+        Brush.verticalGradient(
+            0.0f to Color.Transparent,
+            0.45f to drawSecondary.copy(alpha = 1f),
+            1.0f to Color.Transparent,
+            startY = 0f,
+            endY = 1f
+        )
+    }
+    val horizonGlowUnitBrush = remember(drawPrimary) {
+        Brush.verticalGradient(
+            0.0f to Color.Transparent,
+            0.5f to drawPrimary.copy(alpha = 1f),
+            1.0f to Color.Transparent,
+            startY = 0f,
+            endY = 1f
+        )
+    }
+    val gpuBackend = remember(resolvedStyle) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            BackdropGpuOffloadRegistry.supportsAgslGpuShader(resolvedStyle)
+        ) {
+            runCatching { AgslBackdropShaderBackend(resolvedStyle) }.getOrNull()
+        } else {
+            null
+        }
+    }
     val twoPi = (2.0 * PI).toFloat()
 
     Canvas(modifier = modifier) {
@@ -643,6 +679,21 @@ fun AnimatedBackgroundLayer(
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
         val phase = phaseState.floatValue
+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && gpuBackend != null) {
+            gpuBackend.draw(
+                scope = this,
+                phase = phase,
+                primaryColor = drawPrimary,
+                secondaryColor = drawSecondary,
+                highlightColor = highlightColor,
+                isOled = theme.isOled,
+                isLight = isLight,
+                safeScale = safeScale,
+                density = density
+            )
+            return@Canvas
+        }
 
         when (resolvedStyle) {
             AnimatedBackgroundStyle.DUAL_SPOTLIGHTS -> {
@@ -821,48 +872,56 @@ fun AnimatedBackgroundLayer(
 
             AnimatedBackgroundStyle.AURORA_CURTAINS -> {
                 val bands = 4
+                val bandAlpha = ((if (isLight) 0.24f else 0.14f) * safeScale).coerceAtMost(if (isLight) 0.36f else 0.24f)
                 for (i in 0 until bands) {
                     val baseY = h * (0.14f + i * 0.16f)
                     val curtainH = h * 0.24f
+                    val gradStart = baseY - h * 0.06f
+                    val gradSpan = (curtainH + h * 0.06f).coerceAtLeast(1f)
+                    val unitBrush = if (i % 2 == 0) auroraPrimaryUnitBrush else auroraSecondaryUnitBrush
                     reusablePath.reset()
                     val steps = 18
                     val shift = phase * twoPi * (1f + i * 0.15f) + i * 1.2f
-                    reusablePath.moveTo(0f, baseY + curtainH)
+                    reusablePath.moveTo(0f, 1f)
                     for (s in 0..steps) {
                         val xf = s.toFloat() / steps
-                        val x = xf * w
                         val wave = sin(xf * twoPi * 1.4f + shift) * h * 0.055f +
                             cos(xf * twoPi * 0.7f - shift * 0.6f) * h * 0.03f
-                        reusablePath.lineTo(x, baseY + wave)
+                        val yNorm = ((baseY + wave) - gradStart) / gradSpan
+                        reusablePath.lineTo(xf, yNorm)
                     }
-                    reusablePath.lineTo(w, baseY + curtainH)
+                    reusablePath.lineTo(1f, 1f)
                     reusablePath.close()
-                    val c = if (i % 2 == 0) drawPrimary else drawSecondary
-                    drawPath(
-                        path = reusablePath,
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.45f to c.copy(alpha = ((if (isLight) 0.24f else 0.14f) * safeScale).coerceAtMost(if (isLight) 0.36f else 0.24f)),
-                            1.0f to Color.Transparent,
-                            startY = baseY - h * 0.06f,
-                            endY = baseY + curtainH
+                    withTransform({
+                        translate(left = 0f, top = gradStart)
+                        scale(scaleX = w, scaleY = gradSpan, pivot = Offset.Zero)
+                    }) {
+                        drawPath(
+                            path = reusablePath,
+                            brush = unitBrush,
+                            alpha = bandAlpha
                         )
-                    )
+                    }
                 }
             }
 
             AnimatedBackgroundStyle.HORIZON_GRID -> {
                 val horizonY = h * 0.56f
-                // Soft horizon glow
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.5f to drawPrimary.copy(alpha = ((if (isLight) 0.24f else 0.16f) * safeScale).coerceAtMost(if (isLight) 0.34f else 0.24f)),
-                        1.0f to Color.Transparent,
-                        startY = horizonY - h * 0.14f,
-                        endY = horizonY + h * 0.18f
+                val glowStart = horizonY - h * 0.14f
+                val glowSpan = (h * 0.32f).coerceAtLeast(1f)
+                val glowAlpha = ((if (isLight) 0.24f else 0.16f) * safeScale).coerceAtMost(if (isLight) 0.34f else 0.24f)
+                // Soft horizon glow using hoisted unit brush
+                withTransform({
+                    translate(left = 0f, top = glowStart)
+                    scale(scaleX = w, scaleY = glowSpan, pivot = Offset.Zero)
+                }) {
+                    drawRect(
+                        brush = horizonGlowUnitBrush,
+                        topLeft = Offset.Zero,
+                        size = Size(1f, 1f),
+                        alpha = glowAlpha
                     )
-                )
+                }
                 val gridAlpha = ((if (isLight) 0.30f else 0.24f) * safeScale).coerceAtMost(if (isLight) 0.42f else 0.32f)
                 val stroke = 1.1.dp.toPx()
                 // Horizontal receding lines

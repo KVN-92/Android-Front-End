@@ -93,6 +93,7 @@ fun BoundPrimarySurface(
     val isPermissionsChecklistOpen by container.sessionCoordinator.isPermissionsChecklistOpen.collectAsStateWithLifecycle()
     val permissionsChecklistIsFirstRun by container.sessionCoordinator.permissionsChecklistIsFirstRun.collectAsStateWithLifecycle()
     val permissionsChecklistFocus by container.sessionCoordinator.permissionsChecklistFocusedIndex.collectAsStateWithLifecycle()
+    val onboardingState by container.sessionCoordinator.onboardingState.collectAsStateWithLifecycle()
     val launchIgnition by container.sessionCoordinator.launchIgnition.collectAsStateWithLifecycle()
     val searchOverlayFocusedIndex by container.sessionCoordinator.searchOverlayFocusedIndex.collectAsStateWithLifecycle()
     val searchKeyboardPulse by container.sessionCoordinator.searchKeyboardPulse.collectAsStateWithLifecycle()
@@ -113,7 +114,7 @@ fun BoundPrimarySurface(
     }.collectAsStateWithLifecycle(initialValue = com.kvn92.arcds.data.local.LauncherPreferences())
 
     val libraryState by container.libraryViewModel.uiState.collectAsStateWithLifecycle()
-    val settingsState = if (secondaryViewModelsReady || activeHub == LauncherHub.SETTINGS || isQuickPanelOpen) {
+    val settingsState = if (secondaryViewModelsReady || activeHub == LauncherHub.SETTINGS || isQuickPanelOpen || onboardingState.isOpen) {
         container.settingsViewModel.uiState.collectAsStateWithLifecycle().value
     } else {
         com.kvn92.arcds.viewmodel.SettingsUiState(preferences = livePrefsSnapshot)
@@ -159,6 +160,21 @@ fun BoundPrimarySurface(
         PrimaryShellActions(
             onActivatePermission = container.sessionCoordinator::requestPermissionAction,
             onDismissPermissionsChecklist = container.sessionCoordinator::dismissPermissionsChecklist,
+            onboardingActions = com.kvn92.arcds.ui.components.OnboardingWizardActions(
+                onJumpToStep = container.sessionCoordinator::jumpToOnboardingStep,
+                onFocusRow = container.sessionCoordinator::setOnboardingFocusedRow,
+                onConfirmRow = container.sessionCoordinator::confirmOnboardingRow,
+                onStepDelta = { step, rowIdx, forward ->
+                    container.settingsViewModel.handleOnboardingStepDelta(step, rowIdx, forward)
+                },
+                onPreviousStep = container.sessionCoordinator::retreatOnboardingStep,
+                onContinueOrFinish = container.sessionCoordinator::advanceOnboardingStep,
+                onSkip = { container.sessionCoordinator.completeOnboardingWizard(skipped = true) },
+                onActivatePermission = container.sessionCoordinator::requestPermissionAction,
+                onShizukuAutoGrantAll = { container.settingsViewModel.autoGrantPermissionsViaShizuku() },
+                onToggleAutoScrapeOnFinish = container.sessionCoordinator::toggleOnboardingAutoScrapeOnFinish,
+                onSettingsEvent = container.settingsViewModel::onEvent
+            ),
             onSearchQueryChange = { q -> container.companionViewModel.updateSearchQuery(q) },
             onSelectSearchResult = { item -> container.companionViewModel.activateSearchResult(item) },
             onDismissSearchOverlay = { container.companionViewModel.closeSearchOverlay() },
@@ -485,7 +501,8 @@ fun BoundPrimarySurface(
         keyboardState = keyboardState,
         consoleKeyboardController = container.consoleKeyboardController,
         pendingShizukuReturnClose = pendingShizukuReturnClose,
-        shizukuRebootReminder = shizukuRebootReminder
+        shizukuRebootReminder = shizukuRebootReminder,
+        onboardingState = onboardingState
     )
 
     val devOverlayPrefs = remember(
@@ -632,6 +649,7 @@ fun BoundCompanionSurface(
     val appsState by container.appsViewModel.uiState.collectAsStateWithLifecycle()
     val isBootRevealVisible by container.sessionCoordinator.isBootRevealVisible.collectAsStateWithLifecycle()
     val leftPagesMenuState by container.sessionCoordinator.leftPagesMenuState.collectAsStateWithLifecycle()
+    val onboardingState by container.sessionCoordinator.onboardingState.collectAsStateWithLifecycle()
 
     val audioPrefsFlow = remember(container) {
         container.preferencesDataSource.preferencesFlow
@@ -753,6 +771,7 @@ fun BoundCompanionSurface(
                 onWakeCompanion = container.companionViewModel::wakeCompanionScreen,
                 onSleepCompanion = container.companionViewModel::sleepCompanionScreen,
                 onCloseRunningEmulator = container.companionViewModel::closeRunningEmulatorViaShizuku,
+                onboardingState = onboardingState,
                 modifier = Modifier.fillMaxSize()
             )
             if (isDualScreenMode && keyboardState.isOpen) {

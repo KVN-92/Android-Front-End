@@ -1577,17 +1577,31 @@ private fun ConsoleTileCard(
                 isLightTheme = theme.isLight,
                 reduceMotion = reduceMotion
             )
+            val useGpuRelief = ConsoleHardware3DReliefMath.shouldUseGpuHardwareRelief(Build.VERSION.SDK_INT)
+            val hardwareDepthColor = remember(solidConsoleBg, theme.isLight) {
+                lerp(solidConsoleBg, Color.Black, if (theme.isLight) 0.32f else 0.58f)
+            }
+            val hardwareSpecColor = remember(tileAccent) {
+                CardSurfaceLightingMath.computeStageLightTint(
+                    tileAccent,
+                    CardSurfaceLightingMath.STAGE_ACCENT_MIX_SHEEN
+                )
+            }
             val hardwareShadowTint = remember(theme.isLight) {
                 ColorFilter.tint(Color.Black, BlendMode.SrcIn)
             }
-            val hardwareDepthTint = remember(solidConsoleBg, theme.isLight) {
-                ColorFilter.tint(
-                    lerp(solidConsoleBg, Color.Black, if (theme.isLight) 0.32f else 0.58f),
-                    BlendMode.SrcIn
-                )
+            val hardwareDepthTint = remember(hardwareDepthColor) {
+                ColorFilter.tint(hardwareDepthColor, BlendMode.SrcIn)
             }
-            val hardwareSpecTint = remember(tileAccent) {
-                ColorFilter.tint(lerp(Color.White, tileAccent, 0.25f), BlendMode.SrcIn)
+            val hardwareSpecTint = remember(hardwareSpecColor) {
+                ColorFilter.tint(hardwareSpecColor, BlendMode.SrcIn)
+            }
+            val gpuReliefCache = remember(useGpuRelief) {
+                if (useGpuRelief && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    HardwareReliefGpuEffectCache()
+                } else {
+                    null
+                }
             }
 
             @Composable
@@ -1596,6 +1610,36 @@ private fun ConsoleTileCard(
                 scale: ContentScale,
                 artPad: androidx.compose.ui.unit.Dp
             ) {
+                if (useGpuRelief && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && gpuReliefCache != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                renderEffect = gpuReliefCache.resolve(
+                                    sample = reliefSample,
+                                    depthTint = hardwareDepthColor,
+                                    specTint = hardwareSpecColor,
+                                    density = innerDensity
+                                )
+                            }
+                    ) {
+                        AsyncImage(
+                            model = model,
+                            contentDescription = item.title,
+                            contentScale = scale,
+                            colorFilter = unfocusedFilter,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(artPad)
+                                .graphicsLayer {
+                                    translationY = reliefSample.parallaxYDp * innerDensity
+                                    scaleX = reliefSample.foregroundScale
+                                    scaleY = reliefSample.foregroundScale
+                                }
+                        )
+                    }
+                    return
+                }
                 val painter = rememberAsyncImagePainter(
                     model = model,
                     contentScale = scale
@@ -1678,14 +1722,18 @@ private fun ConsoleTileCard(
 
             when {
                 !photoUrl.isNullOrBlank() -> {
-                    val photoRequest = remember(photoUrl, context) {
+                    val photoRequest = remember(photoUrl, context, useGpuRelief) {
                         ImageRequest.Builder(context)
                             .data(photoUrl)
                             .size(448, 384)
                             .precision(Precision.INEXACT)
                             .allowRgb565(false)
-                            .allowHardware(false)
-                            .transformations(ConsoleHardware3DReliefTransformation)
+                            .allowHardware(useGpuRelief)
+                            .apply {
+                                if (!useGpuRelief) {
+                                    transformations(ConsoleHardware3DReliefTransformation)
+                                }
+                            }
                             .crossfade(false)
                             .build()
                     }
@@ -1694,14 +1742,18 @@ private fun ConsoleTileCard(
                     GridHardwareReliefLayers(model = photoRequest, scale = artScale, artPad = artPad)
                 }
                 bundledArtRes != null -> {
-                    val resRequest = remember(bundledArtRes, context) {
+                    val resRequest = remember(bundledArtRes, context, useGpuRelief) {
                         ImageRequest.Builder(context)
                             .data(bundledArtRes)
                             .size(448, 384)
                             .precision(Precision.INEXACT)
                             .allowRgb565(false)
-                            .allowHardware(false)
-                            .transformations(ConsoleHardware3DReliefTransformation)
+                            .allowHardware(useGpuRelief)
+                            .apply {
+                                if (!useGpuRelief) {
+                                    transformations(ConsoleHardware3DReliefTransformation)
+                                }
+                            }
                             .crossfade(false)
                             .build()
                     }

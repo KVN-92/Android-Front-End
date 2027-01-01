@@ -12,9 +12,15 @@ import com.kvn92.arcds.data.model.FocusedItemPreview
 import com.kvn92.arcds.data.model.LaunchIgnitionState
 import com.kvn92.arcds.data.model.LauncherHub
 import com.kvn92.arcds.data.model.LauncherPermissionId
+import com.kvn92.arcds.data.model.ConsoleOnboardingNavigator
 import com.kvn92.arcds.data.model.LeftPagesMenuLogic
 import com.kvn92.arcds.data.model.LeftPagesMenuPhase
 import com.kvn92.arcds.data.model.LeftPagesMenuState
+import com.kvn92.arcds.data.model.OnboardingAction
+import com.kvn92.arcds.data.model.OnboardingContext
+import com.kvn92.arcds.data.model.OnboardingFinishedEvent
+import com.kvn92.arcds.data.model.OnboardingStep
+import com.kvn92.arcds.data.model.OnboardingUiState
 import com.kvn92.arcds.data.model.SearchResultItem
 import com.kvn92.arcds.data.model.ShortcutSlotAction
 import kotlinx.coroutines.CoroutineScope
@@ -307,6 +313,34 @@ class LauncherSessionCoordinator(
     private val _permissionsChecklistDismissedEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 4)
     val permissionsChecklistDismissedEvents: SharedFlow<Boolean> = _permissionsChecklistDismissedEvents.asSharedFlow()
 
+    private val _onboardingState = MutableStateFlow(OnboardingUiState())
+    val onboardingState: StateFlow<OnboardingUiState> = _onboardingState.asStateFlow()
+
+    private var onboardingContext: OnboardingContext = OnboardingContext()
+    private var onboardingVisiblePermissionIds: List<LauncherPermissionId> = emptyList()
+    private var onboardingInitialDisplayChoice: Int = ConsoleOnboardingNavigator.DISPLAY_SINGLE_INDEX
+
+    private val _onboardingActionRequests = MutableSharedFlow<OnboardingAction>(extraBufferCapacity = 8)
+    val onboardingActionRequests: SharedFlow<OnboardingAction> = _onboardingActionRequests.asSharedFlow()
+
+    private val _onboardingStepDeltaRequests = MutableSharedFlow<Pair<OnboardingStep, Pair<Int, Boolean>>>(extraBufferCapacity = 8)
+    val onboardingStepDeltaRequests: SharedFlow<Pair<OnboardingStep, Pair<Int, Boolean>>> = _onboardingStepDeltaRequests.asSharedFlow()
+
+    private val _onboardingRowConfirmRequests = MutableSharedFlow<Pair<OnboardingStep, Int>>(extraBufferCapacity = 8)
+    val onboardingRowConfirmRequests: SharedFlow<Pair<OnboardingStep, Int>> = _onboardingRowConfirmRequests.asSharedFlow()
+
+    private val _onboardingFinishedEvents = MutableSharedFlow<OnboardingFinishedEvent>(extraBufferCapacity = 4)
+    val onboardingFinishedEvents: SharedFlow<OnboardingFinishedEvent> = _onboardingFinishedEvents.asSharedFlow()
+
+    @Volatile
+    var isOnboardingAuthModalOpenProvider: () -> Boolean = { false }
+
+    @Volatile
+    var onboardingAuthModalCommandHandler: ((ControllerCommand) -> Boolean)? = null
+
+    @Volatile
+    var onboardingAuthModalBackHandler: (() -> Boolean)? = null
+
     private val _statusMessage = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val statusMessage: SharedFlow<String> = _statusMessage.asSharedFlow()
 
@@ -401,6 +435,7 @@ class LauncherSessionCoordinator(
         if (_launchIgnition.value != null) return false
         if (keyboardController?.state?.value?.isOpen == true) return false
         if (_whatsNewDigest.value != null) return false
+        if (_onboardingState.value.isOpen) return false
         if (_isPermissionsChecklistOpen.value) return false
         if (_isSearchOverlayOpen.value) return false
         if (_leftPagesMenuState.value.isPresenting) return false
@@ -1074,6 +1109,199 @@ class LauncherSessionCoordinator(
         _permissionActionRequests.tryEmit(id)
     }
 
+    fun updateOnboardingContext(
+        hasSecondaryDisplayHardware: Boolean,
+        permissionIds: List<LauncherPermissionId>,
+        shizukuAutoGrantAvailable: Boolean,
+        hasRemovableSdCard: Boolean
+    ) {
+        onboardingVisiblePermissionIds = permissionIds
+        onboardingContext = OnboardingContext(
+            hasSecondaryDisplayHardware = hasSecondaryDisplayHardware,
+            permissionsCount = permissionIds.size,
+            shizukuAutoGrantAvailable = shizukuAutoGrantAvailable,
+            hasRemovableSdCard = hasRemovableSdCard
+        )
+        val current = _onboardingState.value
+        if (current.isOpen) {
+            _onboardingState.value = ConsoleOnboardingNavigator.clampState(current, onboardingContext)
+        }
+    }
+
+    fun openOnboardingWizard(
+        firstRun: Boolean,
+        initialFocusedDisplayChoice: Int = if (onboardingContext.hasSecondaryDisplayHardware) {
+            ConsoleOnboardingNavigator.DISPLAY_DUAL_INDEX
+        } else {
+            ConsoleOnboardingNavigator.DISPLAY_SINGLE_INDEX
+        }
+    ) {
+        cancelLeftPagesMenu(silent = true)
+        _isQuickPanelOpen.value = false
+        _isSearchOverlayOpen.value = false
+        _isPermissionsChecklistOpen.value = false
+        onboardingInitialDisplayChoice = initialFocusedDisplayChoice
+        _onboardingState.value = OnboardingUiState(
+            isOpen = true,
+            isFirstRun = firstRun,
+            stepIndex = 0,
+            focusedRowIndex = 0,
+            autoScrapeOnFinish = true
+        )
+        systemBridge.refreshStatus()
+        if (!firstRun) {
+            haptics.panelSlide(opening = true)
+        }
+    }
+
+    fun setOnboardingFocusedRow(index: Int) {
+        val current = _onboardingState.value
+        if (!current.isOpen) return
+        val clamped = ConsoleOnboardingNavigator.clampFocus(current.currentStep, index, onboardingContext)
+        if (clamped != current.focusedRowIndex) {
+            _onboardingState.value = current.copy(focusedRowIndex = clamped)
+        }
+    }
+
+    fun setOnboardingAutoScrapeOnFinish(enabled: Boolean) {
+        val current = _onboardingState.value
+        if (!current.isOpen) return
+        _onboardingState.value = current.copy(autoScrapeOnFinish = enabled)
+        haptics.tick()
+    }
+
+    fun toggleOnboardingAutoScrapeOnFinish() {
+        val current = _onboardingState.value
+        if (!current.isOpen) return
+        _onboardingState.value = current.copy(autoScrapeOnFinish = !current.autoScrapeOnFinish)
+        haptics.tick()
+    }
+
+    fun jumpToOnboardingStep(stepIndex: Int) {
+        val current = _onboardingState.value
+        if (!current.isOpen) return
+        val next = ConsoleOnboardingNavigator.jumpToStep(
+            state = current,
+            targetStepIndex = stepIndex,
+            context = onboardingContext,
+            initialDisplayChoice = onboardingInitialDisplayChoice
+        )
+        if (next.stepIndex != current.stepIndex) {
+            haptics.tick()
+        }
+        _onboardingState.value = next
+    }
+
+    fun advanceOnboardingStep() {
+        val current = _onboardingState.value
+        if (!current.isOpen) return
+        if (current.isLastStep) {
+            completeOnboardingWizard(skipped = false)
+            return
+        }
+        val (next, moved) = ConsoleOnboardingNavigator.stepForward(
+            state = current,
+            context = onboardingContext,
+            initialDisplayChoice = onboardingInitialDisplayChoice
+        )
+        if (moved) {
+            haptics.confirm()
+            _onboardingState.value = next
+        }
+    }
+
+    fun retreatOnboardingStep() {
+        val current = _onboardingState.value
+        if (!current.isOpen) return
+        val (next, moved) = ConsoleOnboardingNavigator.stepBackward(
+            state = current,
+            context = onboardingContext,
+            initialDisplayChoice = onboardingInitialDisplayChoice
+        )
+        if (moved) {
+            haptics.back()
+            _onboardingState.value = next
+        } else if (!current.isFirstRun) {
+            haptics.back()
+            completeOnboardingWizard(skipped = true)
+        } else {
+            val continueIdx = ConsoleOnboardingNavigator.continueIndex(current.currentStep, onboardingContext)
+            _onboardingState.value = current.copy(focusedRowIndex = continueIdx)
+            haptics.tick()
+        }
+    }
+
+    fun completeOnboardingWizard(skipped: Boolean) {
+        val current = _onboardingState.value
+        if (!current.isOpen) return
+        _onboardingState.value = current.copy(isOpen = false)
+        if (skipped) {
+            haptics.back()
+        } else {
+            haptics.confirm()
+        }
+        _onboardingFinishedEvents.tryEmit(
+            OnboardingFinishedEvent(
+                isFirstRun = current.isFirstRun,
+                skipped = skipped,
+                autoScrapeOnFinish = current.autoScrapeOnFinish
+            )
+        )
+    }
+
+    fun requestOnboardingAction(action: OnboardingAction) {
+        haptics.confirm()
+        _onboardingActionRequests.tryEmit(action)
+    }
+
+    fun confirmOnboardingRow(step: OnboardingStep, rowIndex: Int) {
+        val current = _onboardingState.value
+        if (!current.isOpen) return
+        if (rowIndex == ConsoleOnboardingNavigator.continueIndex(step, onboardingContext)) {
+            advanceOnboardingStep()
+            return
+        }
+        when (step) {
+            OnboardingStep.PERMISSIONS_READINESS -> {
+                if (rowIndex == ConsoleOnboardingNavigator.SHIZUKU_AUTO_GRANT_INDEX && onboardingContext.shizukuAutoGrantAvailable) {
+                    requestOnboardingAction(OnboardingAction.RequestShizukuAutoGrant)
+                } else if (rowIndex in onboardingVisiblePermissionIds.indices) {
+                    requestOnboardingAction(OnboardingAction.RequestPermission(onboardingVisiblePermissionIds[rowIndex]))
+                }
+            }
+            OnboardingStep.LIBRARY_STORAGE -> {
+                when (rowIndex) {
+                    ConsoleOnboardingNavigator.LIBRARY_PRIMARY_FOLDER_INDEX ->
+                        requestOnboardingAction(OnboardingAction.PickPrimaryRomFolder)
+                    ConsoleOnboardingNavigator.secondaryRomFolderRowIndex(onboardingContext) ->
+                        requestOnboardingAction(OnboardingAction.PickSecondaryRomFolder)
+                    ConsoleOnboardingNavigator.scanRomsRowIndex(onboardingContext) ->
+                        requestOnboardingAction(OnboardingAction.ScanRomFolder)
+                }
+            }
+            OnboardingStep.ARTWORK_MEDIA_SCRAPER -> {
+                if (rowIndex == ConsoleOnboardingNavigator.MEDIA_AUTO_SCRAPE_INDEX) {
+                    toggleOnboardingAutoScrapeOnFinish()
+                } else {
+                    haptics.confirm()
+                    _onboardingRowConfirmRequests.tryEmit(step to rowIndex)
+                }
+            }
+            OnboardingStep.SERVICES_IGNITION -> {
+                when (rowIndex) {
+                    ConsoleOnboardingNavigator.SERVICES_ROMM_INDEX ->
+                        requestOnboardingAction(OnboardingAction.OpenRommLogin)
+                    ConsoleOnboardingNavigator.SERVICES_RA_INDEX ->
+                        requestOnboardingAction(OnboardingAction.OpenRaLogin)
+                }
+            }
+            else -> {
+                haptics.confirm()
+                _onboardingRowConfirmRequests.tryEmit(step to rowIndex)
+            }
+        }
+    }
+
     fun dispatchCommand(command: ControllerCommand, isRepeat: Boolean = false) {
         handleCommand(command, isRepeat = isRepeat)
     }
@@ -1092,10 +1320,15 @@ class LauncherSessionCoordinator(
             return
         }
 
-        // 1. Full-screen system modals (What's New, Permissions Checklist, Global Search)
+        // 1. Full-screen system modals (What's New, Onboarding Wizard, Permissions Checklist, Global Search)
         val activeDigest = _whatsNewDigest.value
         if (activeDigest != null) {
             handleWhatsNewCommand(activeDigest, command)
+            return
+        }
+
+        if (_onboardingState.value.isOpen) {
+            handleOnboardingCommand(command)
             return
         }
 
@@ -1715,6 +1948,111 @@ class LauncherSessionCoordinator(
                         setQuickPanelOpen(false)
                         systemBridge.openSystemSettings()
                     }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun handleOnboardingCommand(command: ControllerCommand) {
+        if (isOnboardingAuthModalOpenProvider()) {
+            if (command == ControllerCommand.BACK) {
+                onboardingAuthModalBackHandler?.invoke()
+            } else {
+                onboardingAuthModalCommandHandler?.invoke(command)
+            }
+            return
+        }
+        val state = _onboardingState.value
+        val step = state.currentStep
+        val minIdx = ConsoleOnboardingNavigator.minFocusIndex(step, onboardingContext)
+        val maxIdx = ConsoleOnboardingNavigator.continueIndex(step, onboardingContext)
+        val index = state.focusedRowIndex.coerceIn(minIdx, maxIdx)
+        when (command) {
+            ControllerCommand.MOVE_UP,
+            ControllerCommand.RIGHT_STICK_UP -> {
+                val (next, moved) = ConsoleOnboardingNavigator.moveFocusVertical(state, -1, onboardingContext)
+                if (moved) {
+                    haptics.tick()
+                    _onboardingState.value = next
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.MOVE_DOWN,
+            ControllerCommand.RIGHT_STICK_DOWN -> {
+                val (next, moved) = ConsoleOnboardingNavigator.moveFocusVertical(state, +1, onboardingContext)
+                if (moved) {
+                    haptics.tick()
+                    _onboardingState.value = next
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.PREV_HUB -> {
+                val (next, moved) = ConsoleOnboardingNavigator.stepBackward(
+                    state = state,
+                    context = onboardingContext,
+                    initialDisplayChoice = onboardingInitialDisplayChoice
+                )
+                if (moved) {
+                    haptics.back()
+                    _onboardingState.value = next
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.NEXT_HUB -> {
+                val (next, moved) = ConsoleOnboardingNavigator.stepForward(
+                    state = state,
+                    context = onboardingContext,
+                    initialDisplayChoice = onboardingInitialDisplayChoice
+                )
+                if (moved) {
+                    haptics.confirm()
+                    _onboardingState.value = next
+                } else {
+                    haptics.boundaryThud()
+                }
+            }
+            ControllerCommand.MOVE_LEFT,
+            ControllerCommand.RIGHT_STICK_LEFT -> {
+                if (step == OnboardingStep.ARTWORK_MEDIA_SCRAPER && index == ConsoleOnboardingNavigator.MEDIA_AUTO_SCRAPE_INDEX) {
+                    toggleOnboardingAutoScrapeOnFinish()
+                } else {
+                    _onboardingStepDeltaRequests.tryEmit(step to (index to false))
+                }
+            }
+            ControllerCommand.MOVE_RIGHT,
+            ControllerCommand.RIGHT_STICK_RIGHT -> {
+                if (step == OnboardingStep.ARTWORK_MEDIA_SCRAPER && index == ConsoleOnboardingNavigator.MEDIA_AUTO_SCRAPE_INDEX) {
+                    toggleOnboardingAutoScrapeOnFinish()
+                } else {
+                    _onboardingStepDeltaRequests.tryEmit(step to (index to true))
+                }
+            }
+            ControllerCommand.ACTION_Y -> {
+                when (step) {
+                    OnboardingStep.PERMISSIONS_READINESS -> {
+                        if (onboardingContext.shizukuAutoGrantAvailable) {
+                            requestOnboardingAction(OnboardingAction.RequestShizukuAutoGrant)
+                        }
+                    }
+                    OnboardingStep.LIBRARY_STORAGE -> {
+                        requestOnboardingAction(OnboardingAction.ScanRomFolder)
+                    }
+                    else -> Unit
+                }
+            }
+            ControllerCommand.CONFIRM -> confirmOnboardingRow(step, index)
+            ControllerCommand.BACK -> retreatOnboardingStep()
+            ControllerCommand.HOME -> {
+                if (!state.isFirstRun) {
+                    completeOnboardingWizard(skipped = true)
+                    requestHomeRestore("Home from Onboarding")
+                } else {
+                    _onboardingState.value = state.copy(focusedRowIndex = maxIdx)
+                    haptics.tick()
                 }
             }
             else -> Unit
