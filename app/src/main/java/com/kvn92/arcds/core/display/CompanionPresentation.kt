@@ -1,8 +1,11 @@
 package com.kvn92.arcds.core.display
 
+import android.annotation.SuppressLint
 import android.app.Presentation
 import android.os.Bundle
 import android.view.Display
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -32,7 +35,10 @@ class CompanionPresentation(
         if (useOverlayWindowType) {
             window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         }
-        window?.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+        window?.addFlags(
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        )
         window?.let { ImmersiveModeController.applyOnCreate(it, immersiveModeEnabled) }
 
         val decorView = window?.decorView
@@ -47,6 +53,17 @@ class CompanionPresentation(
             setContent(content)
         }
         setContentView(composeView)
+    }
+
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (hostActivity.dispatchKeyEvent(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (hostActivity.dispatchGenericMotionEvent(event)) return true
+        return super.dispatchGenericMotionEvent(event)
     }
 
     fun updateImmersiveMode(enabled: Boolean) {

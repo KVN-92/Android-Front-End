@@ -1316,19 +1316,19 @@ private fun rememberGridStageSpotlightIntensity(
         if (moved || isScrolling) {
             spotlightAnim.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 65, easing = LinearOutSlowInEasing)
+                animationSpec = tween(durationMillis = 90, easing = LinearOutSlowInEasing)
             )
             if (isScrolling) return@LaunchedEffect
-            delay(130L)
+            delay(120L)
             spotlightAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = ReelCarouselMath.SPOTLIGHT_FADE_IN_MS, easing = FastOutSlowInEasing)
             )
         } else if (spotlightAnim.value < 0.999f) {
-            delay(130L)
+            delay(120L)
             spotlightAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = ReelCarouselMath.SPOTLIGHT_FADE_IN_MS, easing = FastOutSlowInEasing)
             )
         }
     }

@@ -48,7 +48,10 @@ class ReelCarouselAndLibraryViewsTest {
         assertEquals(6, ReelCarouselMath.MAX_RENDER_OFFSET)
         assertEquals(32f, ReelCarouselMath.MAX_TILT_DEG, 0.0001f)
         assertEquals(0.80f, ReelCarouselMath.GAME_CARD_ASPECT, 0.0001f)
-        assertEquals(0.68f, ReelCarouselMath.COVER_FLOW_SPRING_DAMPING, 0.0001f)
+        assertEquals(0.62f, ReelCarouselMath.COVER_FLOW_SPRING_DAMPING, 0.0001f)
+        assertEquals(195f, ReelCarouselMath.COVER_FLOW_SPRING_STIFFNESS, 0.0001f)
+        assertEquals(135, ReelCarouselMath.SPOTLIGHT_FADE_OUT_MS)
+        assertEquals(850, ReelCarouselMath.SPOTLIGHT_FADE_IN_MS)
 
         val slots = ReelCarouselMath.visibleSlots(visualPosition = 0f, count = 30, infiniteLoop = true)
         assertEquals(13, slots.size)
@@ -79,29 +82,31 @@ class ReelCarouselAndLibraryViewsTest {
         for (step in 1..4) {
             val s = ReelCarouselMath.scaleFor(step.toFloat())
             assertTrue("scale at $step should be < $prevScale, got $s", s < prevScale)
-            assertTrue("scale at $step should be >= 0.55, got $s", s >= 0.55f)
+            assertTrue("scale at $step should be >= 0.35, got $s", s >= 0.35f)
             prevScale = s
         }
-        assertTrue("scale at wing 4 should be ~0.60, got ${ReelCarouselMath.scaleFor(4f)}", ReelCarouselMath.scaleFor(4f) in 0.57f..0.63f)
+        assertTrue("scale at wing 1 should be ~0.52 (~2x hero contrast), got ${ReelCarouselMath.scaleFor(1f)}", ReelCarouselMath.scaleFor(1f) in 0.49f..0.55f)
+        assertTrue("scale at wing 4 should be ~0.38, got ${ReelCarouselMath.scaleFor(4f)}", ReelCarouselMath.scaleFor(4f) in 0.35f..0.41f)
 
-        // Uniform outward convex drum tilt (+-32 deg)
-        assertEquals(-32f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = true), 0.0001f)
-        assertEquals(32f, ReelCarouselMath.tiltAngleDegrees(+1f, isHorizontal = true), 0.0001f)
-        assertEquals(32f, ReelCarouselMath.tiltAngleDegrees(+4f, isHorizontal = true), 0.0001f)
-        assertEquals(32f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = false), 0.0001f)
-        assertEquals(-32f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = false), 0.0001f)
+        // Uniform inward amphitheater tilt facing center (+-32 deg)
+        assertEquals(32f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = true), 0.0001f)
+        assertEquals(-32f, ReelCarouselMath.tiltAngleDegrees(+1f, isHorizontal = true), 0.0001f)
+        assertEquals(-32f, ReelCarouselMath.tiltAngleDegrees(+4f, isHorizontal = true), 0.0001f)
+        assertEquals(-32f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = false), 0.0001f)
+        assertEquals(32f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = false), 0.0001f)
         assertEquals(0f, ReelCarouselMath.tiltAngleDegrees(3f, isHorizontal = true, reduceMotion = true), 0.0001f)
 
-        // Deep theater darkening & scroll dimming falloffs
+        // Zero-grey real-life distance spotlight falloff & scroll dimming
         assertEquals(0f, ReelCarouselMath.shadeAlphaFor(0f), 0.0001f)
-        assertEquals(0.75f, ReelCarouselMath.shadeAlphaFor(1f), 0.0001f)
-        assertEquals(0.92f, ReelCarouselMath.shadeAlphaFor(4f), 0.001f)
-        assertEquals(0.58f, ReelCarouselMath.stageShadeAlphaFor(0f, 0f), 0.001f)
+        assertEquals(0.30f, ReelCarouselMath.shadeAlphaFor(1f), 0.001f)
+        assertEquals(0.58f, ReelCarouselMath.shadeAlphaFor(2f), 0.001f)
+        assertEquals(0.88f, ReelCarouselMath.shadeAlphaFor(4f), 0.001f)
+        assertEquals(0.52f, ReelCarouselMath.stageShadeAlphaFor(0f, 0f), 0.001f)
         assertEquals(0f, ReelCarouselMath.stageShadeAlphaFor(0f, 1f), 0.0001f)
         assertTrue(ReelCarouselMath.stageShadeAlphaFor(2f, 0f) > ReelCarouselMath.stageShadeAlphaFor(2f, 1f))
         assertEquals(0f, ReelCarouselMath.desaturationFor(0f), 0.0001f)
-        assertEquals(0.50f, ReelCarouselMath.desaturationFor(1f), 0.0001f)
-        assertEquals(0.50f, ReelCarouselMath.desaturationFor(4f), 0.0001f)
+        assertEquals(0f, ReelCarouselMath.desaturationFor(1f), 0.0001f)
+        assertEquals(0f, ReelCarouselMath.desaturationFor(4f), 0.0001f)
 
         // Edge opacity stays solid through buffer 5 and feathers to 0 strictly off-screen by VISIBLE_CUTOFF
         assertEquals(1f, ReelCarouselMath.alphaFor(0f), 0.0001f)
@@ -441,13 +446,25 @@ class ReelCarouselAndLibraryViewsTest {
             focusSpotlightIntensity = 1f
         )
 
-        // Overhead spotlight acts strictly as a crisp grazing top-edge shoulder wash (zero center white dot) on the focused card in Dark/OLED and is off in Light mode
+        val innerLeft = com.kvn92.arcds.ui.components.CardSurfaceLightingMath.sampleFor(
+            offset = -1f,
+            tiltAngleDeg = 32f,
+            isHorizontal = true,
+            isLightTheme = false,
+            focusSpotlightIntensity = 1f
+        )
+
+        // Overhead spotlight lights center brightly (0.16f), spills softly onto ±1 inner edges facing center,
+        // and drops to 0 on dark wings (±2..±4), while remaining off in Light mode and while spinning.
         assertEquals(0.16f, centerDark.spotlightAlpha, 0.001f)
         assertEquals(0f, centerLight.spotlightAlpha, 0.001f)
         assertEquals(0f, centerSpinning.spotlightAlpha, 0.0001f)
+        assertTrue("±1 neighbor should catch warm inner-edge spotlight spill", innerLeft.spotlightAlpha > 0.005f && innerLeft.spotlightAlpha < centerDark.spotlightAlpha)
+        assertTrue("±1 spotlight should lean toward right/inner edge facing center", innerLeft.spotlightCenterX > centerDark.spotlightCenterX)
         assertEquals(0f, leftWing.spotlightAlpha, 0.0001f)
         assertEquals(0f, rightWing.spotlightAlpha, 0.0001f)
-        assertEquals(0f, vertTop.spotlightAlpha, 0.0001f)
+        assertEquals(0f, leftWing.sheenAlpha, 0.0001f)
+        assertEquals(0f, rightWing.sheenAlpha, 0.0001f)
         assertEquals(0.50f, centerDark.spotlightCenterX, 0.001f)
         assertEquals(0f, centerDark.tiltSign, 0.001f)
         assertEquals(-1f, leftWing.tiltSign, 0.001f)
@@ -462,12 +479,13 @@ class ReelCarouselAndLibraryViewsTest {
         assertEquals(0.50f, reduced.spotlightCenterX, 0.001f)
         assertEquals(0.08f, reduced.spotlightCenterY, 0.001f)
 
-        // Specular sheen responds to tilt angle and rim/crease bounds are strictly respected
-        assertTrue(leftWing.sheenAlpha > centerSpinning.sheenAlpha)
-        for (sample in listOf(centerDark, centerSpinning, centerLight, leftWing, rightWing, vertTop, reduced)) {
+        // Specular sheen responds strictly under the spotlight (zero grey haze on far shadowed wings)
+        assertTrue(innerLeft.sheenAlpha > centerSpinning.sheenAlpha)
+        assertTrue(centerDark.sheenAlpha > innerLeft.sheenAlpha)
+        for (sample in listOf(centerDark, centerSpinning, centerLight, innerLeft, leftWing, rightWing, vertTop, reduced)) {
             assertTrue(sample.spotlightAlpha in 0f..0.18f)
-            assertTrue(sample.sheenAlpha in 0f..0.22f)
-            assertTrue(sample.rimEdgeAlpha in 0f..0.56f)
+            assertTrue(sample.sheenAlpha in 0f..0.18f)
+            assertTrue(sample.rimEdgeAlpha in 0f..0.48f)
             assertTrue(
                 "creaseShadeAlpha ${sample.creaseShadeAlpha} exceeded cap",
                 sample.creaseShadeAlpha in 0f..com.kvn92.arcds.ui.components.CardSurfaceLightingMath.MAX_CREASE_SHADE_ALPHA

@@ -41,11 +41,14 @@ import androidx.compose.ui.unit.sp
 import coil.Coil
 import coil.request.ImageRequest
 import coil.size.Precision
+import androidx.compose.ui.graphics.graphicsLayer
 import com.kvn92.arcds.core.input.RightStickVector
+import com.kvn92.arcds.core.input.TriggerZoomVector
 import com.kvn92.arcds.data.model.BoxCaseMaterial
 import com.kvn92.arcds.data.model.PhysicalBoxSpec
 import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
@@ -57,22 +60,23 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Root-provided inspection controller bridging Right Analog Stick vectors and R3 reset pulses
- * to the focused 6-sided 3D physical game box without adding Composable signature slots.
+ * Root-provided inspection controller bridging Right Analog Stick vectors, LT/RT zoom vectors,
+ * and R3 reset pulses to the focused 6-sided 3D physical game box without adding Composable slots.
  */
 @Immutable
 data class Box3DInspectionState(
     val rightStickVectorFlow: StateFlow<RightStickVector>,
     val resetPulseFlow: StateFlow<Long>,
     val onRotatedStateChanged: (Boolean) -> Unit,
-    val onDetentHaptic: () -> Unit
+    val onDetentHaptic: () -> Unit,
+    val triggerZoomVectorFlow: StateFlow<TriggerZoomVector> = MutableStateFlow(TriggerZoomVector())
 )
 
 val LocalBox3DInspectionState = staticCompositionLocalOf<Box3DInspectionState?> { null }
 
 /**
  * Pure-Kotlin 6-sided 3D box projection, exact shared-vertex homography quads, backface culling,
- * Lambert diffuse shading, and magnetic cardinal rest detents (zero Android imports for JVM tests).
+ * Lambert diffuse shading, LT/RT zoom, and magnetic cardinal rest detents (zero Android imports for JVM tests).
  */
 object PhysicalBox3DMath {
     const val YAW_SPEED_DEG_PER_SEC: Float = 175f
@@ -80,6 +84,10 @@ object PhysicalBox3DMath {
     const val MAX_PITCH_DEG: Float = 52f
     const val STICK_DEADZONE: Float = 0.12f
     const val DETENT_CAPTURE_DEG: Float = 28f
+    const val MIN_ZOOM: Float = 1.0f
+    const val MAX_ZOOM: Float = 2.0f
+    const val ZOOM_SPEED_PER_SEC: Float = 1.35f
+    const val ZOOM_DEADZONE: Float = 0.08f
     private const val DEG_TO_RAD: Double = PI / 180.0
 
     private val CARDINAL_YAWS = floatArrayOf(-180f, -90f, 0f, 90f, 180f)
@@ -131,6 +139,32 @@ object PhysicalBox3DMath {
 
     fun isRotatedFromFront(yawDeg: Float, pitchDeg: Float): Boolean =
         abs(wrap180(yawDeg)) > 4f || abs(pitchDeg) > 4f
+
+    fun isInspecting(yawDeg: Float, pitchDeg: Float, zoom: Float): Boolean =
+        isRotatedFromFront(yawDeg, pitchDeg) || zoom > 1.02f
+
+    fun stepInspectionZoom(currentZoom: Float, netTriggerInput: Float, dtSec: Float): Float {
+        val safeZoom = currentZoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        if (abs(netTriggerInput) <= ZOOM_DEADZONE) return safeZoom
+        val safeDt = dtSec.coerceIn(0f, 0.05f)
+        return (safeZoom + netTriggerInput.coerceIn(-1f, 1f) * ZOOM_SPEED_PER_SEC * safeDt)
+            .coerceIn(MIN_ZOOM, MAX_ZOOM)
+    }
+
+    fun shouldContinueInspectionLoop(
+        yawDeg: Float,
+        pitchDeg: Float,
+        zoom: Float,
+        stickActive: Boolean,
+        triggerActive: Boolean
+    ): Boolean {
+        if (stickActive || triggerActive) return true
+        if (abs(pitchDeg) > 0.05f) return true
+        val wrappedYaw = wrap180(yawDeg)
+        val target = nearestCardinalYawDeg(wrappedYaw)
+        val delta = abs(shortestAngleDeltaDeg(wrappedYaw, target))
+        return delta <= DETENT_CAPTURE_DEG && delta > 0.05f
+    }
 
     fun nearestCardinalYawDeg(yawDeg: Float): Float {
         val wrapped = wrap180(yawDeg)
@@ -501,7 +535,7 @@ fun PhysicalBox3DCanvas(
     yawDeg: Float,
     pitchDeg: Float,
     cameraDistPx: Float,
-    showInspectHint: Boolean = false,
+    hintAlpha: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -512,17 +546,17 @@ fun PhysicalBox3DCanvas(
     var screenshotBmp by remember(item.screenshotUrl) { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(item.imageUrl) {
-        frontBmp = loadSoftwareBitmap(context, item.imageUrl, 512, 512)
+        frontBmp = loadSoftwareBitmap(context, item.imageUrl, 1024, 1024)
     }
     LaunchedEffect(item.backArtUrl) {
-        backBmp = loadSoftwareBitmap(context, item.backArtUrl, 512, 512)
+        backBmp = loadSoftwareBitmap(context, item.backArtUrl, 1024, 1024)
     }
     LaunchedEffect(item.spineArtUrl) {
-        spineBmp = loadSoftwareBitmap(context, item.spineArtUrl, 160, 512)
+        spineBmp = loadSoftwareBitmap(context, item.spineArtUrl, 256, 1024)
     }
     LaunchedEffect(item.screenshotUrl, item.backArtUrl) {
         if (item.backArtUrl.isNullOrBlank()) {
-            screenshotBmp = loadSoftwareBitmap(context, item.screenshotUrl, 384, 256)
+            screenshotBmp = loadSoftwareBitmap(context, item.screenshotUrl, 512, 340)
         }
     }
 
@@ -533,12 +567,12 @@ fun PhysicalBox3DCanvas(
         buildProceduralBackBitmap(
             item = item,
             screenshotBmp = screenshotBmp,
-            w = 384,
-            h = (384f / spec.aspectRatio.coerceIn(0.55f, 1.65f)).roundToInt().coerceIn(240, 520)
+            w = 512,
+            h = (512f / spec.aspectRatio.coerceIn(0.55f, 1.65f)).roundToInt().coerceIn(320, 720)
         )
     }
     val proceduralSpine = remember(item.id, item.title) {
-        buildProceduralSpineBitmap(item, 64, 420)
+        buildProceduralSpineBitmap(item, 96, 640)
     }
 
     val polyMatrix = remember { Matrix() }
@@ -671,41 +705,31 @@ fun PhysicalBox3DCanvas(
                         val my1 = (dst8[7] + dst8[5]) * 0.5f
                         strokePaint.color = when (spec.material) {
                             BoxCaseMaterial.JEWEL_CASE,
-                            BoxCaseMaterial.UMD_CASE -> 0x55FFFFFF
+                            BoxCaseMaterial.UMD_CASE -> 0x44FFFFFF
                             else -> 0x66000000
                         }
                         nc.drawLine(mx0, my0, mx1, my1, strokePaint)
                     }
-
-                    // Delicate specular bevel rim around visible quad edge
-                    strokePaint.color = if (face == PhysicalBox3DMath.BoxFace.FRONT || face == PhysicalBox3DMath.BoxFace.BACK) {
-                        0x38FFFFFF
-                    } else {
-                        0x26FFFFFF
-                    }
-                    nc.drawLine(dst8[0], dst8[1], dst8[2], dst8[3], strokePaint)
-                    nc.drawLine(dst8[2], dst8[3], dst8[4], dst8[5], strokePaint)
-                    nc.drawLine(dst8[4], dst8[5], dst8[6], dst8[7], strokePaint)
-                    nc.drawLine(dst8[6], dst8[7], dst8[0], dst8[1], strokePaint)
                 }
             }
         }
 
-        if (showInspectHint) {
+        if (hintAlpha > 0.01f) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 6.dp)
-                    .background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(10.dp))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .padding(bottom = 14.dp)
+                    .graphicsLayer { alpha = hintAlpha.coerceIn(0f, 1f) }
+                    .background(Color.Black.copy(alpha = 0.68f), RoundedCornerShape(10.dp))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = "R-Stick Rotate • R3 Front",
+                    text = "R-Stick Rotate • LT/RT Zoom • R3 / B Reset",
                     fontFamily = CollectorHudMonoFontFamily,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 9.sp,
-                    color = Color.White.copy(alpha = 0.90f)
+                    fontSize = 10.sp,
+                    color = Color.White.copy(alpha = 0.92f)
                 )
             }
         }

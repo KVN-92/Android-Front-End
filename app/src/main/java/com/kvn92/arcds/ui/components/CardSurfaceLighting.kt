@@ -80,26 +80,36 @@ object CardSurfaceLightingMath {
         val focusRaw = (1f - (absOffset / 1.25f)).coerceIn(0f, 1f)
         val focus = focusRaw * focusRaw * (3f - 2f * focusRaw)
 
-        // Overhead spotlight acts as a crisp grazing top-edge shoulder wash (zero center white dot).
-        val centerRaw = (1f - (absOffset / 0.82f)).coerceIn(0f, 1f)
+        // Smooth center spotlight envelope spilling softly onto ±1 inner edges facing center (zero on ±2..±4).
+        val centerRaw = (1f - (absOffset / 0.85f)).coerceIn(0f, 1f)
         val centerFocus = centerRaw * centerRaw * (3f - 2f * centerRaw)
+        val spillRaw = (1f - (absOffset / 1.55f)).coerceIn(0f, 1f)
+        val spillFocus = spillRaw * spillRaw * (3f - 2f * spillRaw)
+
         val spotPower = if (isLightTheme) 0f else focusSpotlightIntensity.coerceIn(0f, 1f)
         val peakSpot = if (isLightTheme) 0f else 0.16f
-        val spotlightAlpha = (peakSpot * centerFocus * spotPower).coerceIn(0f, 0.18f)
+        val centerSpot = peakSpot * centerFocus
+        val neighborSpill = if (isLightTheme) 0f else 0.095f * spillFocus * (1f - centerFocus)
+        val spotlightAlpha = ((centerSpot + neighborSpill) * spotPower).coerceIn(0f, 0.18f)
 
         val spotCenterX: Float
         val spotCenterY: Float
         if (reduceMotion) {
             spotCenterX = 0.50f
             spotCenterY = 0.08f
+        } else if (isHorizontal) {
+            // Pull spotlight center toward the inner edge facing the center hero on flanking cards.
+            val innerLean = offset.coerceIn(-1.5f, 1.5f) * -0.34f
+            spotCenterX = (0.50f + innerLean - lightLeanX * 0.06f).coerceIn(0.08f, 0.92f)
+            spotCenterY = (0.10f - lightLeanY * 0.02f).coerceIn(0.04f, 0.24f)
         } else {
-            spotCenterX = (0.50f - lightLeanX * 0.08f).coerceIn(0.28f, 0.72f)
-            spotCenterY = (0.06f - lightLeanY * 0.02f).coerceIn(0.03f, 0.14f)
+            val innerLean = offset.coerceIn(-1.5f, 1.5f) * -0.30f
+            spotCenterX = (0.50f - lightLeanX * 0.06f).coerceIn(0.24f, 0.76f)
+            spotCenterY = (0.18f + innerLean - lightLeanY * 0.02f).coerceIn(0.06f, 0.92f)
         }
 
         val normTilt = (abs(tiltAngleDeg) / MAX_TILT_REFERENCE_DEG).coerceIn(0f, 1f)
         val signedTilt = (tiltAngleDeg / MAX_TILT_REFERENCE_DEG).coerceIn(-1f, 1f)
-        val wingFade = (1f - ((absOffset - 1f).coerceAtLeast(0f) / 8.5f)).coerceIn(0.20f, 1f)
 
         val sheenPosition = if (reduceMotion) {
             0.36f
@@ -107,10 +117,13 @@ object CardSurfaceLightingMath {
             (0.50f - offset.coerceIn(-2.5f, 2.5f) * 0.14f + signedTilt * 0.14f).coerceIn(0.12f, 0.88f)
         }
         val sheenScale = if (isLightTheme) 0.85f else 1f
-        val sheenAlpha = ((0.11f * centerFocus * spotPower + 0.11f * normTilt) * wingFade * sheenScale).coerceIn(0f, 0.22f)
+        // Gate specular sheen strictly under the active spotlight so shadowed wings (±2..±4) get zero grey haze.
+        val sheenAlpha = ((0.10f * centerFocus + 0.08f * spillFocus * normTilt) * spotPower * sheenScale)
+            .coerceIn(0f, 0.18f)
 
         val rimScale = if (isLightTheme) 0.80f else 1f
-        val rimEdgeAlpha = ((0.12f + 0.42f * centerFocus * spotPower + 0.08f * normTilt) * wingFade * rimScale).coerceIn(0f, 0.56f)
+        val rimEdgeAlpha = ((0.06f + 0.36f * centerFocus * spotPower + 0.08f * spillFocus * normTilt * spotPower) * rimScale)
+            .coerceIn(0f, 0.48f)
 
         val creaseShadeAlpha = ((0.08f + 0.24f * normTilt) * (0.55f + 0.45f * (1f - focus)))
             .coerceIn(0f, MAX_CREASE_SHADE_ALPHA)
@@ -187,11 +200,12 @@ object CardSurfaceLightingMath {
         val castPenumbraAlpha = ((0.18f + 0.48f * spot) * wingAtten * themeScale).coerceIn(0f, 0.68f)
         val castSpreadScale = 1.10f + 0.28f * spot + 0.08f * abs(shadowDirX)
 
+        // Reduced occlusion so ±1 inner edges facing the spotlight stay warmly illuminated.
         val overlapPresence = ((absOffset - 0.25f) / 0.75f).coerceIn(0f, 1f)
         val neighborOcclusionAlpha = (
-            overlapPresence * (0.28f + 0.32f * spot) * (if (isLightTheme) 0.58f else 1f)
-            ).coerceIn(0f, 0.62f)
-        val neighborOcclusionWidthFraction = (0.30f + 0.12f * spot).coerceIn(0.24f, 0.46f)
+            overlapPresence * (0.12f + 0.16f * spot) * (if (isLightTheme) 0.58f else 1f)
+            ).coerceIn(0f, 0.28f)
+        val neighborOcclusionWidthFraction = (0.24f + 0.10f * spot).coerceIn(0.20f, 0.36f)
 
         val normTilt = (abs(tiltAngleDeg) / MAX_TILT_REFERENCE_DEG).coerceIn(0f, 1f)
         val selfShadowAlpha = (
@@ -310,23 +324,24 @@ private const val CARD_SURFACE_LIGHTING_AGSL = """
         }
         float overlap = overlapMask * uOverlapAlpha;
 
-        // 4. Directional face self-shadow + natural ambient crease steered opposite light
+        // 4. Directional face self-shadow + natural ambient crease darkening the outer edge away from center
         float dirProj = dot(uv - float2(0.5), normalize(uShadowDir + float2(0.0001, 0.0001)));
         float selfDir = smoothstep(-0.12, 0.58, dirProj) * uSelfShadowAlpha;
         float sideGrad = 0.0;
         if (uTiltSign < -0.01) {
-            sideGrad = smoothstep(0.28, 1.0, axisCoord);
+            sideGrad = smoothstep(0.78, 0.0, axisCoord);
         } else if (uTiltSign > 0.01) {
-            sideGrad = smoothstep(0.72, 0.0, axisCoord);
+            sideGrad = smoothstep(0.22, 1.0, axisCoord);
         }
         float bottomLip = smoothstep(0.78, 1.0, uv.y) * 0.28;
         float crease = clamp((sideGrad * 0.84 + bottomLip) * uCreaseAlpha + selfDir, 0.0, 0.42);
 
-        // Unified premultiplied SrcOver composite: bright highlight over deep theater occlusion/crease/depth scrim
+        // Unified premultiplied SrcOver composite: attenuate highlight over dark shadow so shadowed wings stay rich black (zero grey fog)
         float shadeCombined = clamp(uShadeAlpha + overlap * (1.0 - uShadeAlpha * 0.55), 0.0, 0.94);
         float darkAlpha = clamp(shadeCombined + crease * (1.0 - shadeCombined * 0.45), 0.0, 0.95);
         float lightScale = uIsLight > 0.5 ? 0.88 : 1.0;
-        float lightAlpha = clamp((spot + sheen) * lightScale, 0.0, 0.44);
+        float lightShadowAtten = 1.0 - darkAlpha * 0.88;
+        float lightAlpha = clamp((spot + sheen) * lightScale * lightShadowAtten, 0.0, 0.44);
         float3 lightCol = mix(float3(1.0), uAccent, 0.25);
         float3 darkCol = uDimColor;
 
@@ -666,11 +681,12 @@ class CardSurfaceLightingRenderer internal constructor(
         val combinedCrease = (sample.creaseShadeAlpha + (shadow?.selfShadowAlpha ?: 0f) * 0.45f)
             .coerceIn(0f, 0.40f)
         if (combinedCrease > 0.005f) {
+            // Darken outer edges away from center spotlight so inner edges facing center stay warmly lit.
             val creaseBrush = when {
-                isHorizontal && sample.tiltSign < -0.01f -> leftToRightCreaseBrush
-                isHorizontal && sample.tiltSign > 0.01f -> rightToLeftCreaseBrush
-                !isHorizontal && sample.tiltSign < -0.01f -> topToBottomCreaseBrush
-                !isHorizontal && sample.tiltSign > 0.01f -> bottomToTopCreaseBrush
+                isHorizontal && sample.tiltSign < -0.01f -> rightToLeftCreaseBrush
+                isHorizontal && sample.tiltSign > 0.01f -> leftToRightCreaseBrush
+                !isHorizontal && sample.tiltSign < -0.01f -> bottomToTopCreaseBrush
+                !isHorizontal && sample.tiltSign > 0.01f -> topToBottomCreaseBrush
                 else -> null
             }
             if (creaseBrush != null) {
@@ -715,6 +731,7 @@ class CardSurfaceLightingRenderer internal constructor(
         }
 
         val lightScale = if (isLightTheme) 0.88f else 1f
+        val lightShadowAtten = 1f - clampedShade * 0.88f
         if (sample.spotlightAlpha > 0.005f) {
             val rx = (w * 0.86f).coerceAtLeast(1f)
             val ry = (h * 0.72f).coerceAtLeast(1f)
@@ -726,7 +743,7 @@ class CardSurfaceLightingRenderer internal constructor(
                     brush = unitSpotlightBrush,
                     radius = 1f,
                     center = Offset.Zero,
-                    alpha = (sample.spotlightAlpha * lightScale).coerceIn(0f, 0.34f)
+                    alpha = (sample.spotlightAlpha * lightScale * lightShadowAtten).coerceIn(0f, 0.34f)
                 )
             }
         }
@@ -744,7 +761,7 @@ class CardSurfaceLightingRenderer internal constructor(
                     brush = if (isHorizontal) unitSheenBrushHorizontal else unitSheenBrushVertical,
                     topLeft = Offset(-0.5f, -0.5f),
                     size = Size(1f, 1f),
-                    alpha = (sample.sheenAlpha * lightScale).coerceIn(0f, 0.24f)
+                    alpha = (sample.sheenAlpha * lightScale * lightShadowAtten).coerceIn(0f, 0.24f)
                 )
             }
         }

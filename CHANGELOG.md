@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.77] - 2027-01-01
+
+### Added
+- **3D Game Box Close-Up Zoom (`LT`/`RT`):** Added continuous analog and digital `LT`/`RT` trigger zoom capture inside the Games 3D Carousel (`TriggerZoomVector`), zooming the focused physical retail box smoothly between **`1.0×` and `2.0×`** even before rotating. Zooming lifts the box toward screen center, gently fades the top Clear Logo and dims surrounding cards for sharp rear-cover/spine reading, upgrades software texture decodes to `1024×1024` (spine `256×1024`), auto-fades the `R-Stick Rotate • LT/RT Zoom • R3 / B Reset` hint pill after `2.5s`, and lets **`B`**, **`R3`**, or switching games reset zoom and angle cleanly before `B` exits back to Consoles.
+  ![Lowered borderless inward-tilted amphitheater 3D carousel with enlarged top game logo, 2x center-to-flank scale, zero-grey real-life spotlight falloff with inner-edge spill, and zoomed rotated 3D box preview](docs/changelog/v0_1_0_alpha_77_inward_carousel_lighting_zoom.webp)
+
+### Changed
+- **Inward Amphitheater Carousel, `~2×` Focus Contrast & Lowered Stage:** Flipped carousel wing tilt inward (`±32°`) facing the center hero card across both Horizontal Dual-Screen and Vertical Single-Screen carousels. Increased center hero sizing (`~58–63%` height horizontal, `~78%` width vertical) while shrinking flanking cards to `~52%` at `±1` (`~38%` at `±4`), shifted both Console and Game horizontal carousels closer to the bottom edge with a tighter, subtler Fresnel reflection (`24%` height, `0.42` top alpha), and enlarged the top Game Clear Logo up to **`104dp × 520dp`** (`72dp × 300dp` vertical split) with a bolder fallback title.
+- **Zero-Grey Real-Life Distance Lighting & Borderless Cards:** Removed all carousel card outlines, focused accent cursor borders, bevel rims, slab edge strokes, and 3D box outer white wireframes so size, inward framing, lighting, and shadows define focus cleanly. Eliminated the `50%` wing desaturation (`DESATURATION_MAX = 0f`), gated specular sheen strictly under the spotlight, attenuated overlay light inside shadows to kill muddy grey fog, flipped wing crease shading so outer edges darken into pure-black shadow (`0% -> 30% -> 58% -> 88%`) while immediate `±1` neighbors catch warm inner-edge spotlight spill.
+- **Weighted Bouncy Glide & Slow Theatrical Spotlight Bloom:** Slowed the carousel spring from `stiffness = 380 / damping = 0.68` to **`stiffness = 195 / damping = 0.62`** (~`380–450ms` silky glide with gentle overshoot settle; rapid D-pad presses still retarget instantly). Dim-out remains snappy (`135ms` Carousel / `90ms` Grid), and once focus settles, the spotlight warms up slowly over **`850ms`** across both Carousel and Grid View.
+
+### Fixed
+- **3D Box Rotation Getting Stuck at Detents:** Keyed the inspection frame clock on live stick/trigger activity (`shouldContinueInspectionLoop`) so snapping cleanly to Front (`0°`), Spine (`±90°`), or Back Cover (`180°`) idles without ever locking out subsequent Right-Stick rotation or `LT`/`RT` zoom inputs.
+- **Controller Focus Lost After Sleep/Wake (No Screen Swipe Required):** Kept `CompanionActivity` and `CompanionPresentation` permanently non-focusable (`FLAG_NOT_FOCUSABLE`, preserving full Screen 2 touch support while forwarding any stray key/motion events to `MainActivity`), added `ACTION_SCREEN_ON` / `ACTION_USER_PRESENT` + primary `DisplayListener` wake recovery in `MainActivity` with stale-latch clearing, staggered gamepad rescans (`150ms`, `450ms`, `1000ms`), `decorView.requestFocus()`, `hasWindowFocus()`-guarded immersive bar re-hiding, and debounced Display 0 self-focus reclaim via `WakeFocusRecoveryPolicy`.
+
 ## [v0.1.0-alpha.76] - 2027-01-01
 
 ### Added

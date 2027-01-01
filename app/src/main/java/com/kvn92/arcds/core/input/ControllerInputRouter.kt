@@ -161,6 +161,16 @@ data class RightStickVector(val x: Float = 0f, val y: Float = 0f) {
         get() = magnitude > 0.12f
 }
 
+data class TriggerZoomVector(
+    val leftTrigger: Float = 0f,
+    val rightTrigger: Float = 0f
+) {
+    val netZoomInput: Float
+        get() = (rightTrigger - leftTrigger).coerceIn(-1f, 1f)
+    val isActive: Boolean
+        get() = abs(netZoomInput) > 0.08f
+}
+
 class ControllerInputRouter(
     private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) {
@@ -172,6 +182,9 @@ class ControllerInputRouter(
 
     private val _rightStickVector = MutableStateFlow(RightStickVector())
     val rightStickVector: StateFlow<RightStickVector> = _rightStickVector.asStateFlow()
+
+    private val _triggerZoomVector = MutableStateFlow(TriggerZoomVector())
+    val triggerZoomVector: StateFlow<TriggerZoomVector> = _triggerZoomVector.asStateFlow()
 
     private fun pulseControllerActivity() {
         _controllerActivityPulse.value = _controllerActivityPulse.value + 1L
@@ -237,11 +250,30 @@ class ControllerInputRouter(
     private var r2Latched: Boolean = false
     private var r2AxisRepeatJob: Job? = null
 
+    private var analogL2: Float = 0f
+    private var analogR2: Float = 0f
+    private var keyL2Down: Boolean = false
+    private var keyR2Down: Boolean = false
+    private var virtualL2Down: Boolean = false
+    private var virtualR2Down: Boolean = false
+
     private var activeVirtualHoldCommand: ControllerCommand? = null
     private var virtualHoldRepeatJob: Job? = null
 
     private data class LastEmission(val source: InputSource, val timestampMs: Long)
     private val lastHardwareEmission = mutableMapOf<ControllerCommand, LastEmission>()
+
+    private fun publishTriggerZoomVector() {
+        if (!captureRightStickFor3dBox()) {
+            if (_triggerZoomVector.value != TriggerZoomVector()) {
+                _triggerZoomVector.value = TriggerZoomVector()
+            }
+            return
+        }
+        val left = maxOf(analogL2, if (keyL2Down || virtualL2Down) 1f else 0f).coerceIn(0f, 1f)
+        val right = maxOf(analogR2, if (keyR2Down || virtualR2Down) 1f else 0f).coerceIn(0f, 1f)
+        _triggerZoomVector.value = TriggerZoomVector(leftTrigger = left, rightTrigger = right)
+    }
 
     fun onKeyEvent(event: KeyEvent, scope: CoroutineScope? = null): Boolean {
         // Never swallow OS hardware volume buttons.
@@ -286,6 +318,13 @@ class ControllerInputRouter(
         val holdVariant = FaceButtonHoldPolicy.holdVariantOrNull(command)
         if (isRelease) {
             pulseControllerActivity()
+            if (command == ControllerCommand.TRIGGER_L2) {
+                keyL2Down = false
+                publishTriggerZoomVector()
+            } else if (command == ControllerCommand.TRIGGER_R2) {
+                keyR2Down = false
+                publishTriggerZoomVector()
+            }
             if (holdVariant != null && (
                     activeHardwareFaceHoldJobs.containsKey(command) ||
                         activeHardwareFacePressStartMs.containsKey(command) ||
@@ -314,6 +353,15 @@ class ControllerInputRouter(
         }
 
         if (!isDown) return false
+
+        if ((command == ControllerCommand.TRIGGER_L2 || command == ControllerCommand.TRIGGER_R2) &&
+            captureRightStickFor3dBox()
+        ) {
+            pulseControllerActivity()
+            if (command == ControllerCommand.TRIGGER_L2) keyL2Down = true else keyR2Down = true
+            publishTriggerZoomVector()
+            return true
+        }
 
         if (holdVariant != null && scope != null && !keyboardActive && shouldDisambiguateFaceHold()) {
             if (repeatCount > 0) return true
@@ -446,6 +494,14 @@ class ControllerInputRouter(
     }
 
     fun onVirtualButtonPress(command: ControllerCommand, scope: CoroutineScope) {
+        if ((command == ControllerCommand.TRIGGER_L2 || command == ControllerCommand.TRIGGER_R2) &&
+            captureRightStickFor3dBox()
+        ) {
+            pulseControllerActivity()
+            if (command == ControllerCommand.TRIGGER_L2) virtualL2Down = true else virtualR2Down = true
+            publishTriggerZoomVector()
+            return
+        }
         val holdVariant = FaceButtonHoldPolicy.holdVariantOrNull(command)
         if (holdVariant != null && !keyboardActive && shouldDisambiguateFaceHold()) {
             activeVirtualFaceHoldJobs.remove(command)?.cancel()
@@ -482,6 +538,13 @@ class ControllerInputRouter(
 
     fun onVirtualButtonRelease(command: ControllerCommand, isCanceled: Boolean = false) {
         pulseControllerActivity()
+        if (command == ControllerCommand.TRIGGER_L2) {
+            virtualL2Down = false
+            publishTriggerZoomVector()
+        } else if (command == ControllerCommand.TRIGGER_R2) {
+            virtualR2Down = false
+            publishTriggerZoomVector()
+        }
         if (activeVirtualFaceHoldJobs.containsKey(command) ||
             activeVirtualFacePressStartMs.containsKey(command) ||
             virtualFaceHoldFired.contains(command)
@@ -549,6 +612,14 @@ class ControllerInputRouter(
         r2AxisRepeatJob?.cancel()
         r2AxisRepeatJob = null
         r2Latched = false
+
+        analogL2 = 0f
+        analogR2 = 0f
+        keyL2Down = false
+        keyR2Down = false
+        virtualL2Down = false
+        virtualR2Down = false
+        _triggerZoomVector.value = TriggerZoomVector()
 
         virtualHoldRepeatJob?.cancel()
         virtualHoldRepeatJob = null
@@ -749,15 +820,28 @@ class ControllerInputRouter(
         }
     }
 
-    private fun handleTriggerAxis(
+    internal fun handleTriggerAxis(
         l2Value: Float,
         r2Value: Float,
         source: InputSource,
         scope: CoroutineScope
     ) {
-        if (l2Value > 0.22f || r2Value > 0.22f) {
+        analogL2 = if (l2Value <= 0.06f) 0f else l2Value.coerceIn(0f, 1f)
+        analogR2 = if (r2Value <= 0.06f) 0f else r2Value.coerceIn(0f, 1f)
+        if (analogL2 > 0.22f || analogR2 > 0.22f) {
             pulseControllerActivity()
         }
+        if (captureRightStickFor3dBox()) {
+            l2Latched = false
+            l2AxisRepeatJob?.cancel()
+            l2AxisRepeatJob = null
+            r2Latched = false
+            r2AxisRepeatJob?.cancel()
+            r2AxisRepeatJob = null
+            publishTriggerZoomVector()
+            return
+        }
+        publishTriggerZoomVector()
         if (!l2Latched && l2Value >= AXIS_ACTIVATE_THRESHOLD) {
             l2Latched = true
             if (emitHardware(ControllerCommand.TRIGGER_L2, source, isRepeat = false) && !keyboardActive) {

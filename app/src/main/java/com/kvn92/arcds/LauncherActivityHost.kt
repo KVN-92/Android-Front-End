@@ -534,7 +534,8 @@ fun BoundPrimarySurface(
             rightStickVectorFlow = container.inputRouter.rightStickVector,
             resetPulseFlow = container.sessionCoordinator.box3dResetPulse,
             onRotatedStateChanged = container.sessionCoordinator::set3dBoxRotatedFromFront,
-            onDetentHaptic = { container.haptics.tick() }
+            onDetentHaptic = { container.haptics.tick() },
+            triggerZoomVectorFlow = container.inputRouter.triggerZoomVector
         )
     }
 

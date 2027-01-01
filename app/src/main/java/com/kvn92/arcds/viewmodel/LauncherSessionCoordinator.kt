@@ -1228,6 +1228,11 @@ class LauncherSessionCoordinator(
                 activeHandler?.onSecondaryAction(command, isRepeat)
             }
             ControllerCommand.BACK -> {
+                if (!isRepeat && shouldCaptureRightStickFor3dBox() && is3dBoxRotatedFromFront) {
+                    _box3dResetPulse.value = _box3dResetPulse.value + 1L
+                    haptics.back()
+                    return
+                }
                 val handledByHub = activeHandler?.onBack() == true
                 if (handledByHub) {
                     haptics.back()

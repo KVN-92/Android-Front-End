@@ -101,22 +101,9 @@ class CompanionActivity : ComponentActivity() {
             }
         }
 
-        // Keep Screen 2 non-focusable during active single-screen gameplay so tapping Achievements,
-        // Clock/Timer, or Sleep never steals gamepad or Home focus away from Screen 1 emulators.
-        lifecycleScope.launch {
-            combine(
-                container.companionViewModel.uiState.map { it.shouldBeNonFocusableForGameplay },
-                container.consoleKeyboardController.state.map { it.isOpen }
-            ) { nonFocusableGameplay, keyboardOpen ->
-                nonFocusableGameplay && !keyboardOpen
-            }.distinctUntilChanged().collect { makeNonFocusable ->
-                if (makeNonFocusable) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-                }
-            }
-        }
+        // Always keep Screen 2 non-focusable so Display 1 never steals gamepad or Home input focus
+        // away from Display 0 across sleep/wake cycles (touch interaction on Screen 2 stays fully active).
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
 
         lifecycleScope.launch {
             container.dualScreenEngine.state.collect { state ->

@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
@@ -105,6 +106,8 @@ import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import com.kvn92.arcds.ui.theme.LocalBatterySaver
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
+import com.kvn92.arcds.core.input.TriggerZoomVector
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -114,10 +117,10 @@ import kotlin.math.sin
 
 /**
  * Pure-Kotlin 9-card edge-to-edge 3D Cover Flow geometry displaying **4 cards per side**
- * of a vivid center focused hero (`-4..+4`, plus 2 off-screen buffer cards per side `±5..±6`,
- * circular wrap, outward convex `±32°` wing fan, deep pinhole perspective taper down to `~60%`,
- * scroll-dimmed stage lighting `0.58` center / wings to `0.94`, tight `2dp` polished
- * Fresnel floor reflection, thick rounded 3D console slabs, and bounce spring).
+ * of a bold center focused hero (`-4..+4`, plus 2 off-screen buffer cards per side `±5..±6`,
+ * circular wrap, inward amphitheater `±32°` tilt facing center, ~2× hero-to-flank scale contrast,
+ * zero-grey real-life distance lighting falloff, scroll-dimmed stage, tight `2dp` Fresnel floor
+ * reflection, thick rounded 3D console slabs, and slower weighted bounce spring).
  * Free of Android/Compose imports for JVM unit testing.
  */
 object ReelCarouselMath {
@@ -131,21 +134,24 @@ object ReelCarouselMath {
     const val CONSOLE_SLAB_DEPTH_RATIO = 0.25f
 
     const val MAX_TILT_DEG = 32f
-    const val COVER_FLOW_SPRING_DAMPING = 0.68f
-    const val COVER_FLOW_SPRING_STIFFNESS = 380f
+    const val COVER_FLOW_SPRING_DAMPING = 0.62f
+    const val COVER_FLOW_SPRING_STIFFNESS = 195f
+    const val SPOTLIGHT_FADE_OUT_MS = 135
+    const val SPOTLIGHT_FADE_IN_MS = 850
 
-    const val PERSPECTIVE_MULTIPLIER = 3.2f
-    const val Z_STEP_FIRST_RATIO = 0.68f
+    const val PERSPECTIVE_MULTIPLIER = 2.0f
+    const val Z_STEP_FIRST_RATIO = 1.85f
     const val Z_STEP_TAIL_RATIO = 0.48f
 
-    const val DESATURATION_MAX = 0.50f
-    const val SHADE_AT_ONE = 0.75f
-    const val SHADE_MAX = 0.92f
-    const val SCROLL_STAGE_DIM_CENTER = 0.58f
-    const val SCROLL_STAGE_DIM_WING_BOOST = 0.14f
-    const val REFLECTION_HEIGHT_FRACTION = 0.44f
+    const val DESATURATION_MAX = 0.0f
+    const val SHADE_AT_ONE = 0.30f
+    const val SHADE_AT_TWO = 0.58f
+    const val SHADE_MAX = 0.88f
+    const val SCROLL_STAGE_DIM_CENTER = 0.52f
+    const val SCROLL_STAGE_DIM_WING_BOOST = 0.16f
+    const val REFLECTION_HEIGHT_FRACTION = 0.24f
     const val REFLECTION_GAP_DP = 2f
-    const val REFLECTION_TOP_ALPHA = 0.56f
+    const val REFLECTION_TOP_ALPHA = 0.42f
 
     const val COMPOSE_CAMERA_DISTANCE_FACTOR = 16f
 
@@ -197,8 +203,8 @@ object ReelCarouselMath {
 
     /**
      * Exact pinhole-camera perspective foreshortening replicating `perspective(P) translateZ(-z)`.
-     * Strictly monotonically decreasing from `1.0` at center down to `~0.60` at wing 4 and `~0.51`
-     * at off-screen buffer 6.
+     * Gives ~2× center-to-flank contrast: `1.0` at center -> `~0.52` at wing 1 -> `~0.38` at wing 4
+     * and `~0.32` at off-screen buffer 6.
      */
     fun scaleFor(offset: Float): Float {
         val ad = abs(offset)
@@ -207,14 +213,13 @@ object ReelCarouselMath {
         } else {
             Z_STEP_FIRST_RATIO + (ad - 1f) * Z_STEP_TAIL_RATIO
         }
-        return (PERSPECTIVE_MULTIPLIER / (PERSPECTIVE_MULTIPLIER + zDepth)).coerceIn(0.45f, 1f)
+        return (PERSPECTIVE_MULTIPLIER / (PERSPECTIVE_MULTIPLIER + zDepth)).coerceIn(0.32f, 1f)
     }
 
     /**
-     * Outward convex showcase drum fan reaching `±32°` at `|offset| >= 1`:
-     * - Horizontal (`rotationY`): left cards (`offset < 0`) tilt `-`, right cards (`offset > 0`) tilt `+`
-     *   so outer wings face outward and reveal their inner 3D side walls toward the center stage.
-     * - Vertical (`rotationX`): top cards (`offset < 0`) tilt `+`, bottom cards (`offset > 0`) tilt `-`.
+     * Inward amphitheater wing tilt reaching `±32°` at `|offset| >= 1`, angled toward the center card:
+     * - Horizontal (`rotationY`): left cards (`offset < 0`) tilt `+`, right cards (`offset > 0`) tilt `-`.
+     * - Vertical (`rotationX`): top cards (`offset < 0`) tilt `-`, bottom cards (`offset > 0`) tilt `+`.
      */
     fun tiltAngleDegrees(
         offset: Float,
@@ -225,30 +230,30 @@ object ReelCarouselMath {
         val clamped = offset.coerceIn(-1f, 1f)
         if (abs(clamped) < 0.0001f) return 0f
         return if (isHorizontal) {
-            clamped * MAX_TILT_DEG
-        } else {
             -clamped * MAX_TILT_DEG
+        } else {
+            clamped * MAX_TILT_DEG
         }
     }
 
     /**
-     * Deep theater darkening overlay keeping unfocused silhouettes dramatic while spotlighting focus:
-     * `0.00` at focus -> `0.75` at wing 1 -> `0.92` at wing 4 (`0.00` everywhere in Light mode).
+     * Real-life distance spotlight falloff (zero grey wash):
+     * `0.00` at focus -> `0.30` at wing 1 -> `0.58` at wing 2 -> `0.88` at wing 4 (`0.00` in Light mode).
      */
     fun shadeAlphaFor(offset: Float, isLightTheme: Boolean = false): Float {
         if (isLightTheme) return 0f
         val ad = abs(offset)
-        return if (ad <= 1f) {
-            SHADE_AT_ONE * ad
-        } else {
-            (SHADE_AT_ONE + ((SHADE_MAX - SHADE_AT_ONE) / 3f) * (ad - 1f)).coerceAtMost(SHADE_MAX)
+        return when {
+            ad <= 1f -> lerpSmooth(0f, SHADE_AT_ONE, ad)
+            ad <= 2f -> SHADE_AT_ONE + (SHADE_AT_TWO - SHADE_AT_ONE) * (ad - 1f)
+            else -> (SHADE_AT_TWO + ((SHADE_MAX - SHADE_AT_TWO) / 2f) * (ad - 2f)).coerceAtMost(SHADE_MAX)
         }
     }
 
     /**
-     * Theater stage dimming combining deep resting wing falloff with scroll-state darkening:
-     * while spinning (`spotlightIntensity == 0f`), passing center dims `58%` and wings reach `84–94%`;
-     * when stopped (`spotlightIntensity == 1f`), only the focused center card lifts to `0%` dim.
+     * Theater stage dimming combining realistic distance falloff with pure-black scroll-state dimming:
+     * while spinning (`spotlightIntensity == 0f`), passing center dims `52%` and outer wings deepen;
+     * when stopped (`spotlightIntensity == 1f`), center lifts to `0%` dim with smooth spill to flanks.
      * Light mode disables all unselected and scroll-state darkening (`0f`).
      */
     fun stageShadeAlphaFor(offset: Float, spotlightIntensity: Float, isLightTheme: Boolean = false): Float {
@@ -264,11 +269,9 @@ object ReelCarouselMath {
     }
 
     /**
-     * Gentle grayscale desaturation on unfocused cards (`0.00` -> `0.35`, `0.00` in Light mode) so
-     * signature brand hues stay recognizable while the center card pops in full vivid color.
+     * Zero desaturation across all wings so shadowed cards keep rich true colors instead of muddy grey.
      */
-    fun desaturationFor(offset: Float, isLightTheme: Boolean = false): Float =
-        if (isLightTheme) 0f else DESATURATION_MAX * abs(offset).coerceIn(0f, 1f)
+    fun desaturationFor(offset: Float, isLightTheme: Boolean = false): Float = 0f
 
     /**
      * Solid opaque cards across all visible and bezel-bleeding slots (`-5.2..+5.2`),
@@ -286,8 +289,8 @@ object ReelCarouselMath {
     fun zIndexFor(offset: Float): Float = 1000f - abs(offset) * 10f
 
     /**
-     * Solves `(heroWidthPx, heroHeightPx)` keeping the center card bold while leaving room for
-     * horizontal floor reflections + optional top game Clear Logo or vertical 50/50 split flanks.
+     * Solves `(heroWidthPx, heroHeightPx)` keeping the center card bold (~2× flanking scale) while
+     * leaving generous upper stage space for enlarged game Clear Logos and a compact bottom reflection.
      */
     fun solveHeroCardSizePx(
         viewportWidthPx: Float,
@@ -300,12 +303,12 @@ object ReelCarouselMath {
         val safeH = viewportHeightPx.coerceAtLeast(120f)
         val aspect = cardAspect.coerceIn(0.45f, 2.2f)
         return if (isHorizontal) {
-            val hFrac = if (reserveTopLogo) 0.50f else 0.54f
-            val heroH = minOf(safeH * hFrac, (safeW * 0.34f) / aspect).coerceAtLeast(72f)
+            val hFrac = if (reserveTopLogo) 0.58f else 0.63f
+            val heroH = minOf(safeH * hFrac, (safeW * 0.44f) / aspect).coerceAtLeast(72f)
             val heroW = (heroH * aspect).coerceAtLeast(72f)
             heroW to heroH
         } else {
-            val heroW = minOf(safeW * 0.68f, (safeH * 0.42f) * aspect).coerceAtLeast(72f)
+            val heroW = minOf(safeW * 0.78f, (safeH * 0.50f) * aspect).coerceAtLeast(72f)
             val heroH = (heroW / aspect).coerceAtLeast(72f)
             heroW to heroH
         }
@@ -333,10 +336,10 @@ object ReelCarouselMath {
         }
         val gap = (heroPrimarySpanPx * 0.08f).coerceIn(10f, 26f)
         val firstOffset = (heroPrimarySpanPx * 0.5f + wing1Half + gap)
-            .coerceAtMost(safeViewport * 0.28f)
+            .coerceAtMost(safeViewport * 0.33f)
         val edgeTarget = safeViewport * 0.51f
         val wingStep = ((edgeTarget - firstOffset) / 3f)
-            .coerceIn(heroPrimarySpanPx * 0.14f, heroPrimarySpanPx * 0.95f)
+            .coerceIn(heroPrimarySpanPx * 0.10f, heroPrimarySpanPx * 0.95f)
         val raw = if (ad <= 1f) {
             ad * firstOffset
         } else {
@@ -699,17 +702,8 @@ fun Reel3DCarouselStage(
             )
         }
     }
-    val saturationSteps = 4
-    val saturationFilters = remember {
-        Array<ColorFilter?>(saturationSteps + 1) { idx ->
-            if (idx == 0) {
-                null
-            } else {
-                val desat = ReelCarouselMath.DESATURATION_MAX * (idx.toFloat() / saturationSteps.toFloat())
-                ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1f - desat) })
-            }
-        }
-    }
+    val saturationSteps = 1
+    val saturationFilters = remember { arrayOf<ColorFilter?>(null) }
     val cornerShape = remember { RoundedCornerShape(ReelCarouselMath.CARD_CORNER_RADIUS_DP.dp) }
     val positionProvider = remember(positionAnim) { { positionAnim.value } }
     var isTouchDragging by remember { mutableStateOf(false) }
@@ -723,7 +717,7 @@ fun Reel3DCarouselStage(
                     infiniteLoop = infiniteLoop
                 )
             )
-            !isTouchDragging && dist < 0.035f && abs(positionAnim.velocity) < 0.35f
+            !isTouchDragging && dist < 0.025f && abs(positionAnim.velocity) < 0.25f
         }
     }
     val spotlightAnim = remember { Animatable(1f) }
@@ -733,12 +727,18 @@ fun Reel3DCarouselStage(
         } else if (!isSettledAtFocus) {
             spotlightAnim.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = 80, easing = LinearOutSlowInEasing)
+                animationSpec = tween(
+                    durationMillis = ReelCarouselMath.SPOTLIGHT_FADE_OUT_MS,
+                    easing = LinearOutSlowInEasing
+                )
             )
         } else {
             spotlightAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing)
+                animationSpec = tween(
+                    durationMillis = ReelCarouselMath.SPOTLIGHT_FADE_IN_MS,
+                    easing = FastOutSlowInEasing
+                )
             )
         }
     }
@@ -751,6 +751,11 @@ fun Reel3DCarouselStage(
     } else {
         com.kvn92.arcds.core.input.RightStickVector()
     }
+    val triggerZoom = if (box3dInspection != null && isPhysicalGameDeck) {
+        box3dInspection.triggerZoomVectorFlow.collectAsState().value
+    } else {
+        TriggerZoomVector()
+    }
     val resetPulse = if (box3dInspection != null && isPhysicalGameDeck) {
         box3dInspection.resetPulseFlow.collectAsState().value
     } else {
@@ -758,25 +763,61 @@ fun Reel3DCarouselStage(
     }
     var inspectYawDeg by remember { mutableFloatStateOf(0f) }
     var inspectPitchDeg by remember { mutableFloatStateOf(0f) }
+    var inspectZoom by remember { mutableFloatStateOf(PhysicalBox3DMath.MIN_ZOOM) }
     val latestStick by rememberUpdatedState(stickVector)
+    val latestTrigger by rememberUpdatedState(triggerZoom)
     val latestInspection by rememberUpdatedState(box3dInspection)
 
     LaunchedEffect(safeFocused, resetPulse) {
         inspectYawDeg = 0f
         inspectPitchDeg = 0f
+        inspectZoom = PhysicalBox3DMath.MIN_ZOOM
         latestInspection?.onRotatedStateChanged(false)
     }
 
-    val isBoxRotatedNow = isPhysicalGameDeck &&
-        (stickVector.isActive || abs(inspectYawDeg) > 0.25f || abs(inspectPitchDeg) > 0.25f)
+    val isInspectingNow = isPhysicalGameDeck &&
+        (stickVector.isActive ||
+            triggerZoom.isActive ||
+            abs(inspectYawDeg) > 0.25f ||
+            abs(inspectPitchDeg) > 0.25f ||
+            inspectZoom > 1.01f)
+    val isInspectionInputActive = isPhysicalGameDeck && (stickVector.isActive || triggerZoom.isActive)
+    val shouldRunInspectionClock = isPhysicalGameDeck && PhysicalBox3DMath.shouldContinueInspectionLoop(
+        yawDeg = inspectYawDeg,
+        pitchDeg = inspectPitchDeg,
+        zoom = inspectZoom,
+        stickActive = stickVector.isActive,
+        triggerActive = triggerZoom.isActive
+    )
+    val zoomProgress = ((inspectZoom - PhysicalBox3DMath.MIN_ZOOM) /
+        (PhysicalBox3DMath.MAX_ZOOM - PhysicalBox3DMath.MIN_ZOOM)).coerceIn(0f, 1f)
 
-    LaunchedEffect(isBoxRotatedNow, isPhysicalGameDeck, safeFocused, reduceMotion) {
-        if (!isPhysicalGameDeck || !isBoxRotatedNow) {
-            latestInspection?.onRotatedStateChanged(false)
+    val hintAlphaAnim = remember { Animatable(0f) }
+    LaunchedEffect(isInspectingNow, safeFocused, reduceMotion) {
+        if (!isInspectingNow) {
+            hintAlphaAnim.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (reduceMotion) {
+            hintAlphaAnim.snapTo(1f)
+            delay(2500L)
+            hintAlphaAnim.snapTo(0f)
+        } else {
+            hintAlphaAnim.animateTo(1f, animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing))
+            delay(2500L)
+            hintAlphaAnim.animateTo(0f, animationSpec = tween(durationMillis = 400, easing = LinearOutSlowInEasing))
+        }
+    }
+
+    LaunchedEffect(isInspectionInputActive, shouldRunInspectionClock, isPhysicalGameDeck, safeFocused, reduceMotion) {
+        if (!isPhysicalGameDeck || !shouldRunInspectionClock) {
+            latestInspection?.onRotatedStateChanged(
+                PhysicalBox3DMath.isInspecting(inspectYawDeg, inspectPitchDeg, inspectZoom)
+            )
             return@LaunchedEffect
         }
         var lastNs = 0L
-        var lastReportedRotated = false
+        var lastReportedInspecting = PhysicalBox3DMath.isInspecting(inspectYawDeg, inspectPitchDeg, inspectZoom)
         while (true) {
             val frameNs = withFrameNanos { it }
             if (lastNs == 0L) {
@@ -786,6 +827,7 @@ fun Reel3DCarouselStage(
             val dtSec = ((frameNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
             lastNs = frameNs
             val stick = latestStick
+            val trigger = latestTrigger
             val step = if (reduceMotion && !stick.isActive) {
                 PhysicalBox3DMath.InspectionAngleStep(
                     yawDeg = PhysicalBox3DMath.nearestCardinalYawDeg(inspectYawDeg),
@@ -801,24 +843,35 @@ fun Reel3DCarouselStage(
                     dtSec = dtSec
                 )
             }
+            val nextZoom = PhysicalBox3DMath.stepInspectionZoom(
+                currentZoom = inspectZoom,
+                netTriggerInput = trigger.netZoomInput,
+                dtSec = dtSec
+            )
             inspectYawDeg = step.yawDeg
             inspectPitchDeg = step.pitchDeg
+            inspectZoom = nextZoom
             if (step.snappedDetentDeg != null) {
                 latestInspection?.onDetentHaptic()
             }
-            val rotated = PhysicalBox3DMath.isRotatedFromFront(step.yawDeg, step.pitchDeg)
-            if (rotated != lastReportedRotated) {
-                lastReportedRotated = rotated
-                latestInspection?.onRotatedStateChanged(rotated)
+            val inspecting = PhysicalBox3DMath.isInspecting(step.yawDeg, step.pitchDeg, nextZoom)
+            if (inspecting != lastReportedInspecting) {
+                lastReportedInspecting = inspecting
+                latestInspection?.onRotatedStateChanged(inspecting)
             }
-            if (!stick.isActive && abs(step.pitchDeg) < 0.05f &&
-                (abs(step.yawDeg) < 0.05f || step.snappedDetentDeg != null)
+            if (!PhysicalBox3DMath.shouldContinueInspectionLoop(
+                    yawDeg = step.yawDeg,
+                    pitchDeg = step.pitchDeg,
+                    zoom = nextZoom,
+                    stickActive = stick.isActive,
+                    triggerActive = trigger.isActive
+                )
             ) {
-                if (abs(step.yawDeg) < 0.05f) {
-                    inspectYawDeg = 0f
-                    inspectPitchDeg = 0f
-                    latestInspection?.onRotatedStateChanged(false)
-                }
+                if (abs(step.yawDeg) < 0.05f) inspectYawDeg = 0f
+                if (abs(step.pitchDeg) < 0.05f) inspectPitchDeg = 0f
+                latestInspection?.onRotatedStateChanged(
+                    PhysicalBox3DMath.isInspecting(inspectYawDeg, inspectPitchDeg, inspectZoom)
+                )
                 break
             }
         }
@@ -895,6 +948,8 @@ fun Reel3DCarouselStage(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
+            val viewportWidthDp = maxWidth
+            val viewportHeightDp = maxHeight
             val widthPx = with(density) { maxWidth.toPx() }
             val heightPx = with(density) { maxHeight.toPx() }
             val (heroWidthPx, heroHeightPx) = ReelCarouselMath.solveHeroCardSizePx(
@@ -907,7 +962,7 @@ fun Reel3DCarouselStage(
             val heroPrimaryPx = if (isHorizontal) heroWidthPx else heroHeightPx
             val viewportPrimaryPx = if (isHorizontal) widthPx else heightPx
             val verticalTrackShiftPx = if (isHorizontal) {
-                if (showTopGameLogo) heightPx * 0.02f else -heightPx * 0.06f
+                if (showTopGameLogo) heightPx * 0.10f else heightPx * 0.08f
             } else {
                 0f
             }
@@ -968,7 +1023,7 @@ fun Reel3DCarouselStage(
                 val isInspectSlot = slotIndex == safeFocused &&
                     item.isPhysicalGameBox &&
                     item.boxSpec != null &&
-                    isBoxRotatedNow
+                    isInspectingNow
                 key(item.id) {
                     ReelCarouselCardSlot(
                         slotIndex = slotIndex,
@@ -983,6 +1038,9 @@ fun Reel3DCarouselStage(
                         spotlightIntensityProvider = spotlightIntensityProvider,
                         inspectYawDeg = if (isInspectSlot) inspectYawDeg else 0f,
                         inspectPitchDeg = if (isInspectSlot) inspectPitchDeg else 0f,
+                        inspectZoom = if (isInspectSlot) inspectZoom else 1f,
+                        zoomProgress = if (isInspectSlot) zoomProgress else 0f,
+                        hintAlpha = if (isInspectSlot) hintAlphaAnim.value else 0f,
                         isInspecting3d = isInspectSlot,
                         onFocus = { currentOnFocus(slotIndex) },
                         onClick = { currentOnClick(slotIndex) },
@@ -990,68 +1048,91 @@ fun Reel3DCarouselStage(
                     )
                 }
             }
-        }
 
-        // Centered scraped game Clear Logo pinned at top above focused box (with stylized title fallback)
-        if (showTopGameLogo) {
-            val focusedItem = items.getOrNull(visualCenterIndex)
-            val context = LocalContext.current
-            AnimatedContent(
-                targetState = focusedItem,
-                contentKey = { it?.id },
-                transitionSpec = {
-                    if (reduceMotion) {
-                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                    } else {
-                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
-                    }
-                },
-                label = "game_carousel_top_logo_transition",
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 12.dp, start = 20.dp, end = 20.dp)
-            ) { item ->
-                if (item != null) {
-                    val logoUrl = item.clearLogoUrl?.takeIf { it.isNotBlank() }
-                    if (logoUrl != null) {
-                        val logoRequest = remember(logoUrl, context) {
-                            ImageRequest.Builder(context)
-                                .data(logoUrl)
-                                .transformations(AlphaTrimTransformation)
-                                .crossfade(false)
-                                .build()
+            // Gently dim surrounding carousel cards while zooming in on the focused 3D box.
+            if (zoomProgress > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(1025f)
+                        .graphicsLayer { alpha = zoomProgress * 0.58f }
+                        .background(Color.Black)
+                )
+            }
+
+            // Centered enlarged scraped game Clear Logo pinned at top above focused box (fades out as box zooms in)
+            if (showTopGameLogo) {
+                val focusedItem = items.getOrNull(visualCenterIndex)
+                val context = LocalContext.current
+                val maxLogoHeight = if (isHorizontal) {
+                    minOf(104.dp, viewportHeightDp * 0.22f)
+                } else {
+                    minOf(72.dp, viewportHeightDp * 0.16f)
+                }
+                val maxLogoWidth = if (isHorizontal) {
+                    minOf(520.dp, viewportWidthDp * 0.68f)
+                } else {
+                    minOf(300.dp, viewportWidthDp * 0.86f)
+                }
+                AnimatedContent(
+                    targetState = focusedItem,
+                    contentKey = { it?.id },
+                    transitionSpec = {
+                        if (reduceMotion) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(120))
                         }
-                        AsyncImage(
-                            model = logoRequest,
-                            contentDescription = item.title,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .heightIn(min = 30.dp, max = if (isHorizontal) 56.dp else 44.dp)
-                                .widthIn(max = if (isHorizontal) 340.dp else 210.dp)
-                                .testTag("game_carousel_top_logo")
-                        )
-                    } else {
-                        Text(
-                            text = item.title,
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = if (isHorizontal) 18.sp else 15.sp,
-                            letterSpacing = (-0.25).sp,
-                            color = theme.textStrong,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            style = androidx.compose.ui.text.TextStyle(
-                                shadow = Shadow(
-                                    color = Color.Black.copy(alpha = if (theme.isLight) 0.14f else 0.72f),
-                                    offset = Offset(0f, 2f),
-                                    blurRadius = 8f
-                                )
-                            ),
-                            modifier = Modifier
-                                .widthIn(max = if (isHorizontal) 420.dp else 240.dp)
-                                .testTag("game_carousel_top_title_fallback")
-                        )
+                    },
+                    label = "game_carousel_top_logo_transition",
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .zIndex(1010f)
+                        .padding(top = 10.dp, start = 20.dp, end = 20.dp)
+                        .graphicsLayer { alpha = (1f - zoomProgress * 0.92f).coerceIn(0f, 1f) }
+                ) { item ->
+                    if (item != null) {
+                        val logoUrl = item.clearLogoUrl?.takeIf { it.isNotBlank() }
+                        if (logoUrl != null) {
+                            val logoRequest = remember(logoUrl, context) {
+                                ImageRequest.Builder(context)
+                                    .data(logoUrl)
+                                    .transformations(AlphaTrimTransformation)
+                                    .crossfade(false)
+                                    .build()
+                            }
+                            AsyncImage(
+                                model = logoRequest,
+                                contentDescription = item.title,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .heightIn(min = if (isHorizontal) 48.dp else 38.dp, max = maxLogoHeight)
+                                    .widthIn(max = maxLogoWidth)
+                                    .testTag("game_carousel_top_logo")
+                            )
+                        } else {
+                            Text(
+                                text = item.title,
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = if (isHorizontal) 26.sp else 19.sp,
+                                letterSpacing = (-0.3).sp,
+                                color = theme.textStrong,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                style = androidx.compose.ui.text.TextStyle(
+                                    shadow = Shadow(
+                                        color = Color.Black.copy(alpha = if (theme.isLight) 0.14f else 0.72f),
+                                        offset = Offset(0f, 2f),
+                                        blurRadius = 10f
+                                    )
+                                ),
+                                modifier = Modifier
+                                    .widthIn(max = if (isHorizontal) 520.dp else 280.dp)
+                                    .testTag("game_carousel_top_title_fallback")
+                            )
+                        }
                     }
                 }
             }
@@ -1089,6 +1170,9 @@ private fun ReelCarouselCardSlot(
     spotlightIntensityProvider: () -> Float,
     inspectYawDeg: Float = 0f,
     inspectPitchDeg: Float = 0f,
+    inspectZoom: Float = 1f,
+    zoomProgress: Float = 0f,
+    hintAlpha: Float = 0f,
     isInspecting3d: Boolean = false,
     onFocus: () -> Unit,
     onClick: () -> Unit,
@@ -1103,7 +1187,7 @@ private fun ReelCarouselCardSlot(
     val (cardWidthPx, cardHeightPx) = remember(spec, geometry) {
         if (spec != null) {
             val scaleH = ConsolePhysicalCatalog.relativeBoxScaleFactor(spec)
-            var hPx = (geometry.heroHeightPx * scaleH).coerceIn(geometry.heroHeightPx * 0.65f, geometry.heightPx * 0.78f)
+            var hPx = (geometry.heroHeightPx * scaleH).coerceIn(geometry.heroHeightPx * 0.65f, geometry.heightPx * 0.65f)
             val maxWPx = if (geometry.isHorizontal) geometry.widthPx * 0.44f else geometry.widthPx * 0.82f
             val rawWPx = hPx * spec.aspectRatio
             val wPx = rawWPx.coerceIn(geometry.heroWidthPx * 0.58f, maxWPx)
@@ -1140,21 +1224,8 @@ private fun ReelCarouselCardSlot(
     val mountSpineOverlay = geometry.isHorizontal && spec != null &&
         (!item.spineArtUrl.isNullOrBlank() || maxProjectedDepthDp >= 7.dp)
 
-    // Coarse quantized saturation bucket only changes across 0 <-> ±1, never on resting wings.
-    val desatBucket by remember(slotIndex, geometry.count, geometry.infiniteLoop) {
-        derivedStateOf {
-            val offset = CardSurfaceLightingMath.offsetForIndex(
-                index = slotIndex,
-                visualPosition = currentPosition(),
-                count = geometry.count,
-                infiniteLoop = geometry.infiniteLoop
-            )
-            val norm = (ReelCarouselMath.desaturationFor(offset, isLightTheme = isLightTheme) / ReelCarouselMath.DESATURATION_MAX)
-                .coerceIn(0f, 1f)
-            (norm * saturationSteps).roundToInt().coerceIn(0, saturationSteps)
-        }
-    }
-    val artColorFilter = saturationFilters[desatBucket]
+    // Zero desaturation across all wings so shadowed cards preserve rich colors without muddy grey.
+    val artColorFilter: ColorFilter? = null
     val baseBg = item.solidBackgroundColor ?: Color(0xFF0D1017)
     val edgeBaseColor = remember(spec) { spec?.let { Color(it.edgePlasticArgb) } ?: Color(0xFF141820) }
     val spineBaseColor = remember(spec) { spec?.let { Color(it.spineBackgroundArgb) } ?: Color(0xFF1F242D) }
@@ -1206,14 +1277,16 @@ private fun ReelCarouselCardSlot(
                     count = geometry.count,
                     infiniteLoop = geometry.infiniteLoop
                 )
-                val scale = ReelCarouselMath.scaleFor(offset)
+                val scale = if (isInspecting3d) 1f else ReelCarouselMath.scaleFor(offset)
                 val alpha = ReelCarouselMath.alphaFor(offset)
                 val angleDeg = ReelCarouselMath.tiltAngleDegrees(
                     offset = offset,
                     isHorizontal = geometry.isHorizontal,
                     reduceMotion = geometry.reduceMotion
                 )
-                val tx = if (geometry.isHorizontal) {
+                val tx = if (isInspecting3d) {
+                    0f
+                } else if (geometry.isHorizontal) {
                     ReelCarouselMath.translationPxFor(
                         offset,
                         geometry.heroPrimaryPx,
@@ -1223,7 +1296,7 @@ private fun ReelCarouselCardSlot(
                 } else {
                     0f
                 }
-                val ty = if (!geometry.isHorizontal) {
+                val baseTy = if (!geometry.isHorizontal) {
                     ReelCarouselMath.translationPxFor(
                         offset,
                         geometry.heroPrimaryPx,
@@ -1232,6 +1305,11 @@ private fun ReelCarouselCardSlot(
                     )
                 } else {
                     geometry.verticalTrackShiftPx + bottomAlignOffsetPx
+                }
+                val ty = if (isInspecting3d) {
+                    baseTy * (1f - zoomProgress.coerceIn(0f, 1f))
+                } else {
+                    baseTy
                 }
 
                 clip = false
@@ -1276,20 +1354,21 @@ private fun ReelCarouselCardSlot(
                     isLightTheme = isLightTheme
                 )
                 // Layer 1: corner-matched directional floor/drop cast shadow behind every card.
-                lightingRenderer.drawDirectionalCastShadow(
-                    scope = this,
-                    shadow = shadowSample,
-                    isHorizontal = geometry.isHorizontal,
-                    cornerRadiusPx = cardCornerRadiusPx
-                )
+                if (!isInspecting3d) {
+                    lightingRenderer.drawDirectionalCastShadow(
+                        scope = this,
+                        shadow = shadowSample,
+                        isHorizontal = geometry.isHorizontal,
+                        cornerRadiusPx = cardCornerRadiusPx
+                    )
+                }
                 if (isInspecting3d) return@drawBehind
 
                 val desaturation = ReelCarouselMath.desaturationFor(offset, isLightTheme = isLightTheme)
                 val shadeAlpha = ReelCarouselMath.stageShadeAlphaFor(offset, spotIntensity, isLightTheme = isLightTheme)
 
-                // Sculpted thick rounded 3D console / folder slabs (when not using physical game retail boxes)
+                // Sculpted thick rounded 3D console / folder slabs (borderless — zero outlines)
                 if (item.isConsole && spec == null) {
-                    val absAngle = abs(angleDeg)
                     val extrudeDx = if (geometry.isHorizontal) {
                         -sin(Math.toRadians(angleDeg.toDouble())).toFloat() *
                             (cardHeightPx * ReelCarouselMath.CONSOLE_SLAB_DEPTH_RATIO)
@@ -1305,7 +1384,6 @@ private fun ReelCarouselCardSlot(
                     val wallBg = desaturateCardColor(lerp(baseBg, Color.Black, 0.42f), desaturation)
                     val outerWallBg = desaturateCardColor(lerp(baseBg, Color.Black, 0.62f), desaturation)
                     val metallicMid = desaturateCardColor(lerp(wallBg, item.accent, 0.24f), desaturation)
-                    val bevelColor = lerp(Color.White, item.accent, 0.30f).copy(alpha = if (isLightTheme) 0.36f else 0.28f)
                     val wallShadowAlpha = (shadeAlpha * 0.82f + shadowSample.spineShadowBoost * 0.85f).coerceIn(0f, 0.94f)
                     val slabCorner = CornerRadius(cardCornerRadiusPx, cardCornerRadiusPx)
                     val sliceCount = 5
@@ -1324,15 +1402,6 @@ private fun ReelCarouselCardSlot(
                             size = Size(size.width, size.height),
                             cornerRadius = slabCorner
                         )
-                        if (slice == sliceCount && (absAngle > 1.5f || !geometry.isHorizontal)) {
-                            drawRoundRect(
-                                color = Color.Black.copy(alpha = if (isLightTheme) 0.16f else 0.38f),
-                                topLeft = Offset(ox, oy),
-                                size = Size(size.width, size.height),
-                                cornerRadius = slabCorner,
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2f * densityVal)
-                            )
-                        }
                     }
                     if (wallShadowAlpha > 0.005f) {
                         drawRoundRect(
@@ -1340,16 +1409,6 @@ private fun ReelCarouselCardSlot(
                             topLeft = Offset(extrudeDx, extrudeDy),
                             size = Size(size.width, size.height),
                             cornerRadius = slabCorner
-                        )
-                    }
-                    if (absAngle > 2f && abs(offset) > 0.05f) {
-                        // Subtle smooth bevel rim wrapping the front slab transition
-                        drawRoundRect(
-                            color = bevelColor,
-                            topLeft = Offset(extrudeDx * 0.18f, extrudeDy * 0.18f),
-                            size = Size(size.width, size.height),
-                            cornerRadius = slabCorner,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.1f * densityVal)
                         )
                     }
                     return@drawBehind
@@ -1417,12 +1476,6 @@ private fun ReelCarouselCardSlot(
                                 }
                             }
                         }
-                        // Crisp specular bevel seam & subtle rim highlight along exposed side box face
-                        drawRect(
-                            color = Color.White.copy(alpha = 0.24f),
-                            topLeft = Offset(leftX, 0f),
-                            size = Size(1f * densityVal, size.height)
-                        )
                         if (shadeAlpha > 0.005f || shadowSample.spineShadowBoost > 0.005f) {
                             drawRect(
                                 color = Color.Black.copy(
@@ -1489,17 +1542,19 @@ private fun ReelCarouselCardSlot(
             .testTag("reel_card_${item.id}")
     ) {
         if (isInspecting3d && spec != null) {
-            val boxStageDp = maxOf(cardWidthDp, cardHeightDp) * 1.55f
-            val pinholeCameraDistPx = maxOf(cardWidthPx, cardHeightPx) * 3.2f
+            val zoomedW = cardWidthPx * inspectZoom
+            val zoomedH = cardHeightPx * inspectZoom
+            val boxStageDp = with(density) { maxOf(geometry.widthPx, geometry.heightPx).toDp() }
+            val pinholeCameraDistPx = maxOf(zoomedW, zoomedH) * 3.2f
             PhysicalBox3DCanvas(
                 item = item,
                 spec = spec,
-                boxWidthPx = cardWidthPx,
-                boxHeightPx = cardHeightPx,
+                boxWidthPx = zoomedW,
+                boxHeightPx = zoomedH,
                 yawDeg = inspectYawDeg,
                 pitchDeg = inspectPitchDeg,
                 cameraDistPx = pinholeCameraDistPx,
-                showInspectHint = true,
+                hintAlpha = hintAlpha,
                 modifier = Modifier
                     .align(Alignment.Center)
                     .requiredSize(boxStageDp)
@@ -1581,13 +1636,7 @@ private fun ReelCarouselCardSlot(
                             }
                         }
                         drawContent()
-                        // Subtle outer spine rim catch + dark hinge crease next to front cover
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.22f),
-                            start = Offset(0.5f * densityVal, 0f),
-                            end = Offset(0.5f * densityVal, size.height),
-                            strokeWidth = 1f * densityVal
-                        )
+                        // Subtle dark hinge crease next to front cover (no outer white rim outline)
                         drawRect(
                             color = Color.Black.copy(alpha = 0.45f),
                             topLeft = Offset(size.width - 1.5f * densityVal, 0f),
@@ -1651,7 +1700,7 @@ private fun ReelCarouselCardSlot(
             }
         }
 
-        // Front face with deferred lighting (single-pass AGSL on API 33+, cached gradients on API 29–32)
+        // Front face with deferred lighting (borderless — zero accent cursor or bevel outlines)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1682,7 +1731,6 @@ private fun ReelCarouselCardSlot(
                     )
                     val spotIntensity = currentSpotlightIntensity()
                     val shadeAlpha = ReelCarouselMath.stageShadeAlphaFor(offset, spotIntensity, isLightTheme = isLightTheme)
-                    val focusWeight = (1f - abs(offset)).coerceIn(0f, 1f)
                     val shadowSample = computeCardShadow(
                         offset = offset,
                         angleDeg = angleDeg,
@@ -1716,13 +1764,6 @@ private fun ReelCarouselCardSlot(
                                 isHorizontal = true,
                                 shadow = shadowSample
                             )
-                            lightingRenderer.drawCardBevelAndRim(
-                                scope = this,
-                                sample = lightSample,
-                                focusWeight = focusWeight,
-                                cornerRadiusPx = cardCornerRadiusPx,
-                                isHorizontal = true
-                            )
                         }
                         drawLayer(frontFaceLayer)
                     } else {
@@ -1733,13 +1774,6 @@ private fun ReelCarouselCardSlot(
                             shadeAlpha = shadeAlpha,
                             isHorizontal = false,
                             shadow = shadowSample
-                        )
-                        lightingRenderer.drawCardBevelAndRim(
-                            scope = this,
-                            sample = lightSample,
-                            focusWeight = focusWeight,
-                            cornerRadiusPx = cardCornerRadiusPx,
-                            isHorizontal = false
                         )
                     }
                 }
