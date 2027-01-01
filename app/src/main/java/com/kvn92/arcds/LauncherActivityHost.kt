@@ -721,11 +721,22 @@ fun BoundCompanionSurface(
     }
 
     val isBackdropIdleAtRest by container.sessionCoordinator.isBackdropIdleAtRest.collectAsStateWithLifecycle()
+    val stressTestActive by container.stressTestActive.collectAsStateWithLifecycle()
+    val isScorecardModalOpen by remember(container, stressTestActive) {
+        if (stressTestActive) {
+            container.fullAppStressTestRunner.uiState
+                .map { it.showScorecardModal }
+                .distinctUntilChanged()
+        } else {
+            kotlinx.coroutines.flow.flowOf(false)
+        }
+    }.collectAsStateWithLifecycle(initialValue = false)
 
     CompositionLocalProvider(
         LocalConsoleKeyboard provides container.consoleKeyboardController,
         com.kvn92.arcds.ui.components.LocalIsDualScreenMode provides isDualScreenMode,
-        LocalBackdropIdleAtRest provides isBackdropIdleAtRest
+        LocalBackdropIdleAtRest provides isBackdropIdleAtRest,
+        com.kvn92.arcds.ui.components.LocalBackdropForcePaused provides (stressTestActive && isScorecardModalOpen)
     ) {
         Box(modifier = modifier.fillMaxSize()) {
             CompanionScreen(

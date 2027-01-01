@@ -487,4 +487,58 @@ class FullAppStressTestLogicTest {
             sandbox.deleteRecursively()
         }
     }
+
+    @Test
+    fun effectiveFpsAccountsForIdlePacingAndRealJank() {
+        assertEquals(
+            0f,
+            PerformanceTelemetryRecorder.computeEffectiveFps(
+                refreshHz = 60f,
+                measuredFrames = 0,
+                missedVsyncSlots = 0,
+                sampleWindowMs = 1_000L
+            ),
+            0.01f
+        )
+        assertEquals(
+            60f,
+            PerformanceTelemetryRecorder.computeEffectiveFps(
+                refreshHz = 60f,
+                measuredFrames = 2,
+                missedVsyncSlots = 0,
+                sampleWindowMs = 1_000L
+            ),
+            0.01f
+        )
+        assertEquals(
+            60f,
+            PerformanceTelemetryRecorder.computeEffectiveFps(
+                refreshHz = 60f,
+                measuredFrames = 30,
+                missedVsyncSlots = 0,
+                sampleWindowMs = 1_000L
+            ),
+            0.01f
+        )
+        assertEquals(
+            58f,
+            PerformanceTelemetryRecorder.computeEffectiveFps(
+                refreshHz = 60f,
+                measuredFrames = 58,
+                missedVsyncSlots = 1,
+                sampleWindowMs = 1_000L
+            ),
+            0.5f
+        )
+        assertEquals(
+            20f,
+            PerformanceTelemetryRecorder.computeEffectiveFps(
+                refreshHz = 60f,
+                measuredFrames = 20,
+                missedVsyncSlots = 40,
+                sampleWindowMs = 1_000L
+            ),
+            0.5f
+        )
+    }
 }

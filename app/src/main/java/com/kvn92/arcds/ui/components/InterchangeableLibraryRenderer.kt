@@ -245,7 +245,7 @@ fun InterchangeableConsoleStage(
         } else {
             val outerPad = if (cleanConfig.viewEngine == LibraryViewEngine.GRID || cleanConfig.metadataPlacement == MetadataPlacement.OFF) 4.dp else 8.dp
             val sweepPhase = rememberFocusSweepPhase(
-                enabled = !reduceMotion && cleanConfig.animatedBorderLightSweep,
+                enabled = !reduceMotion && cleanConfig.animatedBorderLightSweep && cleanConfig.viewEngine == LibraryViewEngine.COVER_STRIP,
                 speed = 1.0f
             )
 
@@ -679,7 +679,7 @@ fun InterchangeableGamesStage(
     )
     val alphabetMap = remember(games) { InterchangeableLibraryLayoutMath.buildAlphabetIndexMap(games) }
     val sweepPhase = rememberFocusSweepPhase(
-        enabled = !reduceMotion && cleanConfig.animatedBorderLightSweep,
+        enabled = !reduceMotion && cleanConfig.animatedBorderLightSweep && cleanConfig.viewEngine == LibraryViewEngine.COVER_STRIP,
         speed = 1.0f
     )
 

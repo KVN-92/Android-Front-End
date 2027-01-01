@@ -126,7 +126,8 @@ fun AtmosphericBackdrop(
     pauseAnimation: Boolean = false,
     backdropBrightnessPercent: Int = CarouselCustomizationConfig.DEFAULT_BACKDROP_BRIGHTNESS_PERCENT,
     artAlphaOverride: Float? = null,
-    addReadabilityVignette: Boolean = false
+    addReadabilityVignette: Boolean = false,
+    maxFpsOverride: Int? = null
 ) {
     val context = LocalContext.current
     val theme = LocalConsoleTheme.current
@@ -241,7 +242,8 @@ fun AtmosphericBackdrop(
                     .graphicsLayer { alpha = animatedBgAlpha },
                 backgroundMotion = backgroundMotion,
                 intensityScale = backdropPalette.elementIntensity,
-                pauseAnimation = effectivePause || !showAnimatedBg
+                pauseAnimation = effectivePause || !showAnimatedBg,
+                maxFpsOverride = maxFpsOverride
             )
         }
 
@@ -409,7 +411,8 @@ fun AnimatedBackgroundLayer(
     modifier: Modifier = Modifier,
     backgroundMotion: BackgroundMotionMode = BackgroundMotionMode.ANIMATED,
     intensityScale: Float = 1.0f,
-    pauseAnimation: Boolean = false
+    pauseAnimation: Boolean = false,
+    maxFpsOverride: Int? = null
 ) {
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
@@ -429,12 +432,17 @@ fun AnimatedBackgroundLayer(
 
     val safeScale = intensityScale.coerceIn(0.15f, 1.4f)
     val particleScale = perfConfig.particleDensityScale.coerceIn(0.25f, 1.0f)
-    val effectiveTargetFps = BackgroundFramePacing.smartTargetFps(
+    val rawEffectiveFps = BackgroundFramePacing.smartTargetFps(
         style = resolvedStyle,
         configuredFps = perfConfig.targetBackdropFps,
         isIdleAtRest = isBackdropIdleAtRest,
         motionMode = backgroundMotion
     )
+    val effectiveTargetFps = if (maxFpsOverride != null && rawEffectiveFps > 0) {
+        minOf(rawEffectiveFps, maxFpsOverride.coerceAtLeast(1))
+    } else {
+        rawEffectiveFps
+    }
     val targetFrameIntervalNs = BackgroundFramePacing.frameIntervalNsForFps(effectiveTargetFps)
     val ignoreIdleRest = resolvedStyle == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
     val forcePaused = LocalBackdropForcePaused.current
@@ -501,25 +509,43 @@ fun AnimatedBackgroundLayer(
         }
         controllerSpritesVersion++
     }
-    LaunchedEffect(shouldAnimate, isPhysicsControllers, density, targetFrameIntervalNs) {
+    LaunchedEffect(shouldAnimate, isPhysicsControllers, density, effectiveTargetFps, targetFrameIntervalNs) {
         if (!shouldAnimate || !isPhysicsControllers) return@LaunchedEffect
-        var lastRenderedNanos = 0L
-        while (isActive) {
-            withFrameNanos { frameNanos ->
-                if (!BackgroundFramePacing.shouldRenderFrame(frameNanos, lastRenderedNanos, targetFrameIntervalNs)) {
-                    return@withFrameNanos
-                }
+        if (effectiveTargetFps <= 30) {
+            val sleepMs = BackgroundFramePacing.delayMsForFps(effectiveTargetFps)
+            var lastTickNs = System.nanoTime()
+            while (isActive) {
+                delay(sleepMs)
+                val nowNs = System.nanoTime()
                 val w = simBounds[0]
                 val h = simBounds[1]
                 if (w > 1f && h > 1f) {
                     controllerSim.ensureInitialized(w, h, density)
-                    if (lastRenderedNanos != 0L) {
-                        val dtSec = (frameNanos - lastRenderedNanos) / 1_000_000_000f
-                        controllerSim.step(dtSec, w, h, density)
-                    }
-                    simFrameNanos = frameNanos
+                    val dtSec = (nowNs - lastTickNs) / 1_000_000_000f
+                    controllerSim.step(dtSec, w, h, density)
+                    simFrameNanos = nowNs
                 }
-                lastRenderedNanos = frameNanos
+                lastTickNs = nowNs
+            }
+        } else {
+            var lastRenderedNanos = 0L
+            while (isActive) {
+                withFrameNanos { frameNanos ->
+                    if (!BackgroundFramePacing.shouldRenderFrame(frameNanos, lastRenderedNanos, targetFrameIntervalNs)) {
+                        return@withFrameNanos
+                    }
+                    val w = simBounds[0]
+                    val h = simBounds[1]
+                    if (w > 1f && h > 1f) {
+                        controllerSim.ensureInitialized(w, h, density)
+                        if (lastRenderedNanos != 0L) {
+                            val dtSec = (frameNanos - lastRenderedNanos) / 1_000_000_000f
+                            controllerSim.step(dtSec, w, h, density)
+                        }
+                        simFrameNanos = frameNanos
+                    }
+                    lastRenderedNanos = frameNanos
+                }
             }
         }
     }

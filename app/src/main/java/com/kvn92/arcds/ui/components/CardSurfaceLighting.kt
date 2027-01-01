@@ -586,7 +586,7 @@ class CardSurfaceLightingRenderer internal constructor(
         val safeCorner = cornerRadiusPx.coerceIn(0f, minOf(w, h) * 0.45f)
 
         if (isHorizontal) {
-            if (shadow.castPenumbraAlpha > 0.005f) {
+            if (shadow.castPenumbraAlpha > 0.06f) {
                 val rx = w * 0.68f * shadow.castSpreadScale
                 val ry = h * 0.165f * shadow.castSpreadScale
                 scope.withTransform({
@@ -604,14 +604,16 @@ class CardSurfaceLightingRenderer internal constructor(
             if (shadow.contactShadowAlpha > 0.005f) {
                 // Smooth corner-matched multi-step feathered contact shadow hugging the rounded base
                 val baseInset = (safeCorner * 0.38f).coerceAtMost(w * 0.14f)
-                val bandH = (h * 0.048f).coerceAtLeast(6f)
-                val outerExpand = (safeCorner * 0.24f).coerceAtLeast(3f)
-                scope.drawRoundRect(
-                    color = shadowInk.copy(alpha = (shadow.contactShadowAlpha * 0.24f).coerceIn(0f, 0.28f)),
-                    topLeft = Offset(baseInset - outerExpand + shiftX * 0.25f, h - bandH * 0.55f),
-                    size = Size((w - (baseInset - outerExpand) * 2f).coerceAtLeast(2f), bandH * 1.55f),
-                    cornerRadius = CornerRadius(safeCorner + outerExpand * 0.5f, bandH * 0.85f)
-                )
+                if (shadow.contactShadowAlpha > 0.25f) {
+                    val bandH = (h * 0.048f).coerceAtLeast(6f)
+                    val outerExpand = (safeCorner * 0.24f).coerceAtLeast(3f)
+                    scope.drawRoundRect(
+                        color = shadowInk.copy(alpha = (shadow.contactShadowAlpha * 0.24f).coerceIn(0f, 0.28f)),
+                        topLeft = Offset(baseInset - outerExpand + shiftX * 0.25f, h - bandH * 0.55f),
+                        size = Size((w - (baseInset - outerExpand) * 2f).coerceAtLeast(2f), bandH * 1.55f),
+                        cornerRadius = CornerRadius(safeCorner + outerExpand * 0.5f, bandH * 0.85f)
+                    )
+                }
                 val rx = (w * 0.49f - baseInset * 0.35f).coerceAtLeast(4f)
                 val ry = h * 0.072f
                 scope.withTransform({
@@ -688,7 +690,10 @@ class CardSurfaceLightingRenderer internal constructor(
         val h = scope.size.height
         if (w < 1f || h < 1f) return
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && agslBackend is AgslCardLightingBackend) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            agslBackend is AgslCardLightingBackend &&
+            (sample.spotlightAlpha > 0.004f || sample.sheenAlpha > 0.004f)
+        ) {
             agslBackend.draw(scope, sample, shadeAlpha, isHorizontal, dimColor, shadow)
             return
         }
@@ -1132,10 +1137,10 @@ private class AgslStageSpotlightBackend(
         shader.setFloatUniform("uIsLight", isLightFlag)
         shader.setFloatUniform("uTint", beamTint.red, beamTint.green, beamTint.blue)
         paint.shader = shader
-        val maxHalfW = (heroWidth * 2.4f).coerceAtLeast(240f)
+        val maxHalfW = (heroWidth * 2.0f).coerceAtLeast(220f)
         val drawLeft = (heroCenterX - maxHalfW).coerceAtLeast(0f)
         val drawRight = (heroCenterX + maxHalfW).coerceAtMost(w)
-        val drawBottom = (heroBottomY + h * 0.28f).coerceAtMost(h)
+        val drawBottom = (heroBottomY + h * 0.22f).coerceAtMost(h)
         scope.drawContext.canvas.nativeCanvas.drawRect(drawLeft, 0f, drawRight, drawBottom, paint)
     }
 }

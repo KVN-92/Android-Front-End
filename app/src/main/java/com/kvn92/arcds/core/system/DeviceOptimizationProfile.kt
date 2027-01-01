@@ -217,7 +217,7 @@ data class EffectiveOptimizationConfig(
     val videoSettleDelayMs: Long = 2_000L,
     val scraperParallelWorkers: Int = 6,
     val coilMemoryCachePercent: Double = 0.15,
-    val coilDecodeParallelism: Int = 3,
+    val coilDecodeParallelism: Int = 2,
     val thumbnailPrebakeYieldMs: Long = 6L,
     val deviceSummary: String = "Android Handheld"
 ) {
@@ -377,7 +377,7 @@ object DeviceOptimizationResolver {
         // Base budgets per hardware tier
         var heavyAssets = effectiveTier != DeviceHardwareTier.LITE_HANDHELD
         var backdropFps = when (effectiveTier) {
-            DeviceHardwareTier.HIGH_END -> 60
+            DeviceHardwareTier.HIGH_END -> 30
             DeviceHardwareTier.BALANCED -> 30
             DeviceHardwareTier.LITE_HANDHELD -> 15
         }
@@ -405,7 +405,7 @@ object DeviceOptimizationResolver {
             DeviceHardwareTier.LITE_HANDHELD -> 0.12
         }
         val coilParallel = when (effectiveTier) {
-            DeviceHardwareTier.HIGH_END -> 3
+            DeviceHardwareTier.HIGH_END -> 2
             DeviceHardwareTier.BALANCED -> 2
             DeviceHardwareTier.LITE_HANDHELD -> 2
         }

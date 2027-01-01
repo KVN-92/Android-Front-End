@@ -86,6 +86,7 @@ class PerformanceTelemetryRecorder(
     private var bufWriteIdx: Int = 0
     private var winFrames: Int = 0
     private var winJanky: Int = 0
+    private var winMissedVsyncs: Int = 0
     private var winSumTotalMs: Double = 0.0
     private var winSumInputMs: Double = 0.0
     private var winSumAnimMs: Double = 0.0
@@ -169,7 +170,13 @@ class PerformanceTelemetryRecorder(
                 if (bufCount < FRAME_BUF_CAPACITY) bufCount++
 
                 winFrames++
-                if (isJankyFrame) winJanky++
+                if (isJankyFrame) {
+                    winJanky++
+                    val frameBudgetMs = 1000f / currentRefreshHz.coerceIn(30f, 240f)
+                    winMissedVsyncs += kotlin.math.ceil(
+                        ((totalMs - deadlineMs).coerceAtLeast(frameBudgetMs) / frameBudgetMs).toDouble()
+                    ).toInt().coerceAtLeast(1)
+                }
                 winSumTotalMs += totalMs
                 winSumInputMs += inputMs
                 winSumAnimMs += animMs
@@ -543,6 +550,7 @@ class PerformanceTelemetryRecorder(
             bufWriteIdx = 0
             winFrames = 0
             winJanky = 0
+            winMissedVsyncs = 0
             winSumTotalMs = 0.0
             winSumInputMs = 0.0
             winSumAnimMs = 0.0
@@ -701,6 +709,7 @@ class PerformanceTelemetryRecorder(
         val refreshHz: Float
         val measuredFrames: Int
         val jankyFrames: Int
+        var missedVsyncs = 0
         val avgFrameMs: Float
         val p95FrameMs: Float
         val maxFrameMs: Float
@@ -718,6 +727,7 @@ class PerformanceTelemetryRecorder(
             if (shouldConsumeWindow) {
                 measuredFrames = winFrames
                 jankyFrames = winJanky
+                missedVsyncs = winMissedVsyncs
                 maxFrameMs = winMaxFrameMs
                 worstBreakdown = winWorstBreakdown
                 if (winFrames > 0) {
@@ -750,6 +760,7 @@ class PerformanceTelemetryRecorder(
                 bufWriteIdx = 0
                 winFrames = 0
                 winJanky = 0
+                winMissedVsyncs = 0
                 winSumTotalMs = 0.0
                 winSumInputMs = 0.0
                 winSumAnimMs = 0.0
@@ -784,8 +795,13 @@ class PerformanceTelemetryRecorder(
         val jankPct = if (measuredFrames > 0) (jankyFrames.toFloat() / measuredFrames.toFloat()) * 100f else 0f
         val estimatedFps = when {
             !shouldConsumeWindow -> previousSample?.estimatedFps ?: 0f
-            measuredFrames > 0 && sampleWindowMs >= MIN_SAMPLE_WINDOW_MS ->
-                ((measuredFrames * 1000f) / sampleWindowMs.toFloat()).coerceIn(0f, refreshHz)
+            measuredFrames > 0 ->
+                computeEffectiveFps(
+                    refreshHz = refreshHz,
+                    measuredFrames = measuredFrames,
+                    missedVsyncSlots = missedVsyncs,
+                    sampleWindowMs = sampleWindowMs
+                )
             avgFrameMs > 0.1f ->
                 (1000f / avgFrameMs).coerceIn(0f, refreshHz)
             else -> 0f
@@ -1301,5 +1317,25 @@ class PerformanceTelemetryRecorder(
         private const val MB_BYTES = 1024f * 1024f
         private val TIME_FORMAT_LOCK = Any()
         private val TIME_FORMAT = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+        fun computeEffectiveFps(
+            refreshHz: Float,
+            measuredFrames: Int,
+            missedVsyncSlots: Int,
+            sampleWindowMs: Long
+        ): Float {
+            if (measuredFrames <= 0) return 0f
+            val safeHz = refreshHz.coerceIn(30f, 240f)
+            val smoothFps = (
+                safeHz * measuredFrames.toFloat() /
+                    (measuredFrames + missedVsyncSlots.coerceAtLeast(0)).coerceAtLeast(1).toFloat()
+                ).coerceIn(0f, safeHz)
+            return if (sampleWindowMs >= MIN_SAMPLE_WINDOW_MS) {
+                val submittedFps = ((measuredFrames * 1000f) / sampleWindowMs.toFloat()).coerceIn(0f, safeHz)
+                if (submittedFps >= safeHz * 0.78f) minOf(submittedFps, smoothFps) else smoothFps
+            } else {
+                smoothFps
+            }
+        }
     }
 }

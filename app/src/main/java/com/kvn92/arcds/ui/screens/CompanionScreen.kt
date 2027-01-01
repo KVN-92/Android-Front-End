@@ -56,13 +56,11 @@ import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.viewmodel.AppsFilter
 import com.kvn92.arcds.viewmodel.CompanionUiState
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -204,19 +202,7 @@ fun CompanionScreen(
     val canLiveBlurCompanion = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
         !uiState.reduceMotion &&
         !browsingContext.settingsState.preferences.batterySaverMode
-    val companionMenuBlurDp by animateDpAsState(
-        targetValue = if (canLiveBlurCompanion && leftPagesMenuState.isPresenting) 10.dp else 0.dp,
-        animationSpec = if (uiState.reduceMotion) {
-            snap()
-        } else {
-            tween(
-                durationMillis = if (leftPagesMenuState.isPresenting) 260 else 480,
-                easing = FastOutSlowInEasing
-            )
-        },
-        label = "companionStageMenuBlur"
-    )
-    val quantizedCompanionBlurDp = ((companionMenuBlurDp.value / 2f).roundToInt() * 2).dp
+    val companionMenuBlurDp = if (canLiveBlurCompanion && leftPagesMenuState.isPresenting) 8.dp else 0.dp
     val companionMenuTintProgress by animateFloatAsState(
         targetValue = if (leftPagesMenuState.isPresenting) 1f else 0f,
         animationSpec = if (uiState.reduceMotion) {
@@ -244,8 +230,8 @@ fun CompanionScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (quantizedCompanionBlurDp > 0.dp) {
-                        Modifier.blur(quantizedCompanionBlurDp)
+                    if (companionMenuBlurDp > 0.dp) {
+                        Modifier.blur(companionMenuBlurDp)
                     } else {
                         Modifier
                     }
@@ -269,6 +255,7 @@ fun CompanionScreen(
                         backgroundMotion = backgroundMotion,
                         pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER || leftPagesMenuState.isPresenting,
                         backdropBrightnessPercent = companionBackdropBrightness,
+                        maxFpsOverride = 20,
                         modifier = Modifier.fillMaxSize()
                     )
                     CompanionActiveGameSurface(
@@ -290,6 +277,7 @@ fun CompanionScreen(
                     backgroundMotion = backgroundMotion,
                     pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER || leftPagesMenuState.isPresenting,
                     backdropBrightnessPercent = companionBackdropBrightness,
+                    maxFpsOverride = 20,
                     modifier = Modifier.fillMaxSize()
                 )
                 CompanionBrowsingSurface(

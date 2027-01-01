@@ -41,9 +41,9 @@ fun LibraryFolderDepthTransition(
                     scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.94f) +
                     slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { if (isSingleScreenMode) it / 14 else 0 })
                     .togetherWith(
-                        fadeOut(tween(135)) +
-                            scaleOut(tween(170), targetScale = 1.05f) +
-                            slideOutHorizontally(tween(170)) { if (isSingleScreenMode) -it / 18 else 0 }
+                        fadeOut(tween(95)) +
+                            scaleOut(tween(110), targetScale = 1.05f) +
+                            slideOutHorizontally(tween(110)) { if (isSingleScreenMode) -it / 18 else 0 }
                     )
             } else {
                 (fadeIn(tween(180)) +

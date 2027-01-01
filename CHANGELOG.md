@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [v0.1.0-alpha.83] - 2027-01-01
+
+### Performance
+- **Flagship AUTO Backdrop Pacing & Decode Cap:** Lowered `DeviceHardwareTier.HIGH_END` `AUTO` backdrop cap from `60` → `30` FPS (explicit `ULTRA_60FPS` still runs at `60` FPS) and `coilDecodeParallelism` from `3` → `2` in `DeviceOptimizationProfile` to eliminate idle dual-display 60 FPS burn and multi-core decode spikes on game-list entry.
+- **Secondary-Display FPS Cap & `FLOATING_CONTROLLERS` Delay Loop:** Added optional `maxFpsOverride: Int? = null` to `AtmosphericBackdrop` / `AnimatedBackgroundLayer`, capped both Screen 2 backdrops to `20` FPS, and routed `FLOATING_CONTROLLERS` through `delay(...)` when `effectiveTargetFps <= 30` instead of 60 Hz `withFrameNanos`.
+- **Single-Radius Live Blur & Screen 2 Scorecard Pause:** Replaced animated `animateDpAsState` live blur ramps in `PrimaryLauncherSurface` and `CompanionScreen` with a fixed `8.dp` / `0.dp` radius to prevent `COMMAND_ISSUE_DURATION` hitches, and wired `LocalBackdropForcePaused` into `BoundCompanionSurface` while the stress scorecard modal is open.
+- **Carousel AGSL, Shadow & Unmount Trim:** Gated `CardSurfaceLightingRenderer`'s AGSL shader dispatch to cards with active spotlight/sheen (`±2..±4` wings use the zero-allocation gradient path), skipped negligible horizontal wing shadows, tightened `AgslStageSpotlightBackend.draw` bounds, gated `rememberFocusSweepPhase` to `COVER_STRIP` only, and shortened the entering-games folder exit transition (`135/170ms` → `95/110ms`).
+
+### Fixed
+- **Idle/Frame-Paced Effective FPS Accounting:** Added `winMissedVsyncs` tracking and pure-Kotlin `PerformanceTelemetryRecorder.computeEffectiveFps(...)` so idle or frame-paced windows with zero missed vsyncs report smooth effective FPS rather than raw submitted frame counts (`2.0 FPS`), with unit test coverage in `FullAppStressTestLogicTest`.
+
 ## [v0.1.0-alpha.82] - 2027-01-01
 
 ### Performance

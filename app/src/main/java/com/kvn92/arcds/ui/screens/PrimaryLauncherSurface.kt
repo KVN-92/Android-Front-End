@@ -145,7 +145,6 @@ import com.kvn92.arcds.ui.components.WhatsNewDialog
 import com.kvn92.arcds.ui.components.consoleClickable
 import com.kvn92.arcds.viewmodel.LeftPagesMenuSoundEvent
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 import com.kvn92.arcds.ui.theme.ConsolePlatformPalette
 import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
@@ -868,19 +867,7 @@ fun PrimaryLauncherSurface(
             !reduceMotion &&
             !settingsUiState.preferences.batterySaverMode
         val isAnyTwinBladeOpen = leftPagesMenuState.isPresenting || isQuickPanelOpen || isRightDrawerOpen
-        val stageMenuBlurDp by animateDpAsState(
-            targetValue = if (canLiveBlurStage && isAnyTwinBladeOpen) 12.dp else 0.dp,
-            animationSpec = if (reduceMotion) {
-                androidx.compose.animation.core.snap()
-            } else {
-                tween(
-                    durationMillis = if (isAnyTwinBladeOpen) 220 else 280,
-                    easing = FastOutSlowInEasing
-                )
-            },
-            label = "primaryStageMenuBlur"
-        )
-        val quantizedStageBlurDp = ((stageMenuBlurDp.value / 2f).roundToInt() * 2).dp
+        val stageMenuBlurDp = if (canLiveBlurStage && isAnyTwinBladeOpen) 8.dp else 0.dp
         val menuPromptHideAlpha by animateFloatAsState(
             targetValue = if (leftPagesMenuState.isPresenting) 0f else 1f,
             animationSpec = if (reduceMotion) {
@@ -901,8 +888,8 @@ fun PrimaryLauncherSurface(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (quantizedStageBlurDp > 0.dp) {
-                            Modifier.blur(quantizedStageBlurDp)
+                        if (stageMenuBlurDp > 0.dp) {
+                            Modifier.blur(stageMenuBlurDp)
                         } else {
                             Modifier
                         }
