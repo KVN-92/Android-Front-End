@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,7 +58,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -83,6 +83,7 @@ import com.kvn92.arcds.ui.components.ConsoleActionPillButton
 import com.kvn92.arcds.ui.components.ConsolePlateShapes
 import com.kvn92.arcds.ui.components.ConsoleDarkTextField
 import com.kvn92.arcds.ui.components.ConsoleScrollStateScrollbar
+import com.kvn92.arcds.ui.components.LocalConsoleKeyboard
 import com.kvn92.arcds.ui.components.StylizedPageTitle
 import com.kvn92.arcds.ui.components.consoleClickable
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
@@ -139,7 +140,10 @@ fun IllustratedCredentialFullScreenPage(
     errorFocusFieldIndex: Int? = null,
     errorPulse: Long = 0L
 ) {
-    BackHandler(onBack = onDismiss)
+    val localConsoleKeyboard = LocalConsoleKeyboard.current
+    val isConsoleKbOpen = localConsoleKeyboard?.state?.collectAsState()?.value?.isOpen == true
+    val isNativeImeOpen = localConsoleKeyboard?.isNativeImeOpen?.collectAsState()?.value == true
+    BackHandler(enabled = !isConsoleKbOpen && !isNativeImeOpen, onBack = onDismiss)
 
     val theme = LocalConsoleTheme.current
     val accent = LocalPlatformStyle.current.primaryAccent
@@ -150,7 +154,6 @@ fun IllustratedCredentialFullScreenPage(
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val focusRequesters = remember(fields.size) { List(fields.size) { FocusRequester() } }
     val keyboardPulses = remember(fields.size) {
         mutableStateListOf<Long>().apply {
             repeat(fields.size) { add(0L) }
@@ -433,7 +436,6 @@ fun IllustratedCredentialFullScreenPage(
                                     controllerFocused = isFieldFocused,
                                     isError = isFieldError,
                                     openKeyboardPulse = keyboardPulses.getOrElse(idx) { 0L },
-                                    focusRequester = focusRequesters[idx],
                                     onInputFocusChanged = { hasFocus ->
                                         if (hasFocus) {
                                             focusedSlot = CredentialFormSlot.Field(idx)
@@ -694,7 +696,10 @@ fun RommAuthSplitPage(
     errorPulse: Long = 0L
 ) {
     if (onDismiss != null) {
-        BackHandler(onBack = onDismiss)
+        val localConsoleKeyboard = LocalConsoleKeyboard.current
+        val isConsoleKbOpen = localConsoleKeyboard?.state?.collectAsState()?.value?.isOpen == true
+        val isNativeImeOpen = localConsoleKeyboard?.isNativeImeOpen?.collectAsState()?.value == true
+        BackHandler(enabled = !isConsoleKbOpen && !isNativeImeOpen, onBack = onDismiss)
     }
 
     val theme = LocalConsoleTheme.current
@@ -737,10 +742,6 @@ fun RommAuthSplitPage(
     var urlPulse by remember { mutableStateOf(0L) }
     var userPulse by remember { mutableStateOf(0L) }
     var secretPulse by remember { mutableStateOf(0L) }
-
-    val urlFocus = remember { FocusRequester() }
-    val userFocus = remember { FocusRequester() }
-    val secretFocus = remember { FocusRequester() }
 
     val hasClear = initialUrl.isNotBlank() || initialUsername.isNotBlank() ||
         initialPassword.isNotBlank() || initialToken.isNotBlank()
@@ -1071,7 +1072,6 @@ fun RommAuthSplitPage(
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
-                            focusRequester = urlFocus,
                             keyboardTitle = "RomM Server Address or IP",
                             keyboardMode = ConsoleKeyboardInputMode.SERVER_URL,
                             openKeyboardPulse = urlPulse,
@@ -1136,7 +1136,6 @@ fun RommAuthSplitPage(
                                         modifier = Modifier.size(16.dp)
                                     )
                                 },
-                                focusRequester = userFocus,
                                 keyboardTitle = "RomM Username",
                                 keyboardMode = ConsoleKeyboardInputMode.USERNAME,
                                 openKeyboardPulse = userPulse,
@@ -1209,7 +1208,6 @@ fun RommAuthSplitPage(
                                 } else {
                                     PasswordVisualTransformation()
                                 },
-                                focusRequester = secretFocus,
                                 keyboardTitle = if (isAccount) "RomM Password" else "RomM API Token",
                                 keyboardMode = ConsoleKeyboardInputMode.SECRET_TOKEN,
                                 openKeyboardPulse = secretPulse,

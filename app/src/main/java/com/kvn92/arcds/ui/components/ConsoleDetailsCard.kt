@@ -696,19 +696,70 @@ object AlphaTrimTransformation : Transformation {
 }
 
 /**
- * Cached Coil [Transformation] that alpha-trims console/folder logos and renders a crisp,
- * anti-aliased thin perimeter contour ([outlineColorArgb]) around the artwork for smart contrast.
+ * Shared sub-pixel micro-hairline logo contrast outline math and renderer used by both
+ * Console/Folder logos ([AlphaTrimAndOutlineTransformation]) and Game Clear Logos
+ * ([GameLogoSmartTrimAndOutlineTransformation]).
+ *
+ * Uses a strictly `< 1.0px` dilation radius with an 8-tap mask stamped once and tinted in a
+ * single `SRC_IN` pass so multi-tap `SRC_OVER` never compounds opacity into a sticker border
+ * and pixels `>= 2px` outside any opaque glyph edge always remain strictly transparent (`0`).
+ */
+internal object LogoMicroOutlineMath {
+    const val HEIGHT_FRACTION: Float = 0.0042f
+    const val MIN_RADIUS_PX: Float = 0.48f
+    const val MAX_RADIUS_PX: Float = 0.82f
+    const val PAD_PX: Int = 2
+    const val SAMPLE_COUNT: Int = 8
+    const val DARK_SURFACE_WHITE_OUTLINE_ARGB: Int = 0x96FFFFFF.toInt()
+    const val LIGHT_SURFACE_BLACK_OUTLINE_ARGB: Int = 0xA40B0F19.toInt()
+
+    fun computeRadiusPx(bitmapHeightPx: Int): Float =
+        (bitmapHeightPx.coerceAtLeast(1) * HEIGHT_FRACTION).coerceIn(MIN_RADIUS_PX, MAX_RADIUS_PX)
+
+    fun renderMicroOutlinedBitmap(
+        src: Bitmap,
+        outlineColorArgb: Int,
+        foregroundPaint: AndroidPaint
+    ): Bitmap {
+        val w = src.width
+        val h = src.height
+        val radiusPx = computeRadiusPx(h)
+        val pad = PAD_PX
+        val outW = w + pad * 2
+        val outH = h + pad * 2
+        val output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = AndroidCanvas(output)
+
+        // Stamp full-alpha dilated silhouette mask first, then tint once via SRC_IN
+        // so overlapping taps never compound alpha above the outline color's alpha cap.
+        val maskPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG)
+        val stepRad = (2.0 * PI) / SAMPLE_COUNT
+        for (i in 0 until SAMPLE_COUNT) {
+            val angle = i * stepRad
+            val dx = (cos(angle) * radiusPx).toFloat()
+            val dy = (sin(angle) * radiusPx).toFloat()
+            canvas.drawBitmap(src, pad + dx, pad + dy, maskPaint)
+        }
+        canvas.drawColor(outlineColorArgb, PorterDuff.Mode.SRC_IN)
+        canvas.drawBitmap(src, pad.toFloat(), pad.toFloat(), foregroundPaint)
+        return output
+    }
+}
+
+/**
+ * Cached Coil [Transformation] that alpha-trims console/folder logos and renders a super-thin,
+ * anti-aliased sub-pixel micro-hairline contour ([outlineColorArgb]) around the artwork.
  * Composes any foreground tint ([foregroundTintArgb]) or dark-ink lift AFTER the outline so white
- * logos on Light keep a pure white fill with a thin black edge, and black logos on OLED/Dark keep
- * a true matte-black fill with a thin white edge.
+ * logos on Light keep a pure white fill with a hairline black edge, and black logos on OLED/Dark
+ * keep a true matte-black fill with a hairline white edge.
  */
 internal class AlphaTrimAndOutlineTransformation(
-    private val outlineColorArgb: Int = AndroidColor.BLACK,
+    private val outlineColorArgb: Int = LogoMicroOutlineMath.LIGHT_SURFACE_BLACK_OUTLINE_ARGB,
     private val foregroundTintArgb: Int? = null,
     private val applyDarkInkLift: Boolean = false
 ) : Transformation {
     override val cacheKey: String =
-        "console_logo_alpha_trim_outline_v3_out=${Integer.toHexString(outlineColorArgb)}_tint=${foregroundTintArgb ?: "none"}_lift=$applyDarkInkLift"
+        "console_logo_alpha_trim_outline_v4_out=${Integer.toHexString(outlineColorArgb)}_tint=${foregroundTintArgb ?: "none"}_lift=$applyDarkInkLift"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val trimmed = AlphaTrimTransformation.transform(input, size)
@@ -726,27 +777,6 @@ internal class AlphaTrimAndOutlineTransformation(
         }
 
         return try {
-            // Razor-thin ~1px anti-aliased contrast contour scaled gently to bitmap height
-            val radiusPx = (h * 0.013f).coerceIn(1.4f, 2.6f)
-            val pad = radiusPx.roundToInt() + 2
-            val outW = w + pad * 2
-            val outH = h + pad * 2
-            val output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-            val canvas = AndroidCanvas(output)
-
-            val outlinePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
-                colorFilter = PorterDuffColorFilter(outlineColorArgb, PorterDuff.Mode.SRC_IN)
-                alpha = AndroidColor.alpha(outlineColorArgb).coerceIn(180, 238)
-            }
-            val sampleCount = 12
-            val stepRad = (2.0 * PI) / sampleCount
-            for (i in 0 until sampleCount) {
-                val angle = i * stepRad
-                val dx = (cos(angle) * radiusPx).toFloat()
-                val dy = (sin(angle) * radiusPx).toFloat()
-                canvas.drawBitmap(src, pad + dx, pad + dy, outlinePaint)
-            }
-
             val fgPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
                 when {
                     foregroundTintArgb != null -> {
@@ -757,8 +787,7 @@ internal class AlphaTrimAndOutlineTransformation(
                     }
                 }
             }
-            canvas.drawBitmap(src, pad.toFloat(), pad.toFloat(), fgPaint)
-            output
+            LogoMicroOutlineMath.renderMicroOutlinedBitmap(src, outlineColorArgb, fgPaint)
         } finally {
             if (needsSoftwareCopy && src !== trimmed) {
                 src.recycle()
@@ -798,7 +827,7 @@ private const val LOGO_OUTLINE_AGSL = """
         half4 fg = uContent.eval(fragCoord);
 
         // 8-tap radial alpha dilation for thin anti-aliased contrast edge
-        float r = max(uRadiusPx, 1.0);
+        float r = max(uRadiusPx, 0.50);
         float d = r * 0.70710678;
         float outlineA = 0.0;
         outlineA = max(outlineA, float(uContent.eval(fragCoord + float2(r, 0.0)).a));
@@ -841,12 +870,12 @@ internal class LogoOutlineGpuEffectCache {
     fun resolve(spec: LogoGpuEffectSpec?, radiusPx: Float): RenderEffect? {
         if (spec == null) return null
         val activeShader = shader ?: return null
-        val radiusQ = (radiusPx.coerceIn(1f, 6f) * 2f).roundToInt()
+        val radiusQ = (radiusPx.coerceIn(0.48f, 2f) * 2f).roundToInt()
         val existing = cachedEffect
         if (existing != null && spec == lastSpec && radiusQ == lastRadiusQ) {
             return existing
         }
-        val oa = ((spec.outlineColorArgb ushr 24) and 0xFF).coerceIn(180, 255) / 255f
+        val oa = ((spec.outlineColorArgb ushr 24) and 0xFF).coerceIn(96, 255) / 255f
         val or = ((spec.outlineColorArgb ushr 16) and 0xFF) / 255f
         val og = ((spec.outlineColorArgb ushr 8) and 0xFF) / 255f
         val ob = (spec.outlineColorArgb and 0xFF) / 255f
@@ -894,12 +923,12 @@ internal fun resolveConsoleLogoGpuEffectSpec(
     return when (spec.outline) {
         ConsoleBundledArtwork.LogoContrastOutline.NONE -> null
         ConsoleBundledArtwork.LogoContrastOutline.THIN_BLACK -> LogoGpuEffectSpec(
-            outlineColorArgb = 0xEB0B0F19.toInt(),
+            outlineColorArgb = LogoMicroOutlineMath.LIGHT_SURFACE_BLACK_OUTLINE_ARGB,
             foregroundTintArgb = spec.foregroundTintArgb,
             applyDarkInkLift = spec.applyDarkInkLift
         )
         ConsoleBundledArtwork.LogoContrastOutline.THIN_WHITE -> LogoGpuEffectSpec(
-            outlineColorArgb = 0xF2FFFFFF.toInt(),
+            outlineColorArgb = LogoMicroOutlineMath.DARK_SURFACE_WHITE_OUTLINE_ARGB,
             foregroundTintArgb = spec.foregroundTintArgb,
             applyDarkInkLift = spec.applyDarkInkLift
         )
@@ -929,17 +958,17 @@ internal fun resolveConsoleLogoTransformation(
     if (ConsoleLogoGpuOffloadPolicy.shouldUseGpuOutline(Build.VERSION.SDK_INT) &&
         spec.outline != ConsoleBundledArtwork.LogoContrastOutline.NONE
     ) {
-        return AlphaTrimTransformation to null
+        return AlphaTrimTransformation to spec.colorFilter
     }
     return when (spec.outline) {
         ConsoleBundledArtwork.LogoContrastOutline.NONE -> AlphaTrimTransformation to spec.colorFilter
         ConsoleBundledArtwork.LogoContrastOutline.THIN_BLACK -> AlphaTrimAndOutlineTransformation(
-            outlineColorArgb = 0xEB0B0F19.toInt(),
+            outlineColorArgb = LogoMicroOutlineMath.LIGHT_SURFACE_BLACK_OUTLINE_ARGB,
             foregroundTintArgb = spec.foregroundTintArgb,
             applyDarkInkLift = spec.applyDarkInkLift
         ) to null
         ConsoleBundledArtwork.LogoContrastOutline.THIN_WHITE -> AlphaTrimAndOutlineTransformation(
-            outlineColorArgb = 0xF2FFFFFF.toInt(),
+            outlineColorArgb = LogoMicroOutlineMath.DARK_SURFACE_WHITE_OUTLINE_ARGB,
             foregroundTintArgb = spec.foregroundTintArgb,
             applyDarkInkLift = spec.applyDarkInkLift
         ) to null

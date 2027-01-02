@@ -1,6 +1,7 @@
 package com.kvn92.arcds.ui.screens
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -532,6 +533,10 @@ fun PrimaryLauncherSurface(
     }
     DisposableEffect(Unit) {
         onDispose { soundPlayer.release() }
+    }
+    val keyboardSoundPlayer = remember { ConsoleUiSoundPlayer() }
+    DisposableEffect(Unit) {
+        onDispose { keyboardSoundPlayer.release() }
     }
 
     var previousHubOrdinal by remember { mutableIntStateOf(activeHub.ordinal) }
@@ -1661,6 +1666,7 @@ fun PrimaryLauncherSurface(
                         uiSoundPack = effectiveUiSoundPack,
                         uiSfxVolume = settingsUiState.preferences.uiSfxVolume,
                         systemVolumeStep = systemStatus.mediaVolumeStep,
+                        sharedSoundPlayer = keyboardSoundPlayer,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
@@ -1808,6 +1814,10 @@ fun PrimaryLauncherSurface(
                     onFinished = shellActions.onFinishBootReveal,
                     modifier = Modifier.zIndex(50f)
                 )
+            }
+
+            BackHandler(enabled = keyboardState.isOpen && consoleKeyboardController != null) {
+                consoleKeyboardController?.handleCommand(ControllerCommand.BACK)
             }
         }
     }

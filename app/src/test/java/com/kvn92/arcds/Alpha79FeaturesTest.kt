@@ -277,7 +277,8 @@ class Alpha79FeaturesTest {
         )
 
         assertTrue(CompanionFocusabilityPolicy.shouldSetNotFocusableFlag(isLauncherInForeground = false, isConsoleKeyboardOpen = false))
-        assertTrue(CompanionFocusabilityPolicy.shouldSetNotFocusableFlag(isLauncherInForeground = true, isConsoleKeyboardOpen = true))
+        // Screen 2 stays focusable while launcher is foreground so controller input works on the Screen 2 keyboard.
+        assertFalse(CompanionFocusabilityPolicy.shouldSetNotFocusableFlag(isLauncherInForeground = true, isConsoleKeyboardOpen = true))
         assertFalse(CompanionFocusabilityPolicy.shouldSetNotFocusableFlag(isLauncherInForeground = true, isConsoleKeyboardOpen = false))
 
         assertTrue(

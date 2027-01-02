@@ -140,7 +140,8 @@ fun ConsoleControllerKeyboardPanel(
     fullScreen: Boolean = false,
     uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
     uiSfxVolume: Float = 0.80f,
-    systemVolumeStep: Int = 8
+    systemVolumeStep: Int = 8,
+    sharedSoundPlayer: ConsoleUiSoundPlayer? = null
 ) {
     val theme = LocalConsoleTheme.current
     val reduceMotion = LocalReduceMotion.current
@@ -153,12 +154,15 @@ fun ConsoleControllerKeyboardPanel(
         ConsoleKeyboardController.rowsForState(state)
     }
 
-    val soundPlayer = remember { ConsoleUiSoundPlayer() }
-    LaunchedEffect(uiSoundPack, uiSfxVolume, systemVolumeStep) {
+    val ownedSoundPlayer = remember(sharedSoundPlayer) {
+        if (sharedSoundPlayer == null) ConsoleUiSoundPlayer() else null
+    }
+    val soundPlayer = sharedSoundPlayer ?: ownedSoundPlayer!!
+    LaunchedEffect(soundPlayer, uiSoundPack, uiSfxVolume, systemVolumeStep) {
         soundPlayer.configure(uiSoundPack, uiSfxVolume, systemVolumeStep)
     }
-    DisposableEffect(Unit) {
-        onDispose { soundPlayer.release() }
+    DisposableEffect(ownedSoundPlayer) {
+        onDispose { ownedSoundPlayer?.release() }
     }
     var lastTick by remember { mutableLongStateOf(state.soundTickToken) }
     var lastConfirm by remember { mutableLongStateOf(state.soundConfirmToken) }
@@ -325,12 +329,36 @@ fun ConsoleControllerKeyboardPanel(
                         KeyboardModeBadge(text = "SYM", accent = rightCursorColor)
                     }
                 }
-                ControllerGlyph(
-                    button = "B",
-                    actionLabel = "Keep & Close",
-                    tint = accentColor,
-                    modifier = Modifier.consoleClickable { controller.closeKeepingText() }
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(ConsolePlateShapes.Badge)
+                            .background(theme.subtleFillColor())
+                            .border(0.8.dp, theme.glassBorder, ConsolePlateShapes.Badge)
+                            .consoleClickable { controller.requestSwapToNativeImeKeepingText() }
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "System KB",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = CollectorHudMonoFontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = theme.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                    ControllerGlyph(
+                        button = "B",
+                        actionLabel = "Keep & Close",
+                        tint = accentColor,
+                        modifier = Modifier.consoleClickable { controller.closeKeepingText() }
+                    )
+                }
             }
 
             // Larger live preview text box with blinking thick caret, tap-to-place cursor & LB/RB steppers

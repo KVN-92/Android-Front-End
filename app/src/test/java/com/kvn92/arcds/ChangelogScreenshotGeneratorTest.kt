@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -941,6 +942,206 @@ class ChangelogScreenshotGeneratorTest {
 
         settleFramesAndAsyncImages(advanceMs = 1_200L)
         saveScreenshot("v0_1_0_alpha_86_screen2_dossier_and_console_stats.webp")
+    }
+
+    @Test
+    fun renderAlpha87SuperThinLogoOutlines() {
+        val ctx = RuntimeEnvironment.getApplication()
+        fun writeLogoPng(): String {
+            val bmp = Bitmap.createBitmap(520, 170, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val grad = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                shader = android.graphics.LinearGradient(
+                    0f, 20f, 0f, 150f,
+                    0xFF1E3A8A.toInt(), 0xFF0F172A.toInt(), android.graphics.Shader.TileMode.CLAMP
+                )
+                textSize = 72f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            c.drawText("CHRONO", 260f, 76f, grad)
+            c.drawText("TRIGGER", 260f, 146f, grad)
+            val f = File(ctx.cacheDir, "a87_dark_logo.png")
+            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bmp.recycle()
+            return "file://${f.absolutePath}"
+        }
+        fun writeScenePng(): String {
+            val bmp = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                shader = android.graphics.LinearGradient(
+                    0f, 0f, 640f, 360f,
+                    0xFF1D4ED8.toInt(), 0xFFF59E0B.toInt(), android.graphics.Shader.TileMode.CLAMP
+                )
+            }
+            c.drawRect(0f, 0f, 640f, 360f, p)
+            val sun = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FDE68A.toInt() }
+            c.drawCircle(460f, 120f, 72f, sun)
+            val f = File(ctx.cacheDir, "a87_scene.png")
+            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bmp.recycle()
+            return "file://${f.absolutePath}"
+        }
+        val logoUrl = writeLogoPng()
+        val sceneUrl = writeScenePng()
+        val snesAccent = ConsolePlatformPalette.forConsoleId("snes").primaryAccent
+        val gameData = com.kvn92.arcds.ui.components.CompanionGameShowcaseData(
+            gameKey = "a87_chrono",
+            title = "Chrono Trigger",
+            clearLogoUrl = logoUrl,
+            videoUri = null,
+            screenshotUrl = sceneUrl,
+            heroArtUrl = sceneUrl,
+            boxArtUrl = null,
+            consoleId = "snes",
+            developer = "Square",
+            publisher = "Square",
+            releaseYear = 1995,
+            genre = "JRPG / Time Travel",
+            metacriticScore = 96,
+            generalRating = 4.9f,
+            playTimeMinutes = 420,
+            discCount = 1,
+            hasRa = true,
+            description = "Super-thin sub-pixel micro-hairline borders (< 1px dilation, single SRC_IN alpha-capped pass) keep dark-ink game logos and colored console wordmarks legible on dark/OLED surfaces without chunky sticker edges.",
+            downloadItem = null,
+            accent = snesAccent
+        )
+        val consoleData = com.kvn92.arcds.ui.components.ConsoleDetailsCardData(
+            id = "snes",
+            title = "Super Nintendo",
+            manufacturer = "Nintendo",
+            releaseYear = 1990,
+            gameCount = 184,
+            isCloudCollection = false,
+            synopsis = "Nintendo's iconic 16-bit flagship redefined home console visuals with Mode 7 scaling, layered parallax worlds, and Sony's warm SPC700 audio synthesizer across an unmatched library of timeless RPGs and platformers.",
+            consoleId = "snes",
+            folderArtKey = null,
+            logoUrl = null,
+            accent = snesAccent,
+            bestGames = listOf(
+                com.kvn92.arcds.ui.components.ConsoleBestGameShowcase("Chrono Trigger", 1995, "JRPG"),
+                com.kvn92.arcds.ui.components.ConsoleBestGameShowcase("Super Metroid", 1994, "Action"),
+                com.kvn92.arcds.ui.components.ConsoleBestGameShowcase("A Link to the Past", 1991, "Adventure"),
+                com.kvn92.arcds.ui.components.ConsoleBestGameShowcase("Final Fantasy VI", 1994, "JRPG")
+            )
+        )
+        val backdropStyle = ConsolePlatformPalette.forConsoleId("snes")
+            .copy(secondaryAccent = Color(0xFFF59E0B))
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            ArcDsTheme(themePack = ConsoleThemePack.DARK) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AtmosphericBackdrop(
+                        artUrl = null,
+                        platformStyle = backdropStyle,
+                        animatedBackground = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS,
+                        backgroundMotion = BackgroundMotionMode.STATIC,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .padding(8.dp)
+                        ) {
+                            com.kvn92.arcds.ui.components.CompanionGameShowcasePane(
+                                data = gameData,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .padding(8.dp)
+                        ) {
+                            com.kvn92.arcds.ui.components.ConsoleDetailsCard(
+                                data = consoleData,
+                                reduceMotion = true,
+                                isFullScreenShowcase = true,
+                                hideLogoHeader = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        settleFramesAndAsyncImages(advanceMs = 1_200L)
+        saveScreenshot("v0_1_0_alpha_87_super_thin_logo_outlines.webp")
+    }
+
+    @Test
+    fun renderAlpha87RommControllerKeyboardLogin() {
+        val kb = com.kvn92.arcds.viewmodel.ConsoleKeyboardController()
+        val commands = kotlinx.coroutines.flow.MutableSharedFlow<com.kvn92.arcds.core.input.ControllerCommand>(
+            extraBufferCapacity = 8
+        )
+        val rommStyle = ConsolePlatformPalette.forHub(com.kvn92.arcds.data.model.LauncherHub.ROMM)
+        kb.open(
+            fieldId = "a87_romm_url",
+            title = "RomM Server Address or IP",
+            initialText = "http://192.168.1.50:8080",
+            placeholder = "192.168.1.50:8080 or romm.example.com",
+            singleLine = true,
+            isSecret = false,
+            submitRole = com.kvn92.arcds.viewmodel.ConsoleKeyboardSubmitRole.NEXT,
+            inputMode = com.kvn92.arcds.viewmodel.ConsoleKeyboardInputMode.SERVER_URL,
+            onTextChanged = {}
+        )
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            ArcDsTheme(themePack = ConsoleThemePack.DARK) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.kvn92.arcds.ui.theme.LocalPlatformStyle provides rommStyle,
+                    com.kvn92.arcds.ui.components.LocalConsoleKeyboard provides kb,
+                    com.kvn92.arcds.ui.components.LocalIsTouchOnlyMode provides false,
+                    com.kvn92.arcds.ui.components.LocalIsDualScreenMode provides false
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        com.kvn92.arcds.ui.screens.RommConfigFullScreenPage(
+                            initialUrl = "http://192.168.1.50:8080",
+                            initialUsername = "player1",
+                            initialPassword = "",
+                            initialToken = "",
+                            initialAuthMode = com.kvn92.arcds.data.model.RommAuthMode.ACCOUNT,
+                            subPageCommands = commands,
+                            onSave = { _, _, _, _, _ -> },
+                            onDismiss = {}
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = 310.dp),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            com.kvn92.arcds.ui.components.ConsoleControllerKeyboardPanel(
+                                state = kb.state.collectAsState().value,
+                                controller = kb,
+                                accentColor = rommStyle.primaryAccent,
+                                compact = false,
+                                uiSoundPack = com.kvn92.arcds.data.model.UiSoundPack.MUTED,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 24.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        settleFramesAndAsyncImages(advanceMs = 800L)
+        saveScreenshot("v0_1_0_alpha_87_romm_controller_keyboard_login.webp")
     }
 
     private fun sampleBookshelfLibrary(): List<GameItem> = listOf(

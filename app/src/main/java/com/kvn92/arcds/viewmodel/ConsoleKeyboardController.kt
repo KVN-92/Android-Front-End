@@ -295,6 +295,13 @@ class ConsoleKeyboardController(
     private val _nativeImeSwapRequest = MutableStateFlow<NativeImeSwapRequest?>(null)
     val nativeImeSwapRequest: StateFlow<NativeImeSwapRequest?> = _nativeImeSwapRequest.asStateFlow()
 
+    private val _isNativeImeOpen = MutableStateFlow(false)
+    val isNativeImeOpen: StateFlow<Boolean> = _isNativeImeOpen.asStateFlow()
+
+    private var activeNativeImeFieldId: String? = null
+    private var activeNativeImeClose: (() -> Unit)? = null
+    private var activeNativeImeSwapToConsole: (() -> Unit)? = null
+
     private var activeOnTextChanged: ((String) -> Unit)? = null
     private var activeOnSubmit: ((String) -> Unit)? = null
     private var activeOnClosed: (() -> Unit)? = null
@@ -303,6 +310,26 @@ class ConsoleKeyboardController(
     private var lastAutoInsertedDot: Boolean = false
     private var lastSecretSystemClip: String? = null
     private var lastSyncedClipboardJson: String? = null
+
+    fun registerNativeImeSession(
+        fieldId: String,
+        onCloseNativeIme: () -> Unit,
+        onSwapToConsoleKeyboard: () -> Unit
+    ) {
+        activeNativeImeFieldId = fieldId
+        activeNativeImeClose = onCloseNativeIme
+        activeNativeImeSwapToConsole = onSwapToConsoleKeyboard
+        _isNativeImeOpen.value = true
+    }
+
+    fun unregisterNativeImeSession(fieldId: String) {
+        if (activeNativeImeFieldId == fieldId) {
+            activeNativeImeFieldId = null
+            activeNativeImeClose = null
+            activeNativeImeSwapToConsole = null
+            _isNativeImeOpen.value = false
+        }
+    }
 
     fun setDualThumbMode(enabled: Boolean) {
         _state.update { current ->
@@ -381,6 +408,10 @@ class ConsoleKeyboardController(
         onCanceled: () -> Unit = {},
         onSaveAndClose: ((String) -> Unit)? = null
     ) {
+        activeNativeImeFieldId = null
+        activeNativeImeClose = null
+        activeNativeImeSwapToConsole = null
+        _isNativeImeOpen.value = false
         activeOnTextChanged = onTextChanged
         activeOnSubmit = onSubmit
         activeOnClosed = onClosed
@@ -869,7 +900,46 @@ class ConsoleKeyboardController(
 
     fun handleCommand(command: ControllerCommand): Boolean {
         val current = _state.value
-        if (!current.isOpen) return false
+        if (!current.isOpen) {
+            if (activeNativeImeFieldId != null) {
+                return when (command) {
+                    ControllerCommand.BACK -> {
+                        val closeCb = activeNativeImeClose
+                        closeCb?.invoke()
+                        onBack()
+                        true
+                    }
+                    ControllerCommand.HOME -> {
+                        activeNativeImeClose?.invoke()
+                        false
+                    }
+                    ControllerCommand.MOVE_UP,
+                    ControllerCommand.MOVE_DOWN,
+                    ControllerCommand.MOVE_LEFT,
+                    ControllerCommand.MOVE_RIGHT,
+                    ControllerCommand.RIGHT_STICK_UP,
+                    ControllerCommand.RIGHT_STICK_DOWN,
+                    ControllerCommand.RIGHT_STICK_LEFT,
+                    ControllerCommand.RIGHT_STICK_RIGHT,
+                    ControllerCommand.CONFIRM,
+                    ControllerCommand.ACTION_X,
+                    ControllerCommand.ACTION_Y,
+                    ControllerCommand.TRIGGER_L2,
+                    ControllerCommand.TRIGGER_R2,
+                    ControllerCommand.SELECT -> {
+                        val swapCb = activeNativeImeSwapToConsole
+                        if (swapCb != null) {
+                            swapCb.invoke()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    else -> false
+                }
+            }
+            return false
+        }
 
         if (command == ControllerCommand.HOME) {
             closeKeepingText()

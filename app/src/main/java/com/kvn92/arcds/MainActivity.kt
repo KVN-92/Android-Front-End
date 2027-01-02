@@ -528,7 +528,11 @@ class MainActivity : ComponentActivity() {
                 .map { it.isOpen }
                 .distinctUntilChanged()
                 .collect { isOpen ->
-                    if (isOpen && container.dualScreenEngine.state.value.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY) {
+                    val displayState = container.dualScreenEngine.state.value
+                    if (isOpen &&
+                        displayState.activeMode == ActiveScreenMode.REAL_DUAL_DISPLAY &&
+                        !container.dualScreenEngine.isCompanionResumedOn(displayState.secondaryDisplayId)
+                    ) {
                         ensureCompanion("Console Keyboard Opened", forceRestore = true)
                     }
                 }

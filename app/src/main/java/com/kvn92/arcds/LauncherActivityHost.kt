@@ -783,6 +783,12 @@ fun BoundCompanionSurface(
                 onboardingState = onboardingState,
                 modifier = Modifier.fillMaxSize()
             )
+            val companionKeyboardSoundPlayer = remember {
+                com.kvn92.arcds.ui.audio.ConsoleUiSoundPlayer()
+            }
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                onDispose { companionKeyboardSoundPlayer.release() }
+            }
             if (isDualScreenMode && keyboardState.isOpen) {
                 ConsoleControllerKeyboardPanel(
                     state = keyboardState,
@@ -793,6 +799,7 @@ fun BoundCompanionSurface(
                     uiSoundPack = effectiveKbSoundPack,
                     uiSfxVolume = audioPrefs.uiSfxVolume,
                     systemVolumeStep = systemStatus.mediaVolumeStep,
+                    sharedSoundPlayer = companionKeyboardSoundPlayer,
                     modifier = Modifier.fillMaxSize()
                 )
             }

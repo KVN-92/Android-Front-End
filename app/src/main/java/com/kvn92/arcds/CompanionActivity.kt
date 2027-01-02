@@ -31,15 +31,16 @@ import kotlinx.coroutines.launch
 
 /**
  * Pure-Kotlin policy governing when Display 1 keeps FLAG_NOT_FOCUSABLE.
- * While the launcher is foreground and the console keyboard is closed, allowing Display 1
- * focusability lets CompanionActivity forward stray gamepad events if Android directs focus
- * to the secondary screen after sleep/wake. External games and the soft keyboard keep it off.
+ * While the launcher is foreground (including when the console keyboard is open on Display 1),
+ * keeping Display 1 focusable lets CompanionActivity forward gamepad events directly to the
+ * launcher's input router and keyboard controller instead of stranding Android's top-focused
+ * display with no focusable window. External emulator gameplay keeps FLAG_NOT_FOCUSABLE enabled.
  */
 object CompanionFocusabilityPolicy {
     fun shouldSetNotFocusableFlag(
         isLauncherInForeground: Boolean,
-        isConsoleKeyboardOpen: Boolean
-    ): Boolean = !isLauncherInForeground || isConsoleKeyboardOpen
+        @Suppress("UNUSED_PARAMETER") isConsoleKeyboardOpen: Boolean = false
+    ): Boolean = !isLauncherInForeground
 }
 
 /**

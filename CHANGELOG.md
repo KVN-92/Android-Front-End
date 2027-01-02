@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Changed
+- **Super-Thin Sub-Pixel Micro-Hairline Outlines for Console & Game Logos (`LogoMicroOutlineMath`):** Replaced thick multi-pass `SRC_OVER` ~`2.5–3.5px` logo sticker borders with a single alpha-capped `PorterDuff.Mode.SRC_IN` dilation pass (`0.48–0.82px` radius, `0.42%` height fraction, 8-tap sub-pixel mask) shared across `AlphaTrimAndOutlineTransformation` (`v4`) and `GameLogoSmartTrimAndOutlineTransformation` (`v2`), plus tuned AGSL GPU shader/effect constants (`LOGO_OUTLINE_AGSL`, `LogoOutlineGpuEffectCache`). Dark-ink game logos and colored console wordmarks remain crisp and legible on dark/OLED and light surfaces without chunky outer edges.
+  ![Real ArcDS capture showing super-thin sub-pixel micro-hairline outlines on the Chrono Trigger game logo and Super Nintendo console wordmark](docs/changelog/v0_1_0_alpha_87_super_thin_logo_outlines.webp)
+
+### Fixed
+- **RomM & Credential Login Controller Keyboard Focus, Back-Swipe Unwind & Field-Switch Crash Fix:**
+  - **Dual-Screen & Hybrid-Mode Controller Input:** Kept Screen 2 focusable while the launcher is in the foreground (`CompanionFocusabilityPolicy`) so opening the console keyboard on AYN Thor no longer strands gamepad focus on Display 1; guarded redundant `ensureCompanion` relaunches; switched `ConsoleDarkTextField` from `latestIsDualScreen` to `!latestIsTouchOnly` so Hybrid Mode opens the controller-friendly `ConsoleControllerKeyboardPanel` instead of touch-only Gboard; and added native-IME session callbacks on `ConsoleKeyboardController` (`isNativeImeOpen`, `registerNativeImeSession`, `unregisterNativeImeSession`) so D-Pad/confirm/back seamlessly hand off to the controller keyboard or close cleanly.
+  - **Compose 1.7 `FocusInvalidationManager` Crash & Back-Swipe Handling:** Bound `BasicTextField` to a dedicated internal `FocusRequester`, moved `textFieldValue` sync into `LaunchedEffect(value)`, deferred `BasicTextField` teardown past the current frame via `withFrameNanos` instead of flipping state inside `.onFocusChanged`, added top-priority `BackHandler`s and `WindowInsets.ime` edge back-swipe detection (gating `SettingsCredentialPages` back handlers on `!isConsoleKbOpen && !isNativeImeOpen`), removed unused `FocusRequester` plumbing in `SettingsCredentialPages` and `ServiceSplitLoginPage`, added a compact `"System KB"` header chip next to `B Keep & Close`, and reused surface-scoped `ConsoleUiSoundPlayer` instances across `PrimaryLauncherSurface` and `BoundCompanionSurface`.
+  ![Real ArcDS capture of RomM Server & Login with the controller-friendly ConsoleControllerKeyboardPanel, quick-fill URL row, System KB toggle chip, and B Keep & Close header](docs/changelog/v0_1_0_alpha_87_romm_controller_keyboard_login.webp)
+
+## [v0.1.0-alpha.86] - 2027-01-01
+
 ### Added
 - **100% Real-World 3D Physical Case Lips & Opening Edges (`PhysicalBox3DRenderer`):** Upgraded 3D game boxes across Carousel and Bookshelf Pull-Out to frame paper sleeves inside authentic thin console-colored outer plastic shell lips (Xbox green, PS4/PS5 blue, Switch crimson, Wii/3DS white, Wii U sky blue, PS2 navy-black, GameCube charcoal, DS slate, PS1/Dreamcast acrylic jewel, PSP UMD polycarbonate, Sega matte black; Cardboard full-bleed) paired with cached perspective-mapped procedural `RIGHT_EDGE`, `TOP_EDGE`, and `BOTTOM_EDGE` textures showing thumb-pull opening scoops, clasps, GameCube lock notches, jewel tray teeth ridges, UMD cradles, and cardboard tuck-flaps.
   ![Real ArcDS capture of rotated 3D game cases showcasing Xbox green keepcase, Switch crimson lip, GameCube lock notch, and PS1 acrylic jewel tray edges](docs/changelog/v0_1_0_alpha_86_real_3d_case_edges.webp)

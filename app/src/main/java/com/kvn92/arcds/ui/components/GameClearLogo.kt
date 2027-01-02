@@ -189,7 +189,7 @@ object GameLogoOutlinePolicy {
 internal class GameLogoSmartTrimAndOutlineTransformation(
     private val isLightSurface: Boolean
 ) : Transformation {
-    override val cacheKey: String = "arcds_game_logo_smart_outline_v1_light=$isLightSurface"
+    override val cacheKey: String = "arcds_game_logo_smart_outline_v2_light=$isLightSurface"
 
     override suspend fun transform(input: Bitmap, size: CoilSize): Bitmap {
         val trimmed = AlphaTrimTransformation.transform(input, size)
@@ -238,29 +238,13 @@ internal class GameLogoSmartTrimAndOutlineTransformation(
                 return if (needsSoftwareCopy && src !== trimmed) src.copy(Bitmap.Config.ARGB_8888, false) ?: trimmed else trimmed
             }
 
-            val outlineColorArgb = if (isLightSurface) 0xDC0B0F19.toInt() else 0xDCFFFFFF.toInt()
-            val radiusPx = (h * 0.013f).coerceIn(1.3f, 2.3f)
-            val pad = radiusPx.roundToInt() + 2
-            val outW = w + pad * 2
-            val outH = h + pad * 2
-            val output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
-            val canvas = AndroidCanvas(output)
-
-            val outlinePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
-                colorFilter = PorterDuffColorFilter(outlineColorArgb, PorterDuff.Mode.SRC_IN)
-                alpha = AndroidColor.alpha(outlineColorArgb)
-            }
-            val sampleCount = 12
-            val stepRad = (2.0 * PI) / sampleCount
-            for (i in 0 until sampleCount) {
-                val angle = i * stepRad
-                val dx = (cos(angle) * radiusPx).toFloat()
-                val dy = (sin(angle) * radiusPx).toFloat()
-                canvas.drawBitmap(src, pad + dx, pad + dy, outlinePaint)
+            val outlineColorArgb = if (isLightSurface) {
+                LogoMicroOutlineMath.LIGHT_SURFACE_BLACK_OUTLINE_ARGB
+            } else {
+                LogoMicroOutlineMath.DARK_SURFACE_WHITE_OUTLINE_ARGB
             }
             val fgPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG)
-            canvas.drawBitmap(src, pad.toFloat(), pad.toFloat(), fgPaint)
-            output
+            LogoMicroOutlineMath.renderMicroOutlinedBitmap(src, outlineColorArgb, fgPaint)
         } finally {
             if (needsSoftwareCopy && src !== trimmed) {
                 src.recycle()

@@ -1,5 +1,6 @@
 package com.kvn92.arcds.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -49,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,6 +59,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -75,6 +78,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -889,20 +893,30 @@ fun ConsoleDarkTextField(
     val isTouchOnlyMode = LocalIsTouchOnlyMode.current
     val isDualScreenMode = LocalIsDualScreenMode.current
     val softwareKeyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
     val kbState = keyboardController?.state?.collectAsState()?.value
     val swapRequest = keyboardController?.nativeImeSwapRequest?.collectAsState()?.value
     val fieldId = remember { "field_${java.util.UUID.randomUUID()}" }
-    val internalFocusRequester = remember(focusRequester) { focusRequester ?: FocusRequester() }
+    // Always bind BasicTextField to an internal FocusRequester owned exclusively by this composable
+    // so an unmounted/external FocusRequester can never trigger Compose focus crashes.
+    val nativeTextFieldFocusRequester = remember { FocusRequester() }
 
     var nativeImeActive by remember { mutableStateOf(false) }
     var nativeHasFocus by remember { mutableStateOf(false) }
+    var nativeHasSeenFocus by remember { mutableStateOf(false) }
+    var nativeDeactivateRequested by remember { mutableStateOf(false) }
+    var sawSystemImeVisible by remember { mutableStateOf(false) }
     var nativeFocusPulse by remember { mutableLongStateOf(0L) }
     var lastHandledSwapPulse by remember { mutableLongStateOf(0L) }
     var textFieldValue by remember {
         mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length)))
     }
-    if (textFieldValue.text != value) {
-        textFieldValue = TextFieldValue(text = value, selection = TextRange(value.length))
+
+    LaunchedEffect(value) {
+        if (textFieldValue.text != value) {
+            textFieldValue = TextFieldValue(text = value, selection = TextRange(value.length))
+        }
     }
 
     val isEditingOnConsoleKb = kbState?.isOpen == true && kbState.fieldId == fieldId
@@ -928,13 +942,32 @@ fun ConsoleDarkTextField(
         }
     }
 
+    fun closeNativeGboardCleanly() {
+        keyboardController?.unregisterNativeImeSession(fieldId)
+        softwareKeyboard?.hide()
+        if (nativeHasFocus) {
+            runCatching { focusManager.clearFocus(force = true) }
+        }
+        nativeDeactivateRequested = true
+    }
+
+    lateinit var openConsoleKeyboardRef: () -> Unit
+
     fun openNativeGboard() {
         if (keyboardController?.state?.value?.isOpen == true) {
             keyboardController.closeKeepingText()
         }
+        nativeDeactivateRequested = false
+        nativeHasSeenFocus = false
+        sawSystemImeVisible = false
         textFieldValue = TextFieldValue(text = latestValue, selection = TextRange(latestValue.length))
         nativeImeActive = true
         nativeFocusPulse += 1L
+        keyboardController?.registerNativeImeSession(
+            fieldId = fieldId,
+            onCloseNativeIme = { closeNativeGboardCleanly() },
+            onSwapToConsoleKeyboard = { openConsoleKeyboardRef() }
+        )
     }
 
     fun openConsoleKeyboard() {
@@ -943,8 +976,14 @@ fun ConsoleDarkTextField(
             openNativeGboard()
             return
         }
-        nativeImeActive = false
-        softwareKeyboard?.hide()
+        kb.unregisterNativeImeSession(fieldId)
+        if (nativeImeActive) {
+            softwareKeyboard?.hide()
+            if (nativeHasFocus) {
+                runCatching { focusManager.clearFocus(force = true) }
+            }
+            nativeDeactivateRequested = true
+        }
         val role = when (latestImeAction) {
             androidx.compose.ui.text.input.ImeAction.Next ->
                 com.kvn92.arcds.viewmodel.ConsoleKeyboardSubmitRole.NEXT
@@ -977,14 +1016,62 @@ fun ConsoleDarkTextField(
             onClosed = { latestOnInputFocusChanged(false) }
         )
     }
+    openConsoleKeyboardRef = ::openConsoleKeyboard
+
+    BackHandler(enabled = nativeImeActive) {
+        closeNativeGboardCleanly()
+    }
+
+    DisposableEffect(fieldId, keyboardController) {
+        onDispose {
+            keyboardController?.unregisterNativeImeSession(fieldId)
+            if (keyboardController?.state?.value?.let { it.isOpen && it.fieldId == fieldId } == true) {
+                keyboardController.closeKeepingText()
+            }
+        }
+    }
 
     LaunchedEffect(nativeFocusPulse) {
         if (nativeFocusPulse > 0L && nativeImeActive) {
-            try {
-                internalFocusRequester.requestFocus()
-                softwareKeyboard?.show()
-            } catch (_: Throwable) {
+            withFrameNanos {}
+            if (nativeImeActive) {
+                try {
+                    nativeTextFieldFocusRequester.requestFocus()
+                    softwareKeyboard?.show()
+                } catch (_: Throwable) {
+                }
             }
+        }
+    }
+
+    // Defer BasicTextField unmount until after Compose finishes committing its focus transaction
+    // so switching directly between fields never triggers FocusInvalidationManager crashes.
+    LaunchedEffect(nativeImeActive, nativeDeactivateRequested, nativeHasFocus) {
+        if (nativeImeActive && nativeDeactivateRequested && !nativeHasFocus) {
+            withFrameNanos {}
+            if (nativeDeactivateRequested && !nativeHasFocus) {
+                keyboardController?.unregisterNativeImeSession(fieldId)
+                nativeImeActive = false
+                nativeHasSeenFocus = false
+                nativeDeactivateRequested = false
+                sawSystemImeVisible = false
+                latestOnInputFocusChanged(false)
+            }
+        }
+    }
+
+    // When Android's edge back-swipe dismisses the soft keyboard, release native field focus cleanly.
+    val isSystemImeVisible = WindowInsets.ime.getBottom(density) > 0
+    LaunchedEffect(nativeImeActive, nativeFocusPulse, isSystemImeVisible) {
+        if (!nativeImeActive) {
+            sawSystemImeVisible = false
+            return@LaunchedEffect
+        }
+        if (isSystemImeVisible) {
+            sawSystemImeVisible = true
+        } else if (sawSystemImeVisible && nativeHasFocus) {
+            sawSystemImeVisible = false
+            closeNativeGboardCleanly()
         }
     }
 
@@ -1071,7 +1158,7 @@ fun ConsoleDarkTextField(
                 shape = ConsolePlateShapes.Control
             )
             .consoleClickable {
-                if (latestIsDualScreen && keyboardController != null) {
+                if (!latestIsTouchOnly && keyboardController != null) {
                     openConsoleKeyboard()
                 } else {
                     openNativeGboard()
@@ -1107,15 +1194,21 @@ fun ConsoleDarkTextField(
                     keyboardActions = wrappedNativeActions,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(internalFocusRequester)
+                        .focusRequester(nativeTextFieldFocusRequester)
                         .onFocusChanged { focusState ->
                             val focused = focusState.isFocused
-                            if (nativeHasFocus != focused) {
-                                nativeHasFocus = focused
-                                latestOnInputFocusChanged(focused)
-                            }
-                            if (!focused) {
-                                nativeImeActive = false
+                            if (focused) {
+                                nativeHasSeenFocus = true
+                                nativeDeactivateRequested = false
+                                if (!nativeHasFocus) {
+                                    nativeHasFocus = true
+                                    latestOnInputFocusChanged(true)
+                                }
+                            } else if (nativeHasFocus) {
+                                nativeHasFocus = false
+                                if (nativeHasSeenFocus) {
+                                    nativeDeactivateRequested = true
+                                }
                             }
                         },
                     decorationBox = { innerTextField ->

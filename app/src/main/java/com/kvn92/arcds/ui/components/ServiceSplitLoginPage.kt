@@ -46,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -121,8 +120,6 @@ fun ServiceSplitLoginPage(
 
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val primaryFocusRequester = remember { FocusRequester() }
-    val secretFocusRequester = remember { FocusRequester() }
 
     var primaryValue by remember(initialPrimaryValue) { mutableStateOf(initialPrimaryValue) }
     var secretValue by remember { mutableStateOf("") }
@@ -385,7 +382,6 @@ fun ServiceSplitLoginPage(
                         controllerFocused = primaryFocused,
                         isError = ServiceLoginFocusSlot.PRIMARY_FIELD in localFailedSlots,
                         openKeyboardPulse = primaryKeyboardPulse,
-                        focusRequester = primaryFocusRequester,
                         onInputFocusChanged = { hasFocus ->
                             isPrimaryImeFocused = hasFocus
                             if (hasFocus) {
@@ -457,7 +453,6 @@ fun ServiceSplitLoginPage(
                             controllerFocused = secretFocused,
                             isError = ServiceLoginFocusSlot.SECRET_FIELD in localFailedSlots,
                             openKeyboardPulse = secretKeyboardPulse,
-                            focusRequester = secretFocusRequester,
                             onInputFocusChanged = { hasFocus ->
                                 isSecretImeFocused = hasFocus
                                 if (hasFocus) {
