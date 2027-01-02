@@ -520,7 +520,8 @@ fun InterchangeableConsoleStage(
                                 }
                             }
 
-                            LibraryViewEngine.CAROUSEL_3D -> Unit
+                            LibraryViewEngine.CAROUSEL_3D,
+                            LibraryViewEngine.BOOKSHELF -> Unit
                         }
                     }
 
@@ -630,7 +631,9 @@ data class GamesStageContext(
     val onSelectAlphabetBucket: (Char) -> Unit = {},
     val descriptionScrollEvents: SharedFlow<Int>? = null,
     val singleConsoleId: String? = null,
-    val prefer3dBoxArt: Boolean = true
+    val prefer3dBoxArt: Boolean = true,
+    val pulledOutGameId: String? = null,
+    val onReturnPulledOutToShelf: () -> Unit = {}
 )
 
 /**
@@ -998,6 +1001,23 @@ fun InterchangeableGamesStage(
                                     }
                                 }
                             }
+
+                            LibraryViewEngine.BOOKSHELF -> {
+                                BookshelfGameLibrary(
+                                    games = games,
+                                    focusedIndex = safeIndex,
+                                    pulledOutGameId = stageContext.pulledOutGameId,
+                                    bookshelfDensity = cleanConfig.bookshelfDensity,
+                                    isSingleScreenMode = isSingleScreenMode,
+                                    reduceMotion = reduceMotion,
+                                    isCloudRomm = isCloudRomm,
+                                    onGameFocus = onGameFocus,
+                                    onGameClick = onGameClick,
+                                    onGameLongPress = onGameLongPress,
+                                    onReturnToShelf = stageContext.onReturnPulledOutToShelf,
+                                    modifier = Modifier.fillMaxSize().testTag("games_bookshelf_view")
+                                )
+                            }
                         }
                     }
 
@@ -1014,7 +1034,8 @@ fun InterchangeableGamesStage(
                         cleanConfig.showAlphabetRail &&
                         alphabetMap.size > 1 &&
                         cleanConfig.viewEngine != LibraryViewEngine.CAROUSEL_3D &&
-                        cleanConfig.viewEngine != LibraryViewEngine.COVER_STRIP
+                        cleanConfig.viewEngine != LibraryViewEngine.COVER_STRIP &&
+                        cleanConfig.viewEngine != LibraryViewEngine.BOOKSHELF
                     ) {
                         AlphabetQuickJumpRail(
                             buckets = alphabetMap,

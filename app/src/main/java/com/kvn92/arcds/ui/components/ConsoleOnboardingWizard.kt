@@ -299,6 +299,7 @@ fun ConsoleOnboardingWizardOverlay(
                     }
                     add("A" to if (onboardingState.isLastStep && continueFocused) "Enter" else "Apply")
                     add("B" to if (onboardingState.stepIndex > 0) "Back" else if (onboardingState.isFirstRun) "Next" else "Close")
+                    add("SELECT" to if (onboardingState.isFirstRun) "Skip" else "Close")
                 }
                 ControllerLegendBar(items = legendItems)
 
@@ -566,7 +567,7 @@ private fun OnboardingOptionsPane(
     val continueIdx = ConsoleOnboardingNavigator.continueIndex(step, context)
 
     val scrollTarget = when {
-        focusedRow >= continueIdx -> 0
+        focusedRow >= continueIdx -> (continueIdx - 1).coerceAtLeast(0)
         step == OnboardingStep.PERMISSIONS_READINESS && context.shizukuAutoGrantAvailable ->
             (focusedRow + 1).coerceAtLeast(0)
         else -> focusedRow.coerceAtLeast(0)
@@ -1258,34 +1259,101 @@ private fun OnboardingHeroSchematicCard(
             ) {
                 when (step) {
                     OnboardingStep.WELCOME_CONTROLS -> {
-                        val preset = ControllerLayoutPreset.resolve(prefs.buttonGlyphStyle, prefs.swapFaceButtons)
+                        val activePreset = ControllerLayoutPreset.resolve(prefs.buttonGlyphStyle, prefs.swapFaceButtons)
+                        val previewPreset = ControllerLayoutPreset.entries.getOrNull(onboardingState.focusedRowIndex)
+                            ?: activePreset
+                        val previewStyle = previewPreset.glyphStyle
+                        val diamond = ControllerGlyphSpecResolver.faceDiamondFor(previewStyle)
+                        val confirmPosLabel = if (previewPreset.swapFaceButtons) "Bottom Confirm" else "Right Confirm"
+                        val backPosLabel = if (previewPreset.swapFaceButtons) "Right Back" else "Bottom Back"
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                ControllerGlyph(button = "LB", scale = 1.1f)
-                                ControllerGlyph(button = "RB", scale = 1.1f)
+                            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                                ControllerGlyph(
+                                    button = "LB",
+                                    scale = 1.05f,
+                                    styleOverride = previewStyle,
+                                    bypassSwap = true
+                                )
+                                ControllerGlyph(
+                                    button = "RB",
+                                    scale = 1.05f,
+                                    styleOverride = previewStyle,
+                                    bypassSwap = true
+                                )
                             }
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                ControllerGlyph(button = "Y", scale = 1.25f)
-                                Row(horizontalArrangement = Arrangement.spacedBy(26.dp)) {
-                                    ControllerGlyph(button = "X", scale = 1.25f)
-                                    ControllerGlyph(button = "B", scale = 1.25f)
+                                ControllerGlyph(
+                                    button = diamond.topToken,
+                                    scale = 1.25f,
+                                    styleOverride = previewStyle,
+                                    bypassSwap = true
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                                    ControllerGlyph(
+                                        button = diamond.leftToken,
+                                        scale = 1.25f,
+                                        styleOverride = previewStyle,
+                                        bypassSwap = true
+                                    )
+                                    ControllerGlyph(
+                                        button = diamond.rightToken,
+                                        scale = 1.25f,
+                                        styleOverride = previewStyle,
+                                        bypassSwap = true
+                                    )
                                 }
-                                ControllerGlyph(button = "A", scale = 1.25f)
+                                ControllerGlyph(
+                                    button = diamond.bottomToken,
+                                    scale = 1.25f,
+                                    styleOverride = previewStyle,
+                                    bypassSwap = true
+                                )
                             }
                             Text(
-                                text = preset.displayName,
+                                text = previewPreset.displayName,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontFamily = CollectorDisplayFontFamily,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.ExtraBold
                                 ),
                                 color = theme.textStrong,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ControllerGlyph(
+                                    button = "A",
+                                    actionLabel = "Confirm",
+                                    scale = 0.82f,
+                                    styleOverride = previewStyle,
+                                    bypassSwap = true
+                                )
+                                ControllerGlyph(
+                                    button = "B",
+                                    actionLabel = "Back",
+                                    scale = 0.82f,
+                                    styleOverride = previewStyle,
+                                    bypassSwap = true
+                                )
+                            }
+                            Text(
+                                text = "$confirmPosLabel • $backPosLabel",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 9.5.sp
+                                ),
+                                color = theme.textMuted,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1
                             )
                         }
                     }

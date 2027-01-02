@@ -40,10 +40,9 @@ enum class UiSoundPack(val displayName: String, val description: String) {
  */
 enum class ButtonGlyphStyle(val displayName: String, val tagline: String) {
     AYN("AYN", "AYN handheld A/B/X/Y, LB/RB, LT/RT"),
-    NINTENDO("Nintendo", "Nintendo A/B/X/Y colors, L/R, ZL/ZR, +/-"),
+    NINTENDO("Nintendo", "Nintendo Super Famicom/SNES A/B/X/Y colors, L/R, ZL/ZR, +/-"),
     PLAYSTATION("PlayStation", "PlayStation ✕ ○ □ △, L1/R1, L2/R2, OPT"),
-    XBOX("Xbox", "Xbox A/B/X/Y colors, LB/RB, LT/RT, MENU"),
-    DREAMCAST("Sega Dreamcast", "Dreamcast A/B/X/Y colors, L/R, START")
+    XBOX("Xbox", "Xbox Series dark caps with colored A/B/X/Y, LB/RB, LT/RT, MENU")
 }
 
 /**
@@ -69,7 +68,7 @@ enum class ControllerLayoutPreset(
     ),
     XBOX(
         displayName = "Xbox",
-        description = "Xbox A-Down Confirm & B-Right Back with colored Xbox LB/RB/LT/RT glyphs",
+        description = "Xbox A-Down Confirm & B-Right Back with Xbox Series LB/RB/LT/RT glyphs",
         glyphStyle = ButtonGlyphStyle.XBOX,
         swapFaceButtons = true
     ),
@@ -81,15 +80,9 @@ enum class ControllerLayoutPreset(
     ),
     XBOX_ICONS_HANDHELD_AB(
         displayName = "Xbox Icons (A-Right)",
-        description = "Xbox button glyphs paired with handheld A-Right Confirm & B-Down Back",
+        description = "Xbox Series button glyphs paired with handheld A-Right Confirm & B-Down Back",
         glyphStyle = ButtonGlyphStyle.XBOX,
         swapFaceButtons = false
-    ),
-    DREAMCAST(
-        displayName = "Sega Dreamcast",
-        description = "Dreamcast A-Down Confirm & B-Right Back with classic Sega glyphs",
-        glyphStyle = ButtonGlyphStyle.DREAMCAST,
-        swapFaceButtons = true
     );
 
     val label: String get() = displayName
@@ -105,7 +98,6 @@ enum class ControllerLayoutPreset(
                 ButtonGlyphStyle.NINTENDO -> NINTENDO
                 ButtonGlyphStyle.PLAYSTATION -> PLAYSTATION
                 ButtonGlyphStyle.XBOX -> if (swapFaceButtons) XBOX else XBOX_ICONS_HANDHELD_AB
-                ButtonGlyphStyle.DREAMCAST -> DREAMCAST
             }
     }
 }

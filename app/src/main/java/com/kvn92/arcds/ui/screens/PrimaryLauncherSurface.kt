@@ -1142,11 +1142,13 @@ fun PrimaryLauncherSurface(
                 val isGamesCarouselActive = (
                     activeHub == LauncherHub.LIBRARY &&
                         libraryUiState.isInDetailView &&
-                        libraryUiState.gamesScreenConfig.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.CAROUSEL_3D
+                        (libraryUiState.gamesScreenConfig.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.CAROUSEL_3D ||
+                            libraryUiState.gamesScreenConfig.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.BOOKSHELF)
                     ) || (
                     activeHub == LauncherHub.ROMM &&
                         rommUiState.isInDetailView &&
-                        rommUiState.gamesScreenConfig.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.CAROUSEL_3D
+                        (rommUiState.gamesScreenConfig.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.CAROUSEL_3D ||
+                            rommUiState.gamesScreenConfig.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.BOOKSHELF)
                     )
                 if (isInGameGridFolder && !isGamesCarouselActive && topHudAlpha > 0.005f) {
                     val focusedGame = when (activeHub) {
@@ -1479,12 +1481,14 @@ fun PrimaryLauncherSurface(
                 LauncherHub.ROMM -> rommUiState.isInDetailView
                 else -> false
             }
-            val qsViewMode = if (qsInDetail) qsPrefs.gamesViewMode else qsPrefs.consoleViewMode
+            val qsViewMode = if (qsInDetail) qsPrefs.gamesViewMode else qsPrefs.consoleViewMode.coerceForConsoles()
             val qsDensityLabel = when (qsViewMode) {
                 com.kvn92.arcds.data.model.LibraryViewMode.GRID ->
                     (if (qsInDetail) qsPrefs.gamesGridDensity else qsPrefs.consoleGridDensity).coerceForGrid().label
                 com.kvn92.arcds.data.model.LibraryViewMode.LIST ->
                     (if (qsInDetail) qsPrefs.gamesListDensity else qsPrefs.consoleListDensity).coerceForList().label
+                com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF ->
+                    "${qsPrefs.gamesBookshelfDensity.coerceForBookshelf().label} (${qsPrefs.gamesBookshelfDensity.coerceForBookshelf().bookshelfVisibleShelves})"
                 com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL -> null
             }
             val qsSortLabel = when {

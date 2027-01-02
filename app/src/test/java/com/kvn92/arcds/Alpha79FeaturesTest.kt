@@ -432,7 +432,6 @@ class Alpha79FeaturesTest {
     @Test
     fun gpuOffloadPoliciesGateApi33AndCoverTargetAnimatedBackdrops() {
         val expectedStyles = listOf(
-            com.kvn92.arcds.data.model.AnimatedBackgroundStyle.DUAL_SPOTLIGHTS,
             com.kvn92.arcds.data.model.AnimatedBackgroundStyle.OBSIDIAN_MIST,
             com.kvn92.arcds.data.model.AnimatedBackgroundStyle.SILK_WAVES,
             com.kvn92.arcds.data.model.AnimatedBackgroundStyle.AMBIENT_ORBS,
@@ -441,7 +440,13 @@ class Alpha79FeaturesTest {
             com.kvn92.arcds.data.model.AnimatedBackgroundStyle.LIQUID_MESH,
             com.kvn92.arcds.data.model.AnimatedBackgroundStyle.SONIC_RIPPLE_RINGS
         )
-        assertEquals(8, com.kvn92.arcds.ui.components.BackdropGpuOffloadRegistry.AGSL_SUPPORTED_STYLES.size)
+        assertEquals(7, com.kvn92.arcds.ui.components.BackdropGpuOffloadRegistry.AGSL_SUPPORTED_STYLES.size)
+        assertFalse(
+            "DUAL_SPOTLIGHTS uses lightweight pre-cached unit radial brushes rather than a full-screen AGSL sqrt shader",
+            com.kvn92.arcds.ui.components.BackdropGpuOffloadRegistry.supportsAgslGpuShader(
+                com.kvn92.arcds.data.model.AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
+            )
+        )
         for (style in expectedStyles) {
             assertTrue(
                 "Expected $style to support AGSL GPU shader",
@@ -451,7 +456,8 @@ class Alpha79FeaturesTest {
         assertTrue(com.kvn92.arcds.ui.components.BackdropGpuOffloadRegistry.isAgslAvailable(33))
         assertFalse(com.kvn92.arcds.ui.components.BackdropGpuOffloadRegistry.isAgslAvailable(32))
 
-        assertTrue(ConsoleHardware3DReliefMath.shouldUseGpuHardwareRelief(33))
+        // Console 3D relief is baked once at decode time (zero per-frame 8-tap AGSL FBO overhead).
+        assertFalse(ConsoleHardware3DReliefMath.shouldUseGpuHardwareRelief(33))
         assertFalse(ConsoleHardware3DReliefMath.shouldUseGpuHardwareRelief(32))
 
         assertTrue(com.kvn92.arcds.ui.components.ConsoleLogoGpuOffloadPolicy.shouldUseGpuOutline(33))

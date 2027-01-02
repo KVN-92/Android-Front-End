@@ -82,6 +82,7 @@ data class LaunchBoxScraperConfig(
     val titleScreenshot: Boolean = true,
     val bannerAndFlyer: Boolean = true,
     val videoPreview: Boolean = true,
+    val directVideosOnlyLowRam: Boolean = false,
     val richTextMetadata: Boolean = true
 ) {
     fun toJson(): String = buildString {
@@ -103,6 +104,7 @@ data class LaunchBoxScraperConfig(
         append("\"titleScreenshot\":").append(titleScreenshot).append(',')
         append("\"bannerAndFlyer\":").append(bannerAndFlyer).append(',')
         append("\"videoPreview\":").append(videoPreview).append(',')
+        append("\"directVideosOnlyLowRam\":").append(directVideosOnlyLowRam).append(',')
         append("\"richTextMetadata\":").append(richTextMetadata)
         append('}')
     }
@@ -148,6 +150,7 @@ data class LaunchBoxScraperConfig(
                 titleScreenshot = b("titleScreenshot", true),
                 bannerAndFlyer = b("bannerAndFlyer", true),
                 videoPreview = b("videoPreview", true),
+                directVideosOnlyLowRam = b("directVideosOnlyLowRam", false),
                 richTextMetadata = b("richTextMetadata", true)
             )
         }
@@ -220,6 +223,29 @@ object LaunchBoxVideoUrlParser {
             isDirectVideoStreamUrl(candidate) -> candidate
             else -> null
         }
+    }
+}
+
+/**
+ * Pure-Kotlin priority selector that prefers zero-WebView local files and direct MP4/WebM
+ * streams (ES-DE local snaps, LaunchBox `<ThemeVideoURL>`, ScreenScraper MP4) ahead of YouTube
+ * URLs while keeping YouTube trailers enabled unless [allowYouTube] is false.
+ */
+object VideoPreviewUrlResolver {
+    fun pickPreferredVideoUrl(
+        candidates: List<String?>,
+        allowYouTube: Boolean = true
+    ): String? {
+        val normalized = candidates.mapNotNull { LaunchBoxVideoUrlParser.normalizeVideoUrl(it) }
+        if (normalized.isEmpty()) return null
+        normalized.firstOrNull {
+            it.startsWith("file://", ignoreCase = true) || it.startsWith("content://", ignoreCase = true)
+        }?.let { return it }
+        normalized.firstOrNull {
+            !LaunchBoxVideoUrlParser.isYouTubeUrl(it) && LaunchBoxVideoUrlParser.isDirectVideoStreamUrl(it)
+        }?.let { return it }
+        if (!allowYouTube) return null
+        return normalized.firstOrNull { LaunchBoxVideoUrlParser.isYouTubeUrl(it) }
     }
 }
 

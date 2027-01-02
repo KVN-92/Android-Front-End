@@ -50,7 +50,7 @@ object BackgroundFramePacing {
             return 0
         }
         return when (style) {
-            AnimatedBackgroundStyle.DUAL_SPOTLIGHTS -> minOf(configuredFps, 30)
+            AnimatedBackgroundStyle.DUAL_SPOTLIGHTS -> minOf(configuredFps, 15)
             AnimatedBackgroundStyle.OBSIDIAN_MIST -> minOf(configuredFps, 18)
             AnimatedBackgroundStyle.AURORA_CURTAINS,
             AnimatedBackgroundStyle.AMBIENT_ORBS,

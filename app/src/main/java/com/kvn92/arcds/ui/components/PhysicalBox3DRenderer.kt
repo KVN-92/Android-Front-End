@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,9 +42,11 @@ import androidx.compose.ui.unit.sp
 import coil.Coil
 import coil.request.ImageRequest
 import coil.size.Precision
+import coil.size.Scale
 import androidx.compose.ui.graphics.graphicsLayer
 import com.kvn92.arcds.core.input.RightStickVector
 import com.kvn92.arcds.core.input.TriggerZoomVector
+import com.kvn92.arcds.core.system.PinpointTelemetry
 import com.kvn92.arcds.data.model.BoxCaseMaterial
 import com.kvn92.arcds.data.model.PhysicalBoxSpec
 import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
@@ -343,6 +346,7 @@ private suspend fun loadSoftwareBitmap(
             val req = ImageRequest.Builder(context)
                 .data(url)
                 .size(maxW, maxH)
+                .scale(Scale.FIT)
                 .precision(Precision.INEXACT)
                 .allowHardware(false)
                 .crossfade(false)
@@ -545,34 +549,89 @@ fun PhysicalBox3DCanvas(
     var spineBmp by remember(item.spineArtUrl) { mutableStateOf<Bitmap?>(null) }
     var screenshotBmp by remember(item.screenshotUrl) { mutableStateOf<Bitmap?>(null) }
 
+    val needBackTexture = abs(PhysicalBox3DMath.wrap180(yawDeg)) > 20f
+    val needSpineTexture = abs(PhysicalBox3DMath.wrap180(yawDeg)) > 4f
+    var backRequested by remember(item.id) { mutableStateOf(false) }
+    var spineRequested by remember(item.id) { mutableStateOf(false) }
+    if (needBackTexture && !backRequested) backRequested = true
+    if (needSpineTexture && !spineRequested) spineRequested = true
+
     LaunchedEffect(item.imageUrl) {
-        frontBmp = loadSoftwareBitmap(context, item.imageUrl, 1024, 1024)
+        frontBmp = loadSoftwareBitmap(context, item.imageUrl, 768, 768)
     }
-    LaunchedEffect(item.backArtUrl) {
-        backBmp = loadSoftwareBitmap(context, item.backArtUrl, 1024, 1024)
+    LaunchedEffect(item.backArtUrl, backRequested) {
+        if (backRequested && backBmp == null && !item.backArtUrl.isNullOrBlank()) {
+            backBmp = loadSoftwareBitmap(context, item.backArtUrl, 768, 768)
+        }
     }
-    LaunchedEffect(item.spineArtUrl) {
-        spineBmp = loadSoftwareBitmap(context, item.spineArtUrl, 256, 1024)
+    LaunchedEffect(item.spineArtUrl, spineRequested) {
+        if (spineRequested && spineBmp == null && !item.spineArtUrl.isNullOrBlank()) {
+            spineBmp = loadSoftwareBitmap(context, item.spineArtUrl, 384, 384)
+        }
     }
-    LaunchedEffect(item.screenshotUrl, item.backArtUrl) {
-        if (item.backArtUrl.isNullOrBlank()) {
+    LaunchedEffect(item.screenshotUrl, item.backArtUrl, backRequested) {
+        if (backRequested && item.backArtUrl.isNullOrBlank() && screenshotBmp == null) {
             screenshotBmp = loadSoftwareBitmap(context, item.screenshotUrl, 512, 340)
         }
     }
 
-    val fallbackFront = remember(item.id, item.title) {
-        buildProceduralFrontBitmap(item, 320, (320f / spec.aspectRatio.coerceIn(0.55f, 1.65f)).roundToInt().coerceIn(220, 480))
+    // Lazily allocate procedural fallbacks only when their face is visible and real art is absent,
+    // and explicitly recycle them on item change or dispose to prevent unmanaged native heap growth.
+    val fallbackFront = remember(item.id, item.title, frontBmp == null) {
+        if (frontBmp == null) {
+            buildProceduralFrontBitmap(
+                item,
+                320,
+                (320f / spec.aspectRatio.coerceIn(0.55f, 1.65f)).roundToInt().coerceIn(220, 480)
+            ).also { PinpointTelemetry.adjustPhysicalBoxBitmaps(+1) }
+        } else {
+            null
+        }
     }
-    val proceduralBack = remember(item.id, item.title, item.description, screenshotBmp) {
-        buildProceduralBackBitmap(
-            item = item,
-            screenshotBmp = screenshotBmp,
-            w = 512,
-            h = (512f / spec.aspectRatio.coerceIn(0.55f, 1.65f)).roundToInt().coerceIn(320, 720)
-        )
+    DisposableEffect(fallbackFront) {
+        onDispose {
+            if (fallbackFront != null && !fallbackFront.isRecycled) {
+                fallbackFront.recycle()
+                PinpointTelemetry.adjustPhysicalBoxBitmaps(-1)
+            }
+        }
     }
-    val proceduralSpine = remember(item.id, item.title) {
-        buildProceduralSpineBitmap(item, 96, 640)
+
+    val proceduralBack = remember(item.id, item.title, item.description, screenshotBmp, backRequested, backBmp == null) {
+        if (backRequested && backBmp == null) {
+            buildProceduralBackBitmap(
+                item = item,
+                screenshotBmp = screenshotBmp,
+                w = 480,
+                h = (480f / spec.aspectRatio.coerceIn(0.55f, 1.65f)).roundToInt().coerceIn(300, 680)
+            ).also { PinpointTelemetry.adjustPhysicalBoxBitmaps(+1) }
+        } else {
+            null
+        }
+    }
+    DisposableEffect(proceduralBack) {
+        onDispose {
+            if (proceduralBack != null && !proceduralBack.isRecycled) {
+                proceduralBack.recycle()
+                PinpointTelemetry.adjustPhysicalBoxBitmaps(-1)
+            }
+        }
+    }
+
+    val proceduralSpine = remember(item.id, item.title, spineRequested, spineBmp == null) {
+        if (spineRequested && spineBmp == null) {
+            buildProceduralSpineBitmap(item, 88, 512).also { PinpointTelemetry.adjustPhysicalBoxBitmaps(+1) }
+        } else {
+            null
+        }
+    }
+    DisposableEffect(proceduralSpine) {
+        onDispose {
+            if (proceduralSpine != null && !proceduralSpine.isRecycled) {
+                proceduralSpine.recycle()
+                PinpointTelemetry.adjustPhysicalBoxBitmaps(-1)
+            }
+        }
     }
 
     val polyMatrix = remember { Matrix() }

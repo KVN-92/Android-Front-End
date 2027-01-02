@@ -52,8 +52,12 @@ object ConsoleHardware3DReliefMath {
     const val GRID_FOCUSED_3D_LIP_DP = 3.6f
     const val GRID_UNFOCUSED_3D_LIP_DP = 1.8f
 
-    fun shouldUseGpuHardwareRelief(sdkInt: Int): Boolean =
-        sdkInt >= Build.VERSION_CODES.TIRAMISU
+    /**
+     * Always bakes 3D hardware relief once during Coil IO decode (`ConsoleHardware3DReliefTransformation`)
+     * instead of attaching per-frame API 33 `RenderEffect` FBOs to every visible card, eliminating
+     * mid-frame Adreno GMEM resolves and ~50 MB of excess offscreen VRAM without any visual quality loss.
+     */
+    fun shouldUseGpuHardwareRelief(sdkInt: Int): Boolean = false
 
     fun solveProjected3dDepthDp(
         tiltDeg: Float,

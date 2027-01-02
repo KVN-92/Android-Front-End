@@ -582,9 +582,9 @@ class AppContainer(context: Context) {
             onForceGcAndLeakCheck = { runForceGcAndLeakCheck() },
             onSimulateLowMemoryTrim = { simulateLowMemoryTrim() },
             onClearCoilRamCacheAndDumpStats = { clearCoilRamCacheAndDumpStats() },
-            onStartFullAppStressTest = {
+            onStartFullAppStressTest = { target ->
                 _stressTestActive.value = true
-                fullAppStressTestRunner.start()
+                fullAppStressTestRunner.start(target)
             }
         )
     }
@@ -619,7 +619,10 @@ class AppContainer(context: Context) {
             simulateLowMemoryTrimAction = { simulateLowMemoryTrim() },
             clearCoilRamCacheAction = { clearCoilRamCacheAndDumpStats() },
             runForceGcAndLeakCheckAction = { runForceGcAndLeakCheck() },
-            exportDiagnosticBundleAction = { exportFullDiagnosticBundle() }
+            exportDiagnosticBundleAction = { exportFullDiagnosticBundle() },
+            exportDiagnosticBundleToFileAction = { targetFile, displayDir ->
+                exportFullDiagnosticBundleToFile(targetFile, displayDir)
+            }
         )
     }
 
@@ -690,6 +693,28 @@ class AppContainer(context: Context) {
                 "dualScreenMode=${dualScreenEngine.state.value.activeMode}"
         )
         return developerLogRecorder.exportFullDiagnosticBundle(
+            activeFlagsSummary = developerTelemetryHub.activeFlagsSummary(),
+            preferencesSummary = prefsSummary,
+            breadcrumbs = developerTelemetryHub.snapshotBreadcrumbs(24),
+            performanceSnapshot = perf
+        )
+    }
+
+    suspend fun exportFullDiagnosticBundleToFile(
+        targetFile: java.io.File,
+        displayDir: String
+    ): Result<String> {
+        val prefs = preferencesDataSource.preferencesFlow.first()
+        val perf = performanceTelemetryRecorder.snapshot.value
+        val prefsSummary = com.kvn92.arcds.data.model.DeveloperLogSanitizer.redact(
+            "screenMode=${prefs.screenModePreference} theme=${prefs.themePack} " +
+                "batterySaver=${prefs.batterySaverMode} reduceMotion=${prefs.reduceMotion} " +
+                "rommConfigured=${prefs.rommBaseUrl.isNotBlank()} raConfigured=${prefs.raUsername.isNotBlank()} " +
+                "dualScreenMode=${dualScreenEngine.state.value.activeMode}"
+        )
+        return developerLogRecorder.exportFullDiagnosticBundleToFile(
+            targetFile = targetFile,
+            displayDir = displayDir,
             activeFlagsSummary = developerTelemetryHub.activeFlagsSummary(),
             preferencesSummary = prefsSummary,
             breadcrumbs = developerTelemetryHub.snapshotBreadcrumbs(24),

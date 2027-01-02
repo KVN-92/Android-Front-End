@@ -106,6 +106,22 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty(
+                "arcds.generateScreenshots",
+                System.getProperty("arcds.generateScreenshots") ?: "false"
+            )
+            it.systemProperty(
+                "arcds.screenshotsOutDir",
+                rootProject.file("docs/changelog").absolutePath
+            )
+            it.systemProperty(
+                "robolectric.dependency.repo.url",
+                System.getProperty("robolectric.dependency.repo.url")
+                    ?: "https://maven-central.storage-download.googleapis.com/maven2/"
+            )
+        }
     }
 
     val generatedChangelogAssetsDir = layout.buildDirectory.dir("generated/assets/changelog")
@@ -210,4 +226,8 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

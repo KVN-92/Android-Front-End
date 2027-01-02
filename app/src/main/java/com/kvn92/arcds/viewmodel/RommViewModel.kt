@@ -307,7 +307,8 @@ data class RommUiState(
         com.kvn92.arcds.data.model.LibraryScreenCustomizationConfig.DefaultGamesSingleScreen,
     val consoleSortOrder: com.kvn92.arcds.data.model.ConsoleSortOrder =
         com.kvn92.arcds.data.model.ConsoleSortOrder.ALPHABETICAL,
-    val prefer3dBoxArt: Boolean = true
+    val prefer3dBoxArt: Boolean = true,
+    val pulledOutGameId: String? = null
 ) {
     val isInDetailView: Boolean
         get() = isViewingAllFolder || selectedConsole != null
@@ -368,6 +369,9 @@ class RommViewModel(
         com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
     @Volatile
     private var latestGamesListDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
+        com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
+    @Volatile
+    private var latestGamesBookshelfDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
         com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
     private var pendingTouchScrollVisibleIndex: Int? = null
     @Volatile
@@ -481,6 +485,7 @@ class RommViewModel(
             latestGamesViewMode = prefs.gamesViewMode
             latestGamesGridDensity = prefs.gamesGridDensity
             latestGamesListDensity = prefs.gamesListDensity
+            latestGamesBookshelfDensity = prefs.gamesBookshelfDensity
             ExternalRommSnapshot(
                 serverUrl = prefs.rommBaseUrl,
                 username = prefs.rommUsername,
@@ -506,7 +511,8 @@ class RommViewModel(
                     isSingleScreen = isSingleMode,
                     viewMode = prefs.gamesViewMode,
                     gridDensity = prefs.gamesGridDensity,
-                    listDensity = prefs.gamesListDensity
+                    listDensity = prefs.gamesListDensity,
+                    bookshelfDensity = prefs.gamesBookshelfDensity
                 ),
                 consoleSortOrder = prefs.consoleSortOrder,
                 prefer3dBoxArt = prefs.prefer3dBoxArt
@@ -880,6 +886,10 @@ class RommViewModel(
             haptics.tick()
             return true
         }
+        if (state.isInDetailView && state.pulledOutGameId != null) {
+            returnPulledOutBoxToShelf()
+            return true
+        }
         if (state.isBatchMode) {
             _queryControls.update { it.copy(isBatchMode = false, selectedGameIds = emptySet()) }
             return true
@@ -889,6 +899,13 @@ class RommViewModel(
             return true
         }
         return false
+    }
+
+    fun returnPulledOutBoxToShelf() {
+        if (_uiState.value.pulledOutGameId != null) {
+            _uiState.update { it.copy(pulledOutGameId = null) }
+            haptics.tick()
+        }
     }
 
     override fun onDirectionOrConfirm(command: ControllerCommand) {
@@ -995,6 +1012,51 @@ class RommViewModel(
         pendingTouchScrollVisibleIndex = null
         val isSingleForDetail = (dualScreenEngine?.state?.value?.activeMode ?: ActiveScreenMode.SINGLE_LANDSCAPE) == ActiveScreenMode.SINGLE_LANDSCAPE
         val activeGamesCfg = resolveActiveGamesConfig(isSingleForDetail, state.selectedConsole?.id)
+        if (activeGamesCfg.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.BOOKSHELF) {
+            if (command == ControllerCommand.CONFIRM) {
+                val game = state.cloudGames.getOrNull(idx)
+                if (game != null) {
+                    if (state.isBatchMode) {
+                        activateCloudGame(state, game)
+                        return
+                    }
+                    when (com.kvn92.arcds.ui.components.BookshelfLayoutMath.resolveConfirm(game.id, state.pulledOutGameId)) {
+                        com.kvn92.arcds.ui.components.BookshelfConfirmActionType.PULL_OUT -> {
+                            _uiState.update { it.copy(pulledOutGameId = game.id) }
+                            haptics.confirm()
+                        }
+                        com.kvn92.arcds.ui.components.BookshelfConfirmActionType.LAUNCH -> {
+                            _uiState.update { it.copy(pulledOutGameId = null) }
+                            activateCloudGame(state, game)
+                        }
+                    }
+                } else if (state.isConfigured) {
+                    syncLibrary()
+                } else {
+                    coordinator.selectHub(LauncherHub.SETTINGS)
+                }
+                return
+            }
+            val shelves = com.kvn92.arcds.ui.components.BookshelfLayoutMath.buildShelves(state.cloudGames)
+            val nextTarget = com.kvn92.arcds.ui.components.BookshelfLayoutMath.navigate(
+                shelves = shelves,
+                currentGameIndex = idx,
+                command = command,
+                isPulledOut = state.pulledOutGameId != null
+            )
+            if (nextTarget != null) {
+                if (count == 0 || nextTarget == idx) {
+                    haptics.boundaryThud()
+                } else {
+                    updateFocusIndex(nextTarget)
+                    if (state.pulledOutGameId != null) {
+                        val nextGameId = state.cloudGames.getOrNull(nextTarget)?.id
+                        _uiState.update { it.copy(pulledOutGameId = nextGameId) }
+                    }
+                }
+            }
+            return
+        }
         if (activeGamesCfg.viewEngine != com.kvn92.arcds.data.model.LibraryViewEngine.LIST && command != ControllerCommand.CONFIRM) {
             val nextTarget = com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath.moveFocus(
                 currentIndex = idx,
@@ -1075,7 +1137,8 @@ class RommViewModel(
             isSingleScreen = isSingleScreen,
             viewMode = latestGamesViewMode,
             gridDensity = latestGamesGridDensity,
-            listDensity = latestGamesListDensity
+            listDensity = latestGamesListDensity,
+            bookshelfDensity = latestGamesBookshelfDensity
         )
 
     private fun handleLandingInput(state: RommUiState, command: ControllerCommand) {
@@ -1293,6 +1356,7 @@ class RommViewModel(
         _uiState.update {
             it.copy(
                 selectedConsole = null,
+                pulledOutGameId = null,
                 isViewingAllFolder = false,
                 isLoadingConsole = false,
                 isBatchMode = false,
@@ -1424,7 +1488,23 @@ class RommViewModel(
         val count = state.cloudGames.size
         when (command) {
             ControllerCommand.PREV_HUB -> {
-                if (state.alphabetBar.showLetters) {
+                if (latestGamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF && count > 0) {
+                    val shelves = com.kvn92.arcds.ui.components.BookshelfLayoutMath.buildShelves(state.cloudGames)
+                    val target = com.kvn92.arcds.ui.components.BookshelfLayoutMath.navigate(
+                        shelves = shelves,
+                        currentGameIndex = state.focusedIndex,
+                        command = ControllerCommand.PREV_HUB,
+                        isPulledOut = state.pulledOutGameId != null
+                    )
+                    if (target != null && target != state.focusedIndex) {
+                        updateFocusIndex(target)
+                        if (state.pulledOutGameId != null) {
+                            _uiState.update { it.copy(pulledOutGameId = state.cloudGames.getOrNull(target)?.id) }
+                        }
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                } else if (state.alphabetBar.showLetters) {
                     stepAlphabetLetter(forward = false, pulseBubble = true)
                 } else if (count > 0) {
                     updateFocusIndex((state.focusedIndex - ROMM_ITEMS_PER_PAGE).coerceAtLeast(0))
@@ -1433,7 +1513,23 @@ class RommViewModel(
                 }
             }
             ControllerCommand.NEXT_HUB -> {
-                if (state.alphabetBar.showLetters) {
+                if (latestGamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF && count > 0) {
+                    val shelves = com.kvn92.arcds.ui.components.BookshelfLayoutMath.buildShelves(state.cloudGames)
+                    val target = com.kvn92.arcds.ui.components.BookshelfLayoutMath.navigate(
+                        shelves = shelves,
+                        currentGameIndex = state.focusedIndex,
+                        command = ControllerCommand.NEXT_HUB,
+                        isPulledOut = state.pulledOutGameId != null
+                    )
+                    if (target != null && target != state.focusedIndex) {
+                        updateFocusIndex(target)
+                        if (state.pulledOutGameId != null) {
+                            _uiState.update { it.copy(pulledOutGameId = state.cloudGames.getOrNull(target)?.id) }
+                        }
+                    } else {
+                        haptics.boundaryThud()
+                    }
+                } else if (state.alphabetBar.showLetters) {
                     stepAlphabetLetter(forward = true, pulseBubble = true)
                 } else if (count > 0) {
                     updateFocusIndex((state.focusedIndex + ROMM_ITEMS_PER_PAGE).coerceAtMost(count - 1))
@@ -1825,6 +1921,18 @@ class RommViewModel(
             )
         }
         publishCurrentFocus()
+        if (!state.isBatchMode && latestGamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF) {
+            when (com.kvn92.arcds.ui.components.BookshelfLayoutMath.resolveConfirm(game.id, state.pulledOutGameId)) {
+                com.kvn92.arcds.ui.components.BookshelfConfirmActionType.PULL_OUT -> {
+                    _uiState.update { it.copy(pulledOutGameId = game.id) }
+                    haptics.confirm()
+                    return
+                }
+                com.kvn92.arcds.ui.components.BookshelfConfirmActionType.LAUNCH -> {
+                    _uiState.update { it.copy(pulledOutGameId = null) }
+                }
+            }
+        }
         activateCloudGame(_uiState.value, game)
     }
 

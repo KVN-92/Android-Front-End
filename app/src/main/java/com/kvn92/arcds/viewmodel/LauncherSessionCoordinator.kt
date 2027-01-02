@@ -277,6 +277,9 @@ class LauncherSessionCoordinator(
     private val _whatsNewDigest = MutableStateFlow<ReleaseSummaryDigest?>(null)
     val whatsNewDigest: StateFlow<ReleaseSummaryDigest?> = _whatsNewDigest.asStateFlow()
 
+    @Volatile
+    private var deferredWhatsNewRequest: Pair<ReleaseSummaryDigest, WhatsNewTab>? = null
+
     private val _whatsNewTab = MutableStateFlow(WhatsNewTab.SUMMARY)
     val whatsNewTab: StateFlow<WhatsNewTab> = _whatsNewTab.asStateFlow()
 
@@ -986,6 +989,10 @@ class LauncherSessionCoordinator(
         digest: ReleaseSummaryDigest,
         initialTab: WhatsNewTab = WhatsNewTab.SUMMARY
     ) {
+        if (_onboardingState.value.isOpen) {
+            deferredWhatsNewRequest = digest to initialTab
+            return
+        }
         cancelLeftPagesMenu(silent = true)
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
@@ -1140,6 +1147,11 @@ class LauncherSessionCoordinator(
         _isQuickPanelOpen.value = false
         _isSearchOverlayOpen.value = false
         _isPermissionsChecklistOpen.value = false
+        _whatsNewDigest.value?.let { activeDigest ->
+            deferredWhatsNewRequest = activeDigest to _whatsNewTab.value
+            _whatsNewDigest.value = null
+            _whatsNewLightboxIndex.value = null
+        }
         onboardingInitialDisplayChoice = initialFocusedDisplayChoice
         _onboardingState.value = OnboardingUiState(
             isOpen = true,
@@ -1247,6 +1259,11 @@ class LauncherSessionCoordinator(
                 autoScrapeOnFinish = current.autoScrapeOnFinish
             )
         )
+        val pendingWhatsNew = deferredWhatsNewRequest
+        deferredWhatsNewRequest = null
+        if (pendingWhatsNew != null) {
+            showWhatsNew(pendingWhatsNew.first, pendingWhatsNew.second)
+        }
     }
 
     fun requestOnboardingAction(action: OnboardingAction) {
@@ -1320,15 +1337,15 @@ class LauncherSessionCoordinator(
             return
         }
 
-        // 1. Full-screen system modals (What's New, Onboarding Wizard, Permissions Checklist, Global Search)
-        val activeDigest = _whatsNewDigest.value
-        if (activeDigest != null) {
-            handleWhatsNewCommand(activeDigest, command)
+        // 1. Full-screen system modals in visual z-order (Onboarding Wizard z=35f above What's New, Permissions, Search)
+        if (_onboardingState.value.isOpen) {
+            handleOnboardingCommand(command)
             return
         }
 
-        if (_onboardingState.value.isOpen) {
-            handleOnboardingCommand(command)
+        val activeDigest = _whatsNewDigest.value
+        if (activeDigest != null) {
+            handleWhatsNewCommand(activeDigest, command)
             return
         }
 
@@ -2046,6 +2063,7 @@ class LauncherSessionCoordinator(
             }
             ControllerCommand.CONFIRM -> confirmOnboardingRow(step, index)
             ControllerCommand.BACK -> retreatOnboardingStep()
+            ControllerCommand.SELECT -> completeOnboardingWizard(skipped = true)
             ControllerCommand.HOME -> {
                 if (!state.isFirstRun) {
                     completeOnboardingWizard(skipped = true)

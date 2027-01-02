@@ -475,6 +475,7 @@ class LaunchBoxCatalogIndexer(
                 private var gPlayers = ""
                 private var gRating: Float? = null
                 private var gVideoUrl = ""
+                private var gThemeVideoUrl = ""
 
                 private var aId = 0
                 private var aName = ""
@@ -497,7 +498,7 @@ class LaunchBoxCatalogIndexer(
                             inGame = true
                             gId = 0; gName = ""; gPlatform = ""; gOverview = ""
                             gReleaseYear = null; gDev = ""; gPub = ""; gGenres = ""; gPlayers = ""; gRating = null
-                            gVideoUrl = ""
+                            gVideoUrl = ""; gThemeVideoUrl = ""
                         }
                         "GameAlternateName" -> {
                             inAlt = true; aId = 0; aName = ""
@@ -535,13 +536,18 @@ class LaunchBoxCatalogIndexer(
                             qName == "MaxPlayers" -> gPlayers = value
                             qName == "CommunityRating" -> gRating = value.toFloatOrNull()?.let { (it / 5f).coerceIn(0f, 1f) }
                             qName.equals("VideoURL", ignoreCase = true) -> if (value.isNotBlank()) gVideoUrl = value
-                            qName.equals("ThemeVideoURL", ignoreCase = true) -> if (gVideoUrl.isBlank() && value.isNotBlank()) gVideoUrl = value
+                            qName.equals("ThemeVideoURL", ignoreCase = true) -> if (value.isNotBlank()) gThemeVideoUrl = value
                             qName == "Game" -> {
                                 inGame = false
                                 val matchedConsoles = PLATFORM_TO_CONSOLE_IDS[gPlatform.lowercase(Locale.ROOT)]
                                     ?.filter { normalizedTargets.isEmpty() || it in normalizedTargets }
                                     .orEmpty()
                                 if (gId > 0 && gName.isNotBlank() && matchedConsoles.isNotEmpty()) {
+                                    val preferredVideo = com.kvn92.arcds.data.model.VideoPreviewUrlResolver
+                                        .pickPreferredVideoUrl(
+                                            candidates = listOf(gThemeVideoUrl, gVideoUrl),
+                                            allowYouTube = true
+                                        )
                                     gamesById[gId] = MutableGameRecord(
                                         databaseId = gId,
                                         name = gName,
@@ -553,7 +559,7 @@ class LaunchBoxCatalogIndexer(
                                         genres = gGenres.takeIf { it.isNotBlank() },
                                         maxPlayers = gPlayers.takeIf { it.isNotBlank() },
                                         rating = gRating,
-                                        videoUrl = com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl(gVideoUrl)
+                                        videoUrl = preferredVideo
                                     )
                                     consoleById[gId] = matchedConsoles
                                     parsedGames++
@@ -600,7 +606,11 @@ class LaunchBoxCatalogIndexer(
                                     val normalized = com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.normalizeVideoUrl(vUrl)
                                     if (normalized != null) {
                                         gamesById[vId]?.let { rec ->
-                                            if (rec.videoUrl == null) rec.videoUrl = normalized
+                                            rec.videoUrl = com.kvn92.arcds.data.model.VideoPreviewUrlResolver
+                                                .pickPreferredVideoUrl(
+                                                    candidates = listOf(rec.videoUrl, normalized),
+                                                    allowYouTube = true
+                                                )
                                         }
                                     }
                                 }

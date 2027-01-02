@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -100,9 +103,11 @@ import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import coil.size.Precision
+import coil.size.Scale
 import com.kvn92.arcds.core.artwork.ArtworkPrefetchCoordinator
 import com.kvn92.arcds.core.input.RightStickVector
 import com.kvn92.arcds.core.input.TriggerZoomVector
+import com.kvn92.arcds.core.system.PinpointTelemetry
 import com.kvn92.arcds.data.model.BoxCaseMaterial
 import com.kvn92.arcds.data.model.ConsoleHardwareSilhouette
 import com.kvn92.arcds.data.model.ConsoleLogoVariant
@@ -192,14 +197,60 @@ object ReelCarouselMath {
     }
 
     /**
+     * Exact rendered physical box size and bottom-alignment shift shared by both
+     * `ReelCarouselCardSlot` and `CarouselTopLogoOverlay` so horizontal boxes (SNES, N64, GBA,
+     * Virtual Boy, Lynx, etc.) automatically lower the top logo to dead-center vertically above
+     * the box's true top edge.
+     */
+    data class PhysicalCardLayoutPx(
+        val widthPx: Float,
+        val heightPx: Float,
+        val bottomAlignOffsetPx: Float
+    )
+
+    fun solvePhysicalCardSizeAndBottomAlignPx(
+        spec: PhysicalBoxSpec?,
+        heroWidthPx: Float,
+        heroHeightPx: Float,
+        viewportWidthPx: Float,
+        viewportHeightPx: Float,
+        isHorizontal: Boolean
+    ): PhysicalCardLayoutPx {
+        if (spec == null) {
+            return PhysicalCardLayoutPx(
+                widthPx = heroWidthPx,
+                heightPx = heroHeightPx,
+                bottomAlignOffsetPx = 0f
+            )
+        }
+        val scaleH = ConsolePhysicalCatalog.relativeBoxScaleFactor(spec)
+        var hPx = (heroHeightPx * scaleH).coerceIn(heroHeightPx * 0.65f, viewportHeightPx * 0.65f)
+        val maxWPx = if (isHorizontal) viewportWidthPx * 0.44f else viewportWidthPx * 0.82f
+        val rawWPx = hPx * spec.aspectRatio
+        val wPx = rawWPx.coerceIn(heroWidthPx * 0.58f, maxWPx)
+        if (rawWPx > maxWPx) {
+            hPx = (wPx / spec.aspectRatio).coerceAtLeast(heroHeightPx * 0.48f)
+        }
+        val bottomAlignPx = if (isHorizontal) (heroHeightPx - hPx) * 0.5f else 0f
+        return PhysicalCardLayoutPx(
+            widthPx = wPx,
+            heightPx = hPx,
+            bottomAlignOffsetPx = bottomAlignPx
+        )
+    }
+
+    /**
      * Returns the vertical height (in dp) from the top edge of the carousel viewport down to the
-     * top edge of the focused card so the top logo sits dead-centered in that band.
+     * actual top edge of the focused card (including [bottomAlignOffsetDp] when a horizontal box
+     * rests lower on the floor line) so the top logo sits dead-centered vertically in that band.
      */
     fun solveTopLogoBandHeightDp(
         viewportHeightDp: Float,
         heroHeightDp: Float,
-        verticalTrackShiftDp: Float
-    ): Float = ((viewportHeightDp - heroHeightDp) * 0.5f + verticalTrackShiftDp).coerceAtLeast(28f)
+        verticalTrackShiftDp: Float,
+        bottomAlignOffsetDp: Float = 0f
+    ): Float = ((viewportHeightDp - heroHeightDp) * 0.5f + verticalTrackShiftDp + bottomAlignOffsetDp)
+        .coerceAtLeast(28f)
 
     /**
      * Places the top carousel logo vertically dead-centered between the top of the screen and the
@@ -213,9 +264,15 @@ object ReelCarouselMath {
         logoSlotHeightDp: Float,
         preferredTopPadDp: Float = -1f,
         minTopPadDp: Float = if (isHorizontal) 8f else 6f,
-        minClearanceDp: Float = if (isHorizontal) 8f else 6f
+        minClearanceDp: Float = if (isHorizontal) 8f else 6f,
+        bottomAlignOffsetDp: Float = 0f
     ): Float {
-        val cardTopDp = solveTopLogoBandHeightDp(viewportHeightDp, heroHeightDp, verticalTrackShiftDp)
+        val cardTopDp = solveTopLogoBandHeightDp(
+            viewportHeightDp = viewportHeightDp,
+            heroHeightDp = heroHeightDp,
+            verticalTrackShiftDp = verticalTrackShiftDp,
+            bottomAlignOffsetDp = bottomAlignOffsetDp
+        )
         val centeredTopDp = if (preferredTopPadDp >= 0f) {
             preferredTopPadDp
         } else {
@@ -226,8 +283,12 @@ object ReelCarouselMath {
         return centeredTopDp.coerceIn(minTopPadDp, maxAllowedTopDp)
     }
 
+    const val UNIFIED_COVER_DECODE_MAX_PX = 512
+    const val UNIFIED_SPINE_DECODE_MAX_PX = 384
+    const val FAST_SCROLL_SECONDARY_SETTLE_MS = 120L
+
     /**
-     * Quantizes Coil decode dimensions to 64px buckets so carousel slots and ±8 prewarm
+     * Quantizes Coil decode dimensions to 64px buckets so carousel slots and ±6 prewarm
      * requests share exact RAM cache keys even across minor viewport layout differences.
      */
     fun quantizeDecodeSize(px: Float): Int =
@@ -243,13 +304,9 @@ object ReelCarouselMath {
             val h = quantizeDecodeSize(cardHeightPx.coerceIn(288f, 448f))
             w to h
         } else {
-            val maxEdge = 512f
-            val aspect = (cardWidthPx / cardHeightPx.coerceAtLeast(1f)).coerceIn(0.4f, 2.5f)
-            if (aspect >= 1f) {
-                quantizeDecodeSize(maxEdge) to quantizeDecodeSize(maxEdge / aspect)
-            } else {
-                quantizeDecodeSize(maxEdge * aspect) to quantizeDecodeSize(maxEdge)
-            }
+            // Unified 512x512 Scale.FIT bucket shared by Carousel, Prewarm, Bookshelf & Screen 2
+            // so the same game cover is never decoded twice at conflicting dimensions.
+            UNIFIED_COVER_DECODE_MAX_PX to UNIFIED_COVER_DECODE_MAX_PX
         }
     }
 
@@ -314,7 +371,7 @@ object ReelCarouselMath {
     const val REFLECTION_TOP_ALPHA = 0.70f
     const val REFLECTION_LIGHT_TOP_ALPHA = 0.45f
     const val REFLECTION_SCROLL_FLOOR = 0.55f
-    const val REFLECTION_MAX_OFFSET = 4.0f
+    const val REFLECTION_MAX_OFFSET = 2.5f
 
     const val COMPOSE_CAMERA_DISTANCE_FACTOR = 16f
 
@@ -384,7 +441,7 @@ object ReelCarouselMath {
     }
 
     /**
-     * Inward amphitheater wing tilt reaching `±40°` at `|offset| >= 1`, angled toward the center card:
+     * Inward amphitheater wing tilt reaching `±50°` at `|offset| >= 1`, angled toward the center card:
      * - Horizontal (`rotationY`): left cards (`offset < 0`) tilt `+`, right cards (`offset > 0`) tilt `-`.
      * - Vertical (`rotationX`): top cards (`offset < 0`) tilt `-`, bottom cards (`offset > 0`) tilt `+`.
      */
@@ -447,16 +504,15 @@ object ReelCarouselMath {
     }
 
     /**
-     * Smooth wing distance falloff for mirrored floor reflections:
-     * `0 -> 1.00`, `1 -> 0.55`, `2 -> 0.28`, `3 -> 0.12`, `>= 4.0 -> 0.00`.
+     * Smooth wing distance falloff for mirrored floor reflections strictly on the center ±2 cards:
+     * `0 -> 1.00`, `1 -> 0.55`, `2 -> 0.24`, `>= 2.5 -> 0.00` (eliminating offscreen FBOs on outer wings).
      */
     fun reflectionDistanceWeight(offset: Float): Float {
         val ad = abs(offset)
         return when {
             ad <= 1f -> lerpSmooth(1.00f, 0.55f, ad)
-            ad <= 2f -> lerpSmooth(0.55f, 0.28f, ad - 1f)
-            ad <= 3f -> lerpSmooth(0.28f, 0.12f, ad - 2f)
-            ad < REFLECTION_MAX_OFFSET -> lerpSmooth(0.12f, 0.00f, (ad - 3f) / (REFLECTION_MAX_OFFSET - 3f))
+            ad <= 2f -> lerpSmooth(0.55f, 0.24f, ad - 1f)
+            ad < REFLECTION_MAX_OFFSET -> lerpSmooth(0.24f, 0.00f, (ad - 2f) / (REFLECTION_MAX_OFFSET - 2f))
             else -> 0f
         }.coerceIn(0f, 1f)
     }
@@ -1148,6 +1204,31 @@ fun Reel3DCarouselStage(
             !isTouchDragging && dist < 0.025f && abs(positionAnim.velocity) < 0.25f
         }
     }
+    PinpointTelemetry.recordRecomposition("ReelCarouselStage")
+    val isActivelyScrolling by remember {
+        derivedStateOf {
+            isTouchDragging || abs(positionAnim.velocity) > 0.35f || !isSettledAtFocus
+        }
+    }
+    var secondaryArtSettled by remember { mutableStateOf(true) }
+    LaunchedEffect(isActivelyScrolling) {
+        if (isActivelyScrolling) {
+            secondaryArtSettled = false
+            PinpointTelemetry.recordFastScrollDeferredDecode()
+        } else {
+            delay(ReelCarouselMath.FAST_SCROLL_SECONDARY_SETTLE_MS)
+            secondaryArtSettled = true
+        }
+    }
+    DisposableEffect(isActivelyScrolling) {
+        if (isActivelyScrolling) {
+            BackdropMotionCoordinator.acquireScrollPause()
+            onDispose { BackdropMotionCoordinator.releaseScrollPause() }
+        } else {
+            onDispose { }
+        }
+    }
+
     val spotlightAnim = remember { Animatable(1f) }
     LaunchedEffect(isSettledAtFocus, reduceMotion) {
         if (reduceMotion) {
@@ -1302,7 +1383,18 @@ fun Reel3DCarouselStage(
                 )
             }
 
-            val stageSpotlightAccent = items.getOrNull(visualCenterIndex)?.accent ?: Color(0xFF38BDF8)
+            val focusedItem = items.getOrNull(visualCenterIndex)
+            val focusedBoxLayout = remember(focusedItem?.boxSpec, focusedItem?.isPhysicalGameBox, heroWidthPx, heroHeightPx, widthPx, heightPx, isHorizontal) {
+                ReelCarouselMath.solvePhysicalCardSizeAndBottomAlignPx(
+                    spec = if (focusedItem?.isPhysicalGameBox == true) focusedItem.boxSpec else null,
+                    heroWidthPx = heroWidthPx,
+                    heroHeightPx = heroHeightPx,
+                    viewportWidthPx = widthPx,
+                    viewportHeightPx = heightPx,
+                    isHorizontal = isHorizontal
+                )
+            }
+            val stageSpotlightAccent = focusedItem?.accent ?: Color(0xFF38BDF8)
             val stageSpotlightRenderer = rememberStageSpotlightRenderer(
                 accent = stageSpotlightAccent,
                 isLightTheme = theme.isLight
@@ -1337,8 +1429,11 @@ fun Reel3DCarouselStage(
                 )
             }
 
-            // Soft feathered theater stage beam & elliptical floor pool strictly behind cards (disabled in Light mode)
+            // Tight, crisp-edged theater stage beam & floor pool strictly hugging the focused card (~1.05x)
             if (!theme.isLight) {
+                val spotTopY = (heightPx - focusedBoxLayout.heightPx) * 0.5f +
+                    verticalTrackShiftPx + focusedBoxLayout.bottomAlignOffsetPx
+                val spotBottomY = spotTopY + focusedBoxLayout.heightPx
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1346,9 +1441,9 @@ fun Reel3DCarouselStage(
                             stageSpotlightRenderer.drawStageBeamAndPool(
                                 scope = this,
                                 heroCenterX = widthPx * 0.5f,
-                                heroTopY = (heightPx - heroHeightPx) * 0.5f + verticalTrackShiftPx,
-                                heroBottomY = (heightPx + heroHeightPx) * 0.5f + verticalTrackShiftPx,
-                                heroWidth = heroWidthPx,
+                                heroTopY = spotTopY,
+                                heroBottomY = spotBottomY,
+                                heroWidth = focusedBoxLayout.widthPx,
                                 intensity = spotlightIntensityProvider(),
                                 isHorizontal = isHorizontal
                             )
@@ -1370,6 +1465,8 @@ fun Reel3DCarouselStage(
                         defaultCornerShape = cornerShape,
                         isLightTheme = theme.isLight,
                         batterySaver = batterySaver,
+                        isFastScrolling = isActivelyScrolling,
+                        secondaryArtSettled = secondaryArtSettled,
                         positionProvider = positionProvider,
                         spotlightIntensityProvider = spotlightIntensityProvider,
                         spotlightClock = stageSpotlightClock,
@@ -1392,18 +1489,26 @@ fun Reel3DCarouselStage(
                 )
             }
 
-            // Isolated top logo overlay with slow feathered top-to-bottom curtain dissolve
+            // Isolated top logo overlay dynamically centered vertically above the focused card's actual top edge
             if (showTopLogo) {
-                val heroHeightDp = with(density) { heroHeightPx.toDp().value }
+                val focusedCardHeightDp = with(density) { focusedBoxLayout.heightPx.toDp().value }
+                val focusedBottomAlignDp = with(density) { focusedBoxLayout.bottomAlignOffsetPx.toDp().value }
                 val verticalTrackShiftDp = with(density) { verticalTrackShiftPx.toDp().value }
+                val logoItem = remember { mutableStateOf(focusedItem) }
+                LaunchedEffect(focusedItem?.id, secondaryArtSettled) {
+                    if (secondaryArtSettled || logoItem.value == null) {
+                        logoItem.value = focusedItem
+                    }
+                }
                 CarouselTopLogoOverlay(
-                    focusedItem = items.getOrNull(visualCenterIndex),
+                    focusedItem = logoItem.value ?: focusedItem,
                     isHorizontal = isHorizontal,
                     isConsoleLogo = showTopConsoleLogo,
                     viewportWidthDp = viewportWidthDp.value,
                     viewportHeightDp = viewportHeightDp.value,
-                    heroHeightDp = heroHeightDp,
+                    heroHeightDp = focusedCardHeightDp,
                     verticalTrackShiftDp = verticalTrackShiftDp,
+                    bottomAlignOffsetDp = focusedBottomAlignDp,
                     reduceMotion = reduceMotion,
                     zoomProgressProvider = { inspectionHolder.zoomProgress },
                     modifier = Modifier
@@ -1424,6 +1529,7 @@ private fun CarouselTopLogoOverlay(
     viewportHeightDp: Float,
     heroHeightDp: Float,
     verticalTrackShiftDp: Float,
+    bottomAlignOffsetDp: Float = 0f,
     reduceMotion: Boolean,
     zoomProgressProvider: () -> Float,
     modifier: Modifier = Modifier
@@ -1442,10 +1548,16 @@ private fun CarouselTopLogoOverlay(
     } else {
         viewportWidthDp * 0.84f
     }
-    val topBandHeightDp = ReelCarouselMath.solveTopLogoBandHeightDp(
+    val targetTopBandHeightDp = ReelCarouselMath.solveTopLogoBandHeightDp(
         viewportHeightDp = viewportHeightDp,
         heroHeightDp = heroHeightDp,
-        verticalTrackShiftDp = verticalTrackShiftDp
+        verticalTrackShiftDp = verticalTrackShiftDp,
+        bottomAlignOffsetDp = bottomAlignOffsetDp
+    )
+    val topBandHeightDp by animateFloatAsState(
+        targetValue = targetTopBandHeightDp,
+        animationSpec = if (reduceMotion) tween(0) else tween(220, easing = FastOutSlowInEasing),
+        label = "carouselTopLogoBandHeight"
     )
     val bandClearance = if (isHorizontal) 16f else 12f
     val maxLogoHeightCap = minOf(
@@ -1535,7 +1647,11 @@ private fun CarouselTopLogoOverlay(
                     target?.let {
                         ImageRequest.Builder(context)
                             .data(it)
-                            .size(960, 340)
+                            .size(
+                                ArtworkPrefetchCoordinator.LOGO_PREWARM_WIDTH_PX,
+                                ArtworkPrefetchCoordinator.LOGO_PREWARM_HEIGHT_PX
+                            )
+                            .scale(Scale.FIT)
                             .precision(Precision.INEXACT)
                             .allowHardware(false)
                             .transformations(logoTransformation)
@@ -1737,6 +1853,8 @@ private fun ReelCarouselCardSlot(
     defaultCornerShape: RoundedCornerShape,
     isLightTheme: Boolean,
     batterySaver: Boolean,
+    isFastScrolling: Boolean,
+    secondaryArtSettled: Boolean,
     positionProvider: () -> Float,
     spotlightIntensityProvider: () -> Float,
     spotlightClock: StageSpotlightClockCache,
@@ -1745,6 +1863,7 @@ private fun ReelCarouselCardSlot(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    PinpointTelemetry.recordRecomposition("ReelCarouselCardSlot")
     val density = LocalDensity.current
     val densityVal = density.density
     val currentPosition by rememberUpdatedState(positionProvider)
@@ -1752,30 +1871,25 @@ private fun ReelCarouselCardSlot(
     val spec = if (item.isPhysicalGameBox) item.boxSpec else null
     val isInspecting3d = inspectionHolder != null && spec != null && inspectionHolder.isInspecting
 
-    val (cardWidthPx, cardHeightPx) = remember(spec, geometry) {
-        if (spec != null) {
-            val scaleH = ConsolePhysicalCatalog.relativeBoxScaleFactor(spec)
-            var hPx = (geometry.heroHeightPx * scaleH).coerceIn(geometry.heroHeightPx * 0.65f, geometry.heightPx * 0.65f)
-            val maxWPx = if (geometry.isHorizontal) geometry.widthPx * 0.44f else geometry.widthPx * 0.82f
-            val rawWPx = hPx * spec.aspectRatio
-            val wPx = rawWPx.coerceIn(geometry.heroWidthPx * 0.58f, maxWPx)
-            if (rawWPx > maxWPx) {
-                hPx = (wPx / spec.aspectRatio).coerceAtLeast(geometry.heroHeightPx * 0.48f)
-            }
-            wPx to hPx
-        } else {
-            geometry.heroWidthPx to geometry.heroHeightPx
-        }
+    val cardLayout = remember(spec, geometry) {
+        ReelCarouselMath.solvePhysicalCardSizeAndBottomAlignPx(
+            spec = spec,
+            heroWidthPx = geometry.heroWidthPx,
+            heroHeightPx = geometry.heroHeightPx,
+            viewportWidthPx = geometry.widthPx,
+            viewportHeightPx = geometry.heightPx,
+            isHorizontal = geometry.isHorizontal
+        )
     }
+    val cardWidthPx = cardLayout.widthPx
+    val cardHeightPx = cardLayout.heightPx
+    val bottomAlignOffsetPx = cardLayout.bottomAlignOffsetPx
     val cardWidthDp = remember(cardWidthPx, densityVal) { with(density) { cardWidthPx.toDp() } }
     val cardHeightDp = remember(cardHeightPx, densityVal) { with(density) { cardHeightPx.toDp() } }
     val cornerRadiusDp = spec?.cornerRadiusDp ?: ReelCarouselMath.CARD_CORNER_RADIUS_DP
     val cardCornerRadiusPx = remember(cornerRadiusDp, densityVal) { cornerRadiusDp * densityVal }
     val cardCornerShape = remember(spec, defaultCornerShape) {
         if (spec != null) RoundedCornerShape(spec.cornerRadiusDp.dp) else defaultCornerShape
-    }
-    val bottomAlignOffsetPx = remember(geometry.isHorizontal, spec, geometry.heroHeightPx, cardHeightPx) {
-        if (geometry.isHorizontal && spec != null) (geometry.heroHeightPx - cardHeightPx) * 0.5f else 0f
     }
     val sinMaxTilt = remember { sin(Math.toRadians(ReelCarouselMath.MAX_TILT_DEG.toDouble())).toFloat() }
     val maxProjectedDepthPx = remember(spec, cardHeightPx, densityVal) {
@@ -1788,6 +1902,16 @@ private fun ReelCarouselCardSlot(
     }
     val maxProjectedDepthDp = remember(maxProjectedDepthPx, densityVal) {
         with(density) { maxProjectedDepthPx.toDp() }
+    }
+    val staticDist = remember(slotIndex, visualCenterIndex, geometry.count, geometry.infiniteLoop) {
+        abs(
+            CardSurfaceLightingMath.offsetForIndex(
+                index = slotIndex,
+                visualPosition = visualCenterIndex.toFloat(),
+                count = geometry.count,
+                infiniteLoop = geometry.infiniteLoop
+            )
+        )
     }
     val mountSpineOverlay = geometry.isHorizontal && spec != null &&
         (!item.spineArtUrl.isNullOrBlank() || maxProjectedDepthDp >= 7.dp)
@@ -1838,8 +1962,10 @@ private fun ReelCarouselCardSlot(
         isLightTheme = isLightTheme
     )
     var artLoadedVersion by remember(item.id, item.imageUrl, item.bundledArtRes) { mutableIntStateOf(0) }
-    val frontFaceLayer = if (geometry.isHorizontal) rememberGraphicsLayer() else null
-    val reflectionFaceLayer = if (geometry.isHorizontal) rememberGraphicsLayer() else null
+    // Allocate offscreen reflection FBOs strictly for the center ±2 cards (cuts FBO VRAM by >55%).
+    val withinReflectionZone = geometry.isHorizontal && staticDist <= 2.25f
+    val frontFaceLayer = if (withinReflectionZone) rememberGraphicsLayer() else null
+    val reflectionFaceLayer = if (withinReflectionZone) rememberGraphicsLayer() else null
     val reflectionCacheState = remember {
         object {
             var key: String = ""
@@ -1869,15 +1995,7 @@ private fun ReelCarouselCardSlot(
     }
 
     // Integer visualCenterIndex-keyed zIndex avoids per-frame Compose layout passes while scrolling.
-    val slotZIndex = remember(slotIndex, visualCenterIndex, geometry.count, geometry.infiniteLoop, isInspecting3d) {
-        val staticDist = abs(
-            CardSurfaceLightingMath.offsetForIndex(
-                index = slotIndex,
-                visualPosition = visualCenterIndex.toFloat(),
-                count = geometry.count,
-                infiniteLoop = geometry.infiniteLoop
-            )
-        )
+    val slotZIndex = remember(staticDist, isInspecting3d) {
         ReelCarouselMath.zIndexFor(staticDist) + if (isInspecting3d) 50f else 0f
     }
 
@@ -2257,11 +2375,19 @@ private fun ReelCarouselCardSlot(
                         }
                 ) {
                     val context = LocalContext.current
-                    val spineRequest = remember(item.spineArtUrl, context) {
+                    // Defer side spine decodes ~120ms during rapid scrolling and enforce Scale.FIT
+                    // so narrow spines never inflate to 128x2111 or 2769x512 bitmaps.
+                    val allowSpineDecode = secondaryArtSettled || staticDist <= 1.0f
+                    val spineRequest = remember(item.spineArtUrl, context, allowSpineDecode) {
+                        if (!allowSpineDecode) return@remember null
                         item.spineArtUrl?.takeIf { it.isNotBlank() }?.let { url ->
                             ImageRequest.Builder(context)
                                 .data(url)
-                                .size(128, 512)
+                                .size(
+                                    ReelCarouselMath.UNIFIED_SPINE_DECODE_MAX_PX,
+                                    ReelCarouselMath.UNIFIED_SPINE_DECODE_MAX_PX
+                                )
+                                .scale(Scale.FIT)
                                 .precision(Precision.INEXACT)
                                 .allowRgb565(true)
                                 .crossfade(false)
@@ -2386,7 +2512,7 @@ private fun ReelCarouselCardSlot(
                         } else {
                             0f
                         }
-                        if (frontFaceLayer != null && reflectionFaceLayer != null &&
+                        if (!isFastScrolling && frontFaceLayer != null && reflectionFaceLayer != null &&
                             abs(offset) < ReelCarouselMath.REFLECTION_MAX_OFFSET && alphaVal >= 0.05f
                         ) {
                             val layerSize = IntSize(
@@ -2503,7 +2629,10 @@ private fun ReelCarouselCardSlot(
                                 infiniteLoop = geometry.infiniteLoop
                             )
                             val alphaVal = ReelCarouselMath.alphaFor(off, isConsoleDeck = geometry.isConsoleDeck)
-                            if (abs(off) >= ReelCarouselMath.REFLECTION_MAX_OFFSET || alphaVal < 0.05f) {
+                            if (abs(off) >= ReelCarouselMath.REFLECTION_MAX_OFFSET ||
+                                alphaVal < 0.05f ||
+                                reflectionCacheState.key.isEmpty()
+                            ) {
                                 alpha = 0f
                                 return@graphicsLayer
                             }
@@ -2522,11 +2651,24 @@ private fun ReelCarouselCardSlot(
                             )
                             if (abs(off) >= ReelCarouselMath.REFLECTION_MAX_OFFSET ||
                                 reflectionCacheState.version < 0 ||
+                                reflectionCacheState.key.isEmpty() ||
                                 ReelCarouselMath.alphaFor(off, isConsoleDeck = geometry.isConsoleDeck) < 0.05f
                             ) {
                                 return@drawBehind
                             }
-                            drawLayer(reflectionFaceLayer)
+                            if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+                                drawLayer(reflectionFaceLayer)
+                            } else {
+                                val reflColor = item.solidBackgroundColor ?: item.accent
+                                drawRoundRect(
+                                    brush = Brush.verticalGradient(
+                                        0.00f to reflColor.copy(alpha = 0.68f),
+                                        0.55f to reflColor.copy(alpha = 0.24f),
+                                        1.00f to Color.Transparent
+                                    ),
+                                    cornerRadius = CornerRadius(cardCornerRadiusPx, cardCornerRadiusPx)
+                                )
+                            }
                         }
                 )
             }
@@ -2621,6 +2763,7 @@ private fun ReelCardArtwork(
             ImageRequest.Builder(context)
                 .data(url)
                 .size(targetDecodeWidthPx, targetDecodeHeightPx)
+                .scale(Scale.FIT)
                 .precision(Precision.INEXACT)
                 .allowRgb565(!item.isConsole)
                 .allowHardware(!item.isConsole || useGpuRelief)
@@ -2638,6 +2781,7 @@ private fun ReelCardArtwork(
             ImageRequest.Builder(context)
                 .data(resId)
                 .size(targetDecodeWidthPx, targetDecodeHeightPx)
+                .scale(Scale.FIT)
                 .precision(Precision.INEXACT)
                 .allowRgb565(!item.isConsole)
                 .allowHardware(!item.isConsole || useGpuRelief)

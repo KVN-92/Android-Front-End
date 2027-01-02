@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kvn92.arcds.core.system.InstalledAppInfo
+import com.kvn92.arcds.core.system.PinpointTelemetry
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
@@ -58,36 +59,45 @@ fun AppShortcutCard(
     tileHeight: Dp? = null,
     cleanConsoleTile: Boolean = false
 ) {
+    PinpointTelemetry.recordRecomposition("AppShortcutCard")
     val theme = LocalConsoleTheme.current
     val accent = if (appInfo.shortcut.isGame) Color(0xFF2DD4BF) else LauncherColors.FocusCyan
     val iconBoxSize = if (tileHeight != null) (tileHeight * 0.50f).coerceIn(28.dp, 58.dp) else 52.dp
     val iconSize = iconBoxSize * 0.90f
     val elevatedBg = theme.backgroundElevated
     val surfaceVariantBg = theme.surfaceVariant
-    val cleanTileBgBrush = remember(accent, focused, elevatedBg) {
-        Brush.verticalGradient(
-            colors = listOf(
-                accent.copy(alpha = if (focused) 0.16f else 0.06f),
-                elevatedBg.copy(alpha = 0.88f)
+    val unfocusedCleanBg = remember(elevatedBg) { elevatedBg.copy(alpha = 0.88f) }
+    val unfocusedStandardBg = remember(accent) { accent.copy(alpha = 0.04f) }
+    val focusedCleanTileBgBrush = if (focused && cleanConsoleTile) {
+        remember(accent, elevatedBg) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    accent.copy(alpha = 0.18f),
+                    elevatedBg.copy(alpha = 0.88f)
+                )
             )
-        )
-    }
-    val standardTileBgBrush = remember(accent, focused) {
-        Brush.verticalGradient(
-            colors = listOf(
-                accent.copy(alpha = if (focused) 0.14f else 0.05f),
-                Color.Transparent
+        }
+    } else null
+    val focusedStandardTileBgBrush = if (focused && !cleanConsoleTile) {
+        remember(accent) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    accent.copy(alpha = 0.15f),
+                    Color.Transparent
+                )
             )
-        )
-    }
-    val iconWellBgBrush = remember(accent, focused, surfaceVariantBg) {
-        Brush.radialGradient(
-            colors = listOf(
-                accent.copy(alpha = if (focused) 0.30f else 0.14f),
-                surfaceVariantBg
+        }
+    } else null
+    val focusedIconWellBgBrush = if (focused && !cleanConsoleTile) {
+        remember(accent, surfaceVariantBg) {
+            Brush.radialGradient(
+                colors = listOf(
+                    accent.copy(alpha = 0.30f),
+                    surfaceVariantBg
+                )
             )
-        )
-    }
+        }
+    } else null
 
     FocusFrame(
         focused = focused,
@@ -103,7 +113,13 @@ fun AppShortcutCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (tileHeight != null) Modifier.height(tileHeight) else Modifier)
-                    .background(cleanTileBgBrush)
+                    .then(
+                        if (focusedCleanTileBgBrush != null) {
+                            Modifier.background(focusedCleanTileBgBrush)
+                        } else {
+                            Modifier.background(unfocusedCleanBg)
+                        }
+                    )
                     .border(
                         width = 0.75.dp,
                         color = if (focused) accent.copy(alpha = 0.55f) else theme.glassRimLight.copy(alpha = 0.35f),
@@ -224,7 +240,13 @@ fun AppShortcutCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (tileHeight != null) Modifier.height(tileHeight) else Modifier)
-                    .background(standardTileBgBrush)
+                    .then(
+                        if (focusedStandardTileBgBrush != null) {
+                            Modifier.background(focusedStandardTileBgBrush)
+                        } else {
+                            Modifier.background(unfocusedStandardBg)
+                        }
+                    )
                     .padding(horizontal = 10.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -233,7 +255,13 @@ fun AppShortcutCard(
                     modifier = Modifier
                         .size(iconBoxSize)
                         .clip(AppCardIconFrameShape14)
-                        .background(iconWellBgBrush)
+                        .then(
+                            if (focusedIconWellBgBrush != null) {
+                                Modifier.background(focusedIconWellBgBrush)
+                            } else {
+                                Modifier.background(surfaceVariantBg)
+                            }
+                        )
                         .border(
                             1.dp,
                             if (focused) accent.copy(alpha = 0.5f) else theme.glassBorder,

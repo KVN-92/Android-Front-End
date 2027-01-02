@@ -813,7 +813,22 @@ class LayeredArtworkScraper(
                 titleScreenUrl = lbMedia?.titleScreenUrl,
                 bannerArtUrl = lbMedia?.bannerUrl,
                 launchboxDbId = lbMedia?.databaseId,
-                videoPreviewUrl = if (!lbConfig.videoPreview) null else pickByOrder(lbMedia?.videoPreviewUrl, ssMeta?.videoPreviewUrl)
+                videoPreviewUrl = if (!lbConfig.videoPreview) {
+                    null
+                } else {
+                    val orderedCandidates = when (lbConfig.providerOrder) {
+                        com.kvn92.arcds.data.model.ScraperProviderOrder.SCREENSCRAPER_PRIMARY ->
+                            listOf(ssMeta?.videoPreviewUrl, lbMedia?.videoPreviewUrl)
+                        com.kvn92.arcds.data.model.ScraperProviderOrder.LAUNCHBOX_ONLY ->
+                            listOf(lbMedia?.videoPreviewUrl)
+                        else ->
+                            listOf(lbMedia?.videoPreviewUrl, ssMeta?.videoPreviewUrl)
+                    }
+                    com.kvn92.arcds.data.model.VideoPreviewUrlResolver.pickPreferredVideoUrl(
+                        candidates = orderedCandidates,
+                        allowYouTube = !lbConfig.directVideosOnlyLowRam
+                    )
+                }
             )
         } else {
             null

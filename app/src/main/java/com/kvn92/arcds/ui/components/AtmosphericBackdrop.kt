@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -41,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
+import androidx.compose.runtime.collectAsState
+import com.kvn92.arcds.core.system.PinpointTelemetry
 import com.kvn92.arcds.data.model.AnimatedBackgroundStyle
 import com.kvn92.arcds.data.model.BackgroundMotionMode
 import com.kvn92.arcds.data.model.CarouselCustomizationConfig
@@ -52,8 +55,12 @@ import com.kvn92.arcds.ui.theme.LocalReduceMotion
 import com.kvn92.arcds.ui.theme.PlatformVisualStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -63,6 +70,36 @@ import kotlin.math.sqrt
 
 val LocalBackdropIdleAtRest = compositionLocalOf { false }
 val LocalBackdropForcePaused = compositionLocalOf { false }
+
+/**
+ * Process-wide scroll-pause coordinator so active Carousel, Grid, List, or Bookshelf scrolling
+ * temporarily pauses animated backdrop ticks on BOTH displays, dedicating 100% of GPU bandwidth
+ * to locked 60 FPS motion and resuming seamlessly once scrolling settles.
+ */
+object BackdropMotionCoordinator {
+    private val activeScrollCount = AtomicInteger(0)
+    private val _isScrollPaused = MutableStateFlow(false)
+    val isScrollPaused: StateFlow<Boolean> = _isScrollPaused.asStateFlow()
+
+    fun acquireScrollPause() {
+        if (activeScrollCount.incrementAndGet() == 1) {
+            _isScrollPaused.value = true
+            PinpointTelemetry.recordBackdropScrollPause()
+        }
+    }
+
+    fun releaseScrollPause() {
+        val next = activeScrollCount.updateAndGet { (it - 1).coerceAtLeast(0) }
+        if (next == 0 && _isScrollPaused.value) {
+            _isScrollPaused.value = false
+        }
+    }
+
+    fun resetForTests() {
+        activeScrollCount.set(0)
+        _isScrollPaused.value = false
+    }
+}
 
 /**
  * Pure policy helpers governing backdrop style resolution and game-art priority.
@@ -445,24 +482,27 @@ fun AnimatedBackgroundLayer(
     }
     val targetFrameIntervalNs = BackgroundFramePacing.frameIntervalNsForFps(effectiveTargetFps)
     val ignoreIdleRest = resolvedStyle == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
+    PinpointTelemetry.recordRecomposition("AtmosphericBackdrop")
+    val isScrollPaused by BackdropMotionCoordinator.isScrollPaused.collectAsState()
     val forcePaused = LocalBackdropForcePaused.current
-    val shouldAnimate = backgroundMotion == BackgroundMotionMode.ANIMATED &&
-        !reduceMotion && !batterySaver && !pauseAnimation && !forcePaused &&
-        (!isBackdropIdleAtRest || ignoreIdleRest) && effectiveTargetFps > 0
+    val staticFrozen = backgroundMotion != BackgroundMotionMode.ANIMATED ||
+        reduceMotion || batterySaver || pauseAnimation || forcePaused ||
+        (isBackdropIdleAtRest && !ignoreIdleRest) || effectiveTargetFps <= 0
+    val shouldAnimate = !staticFrozen && !isScrollPaused
     val isPhysicsControllers = resolvedStyle == AnimatedBackgroundStyle.FLOATING_CONTROLLERS
     val density = LocalDensity.current.density
 
     val staticPhase = BackdropLayerPolicy.staticKeyframePhaseFor(resolvedStyle)
     val phaseState = remember(resolvedStyle) { mutableFloatStateOf(staticPhase) }
-    LaunchedEffect(shouldAnimate, resolvedStyle, staticPhase) {
-        if (!shouldAnimate) phaseState.floatValue = staticPhase
+    LaunchedEffect(staticFrozen, resolvedStyle, staticPhase) {
+        if (staticFrozen) phaseState.floatValue = staticPhase
     }
     LaunchedEffect(shouldAnimate, isPhysicsControllers, resolvedStyle, effectiveTargetFps, targetFrameIntervalNs) {
         if (!shouldAnimate || isPhysicsControllers) return@LaunchedEffect
         val isDualSpotlights = resolvedStyle == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
         if (effectiveTargetFps <= 30) {
             val baseSleepMs = BackgroundFramePacing.delayMsForFps(effectiveTargetFps)
-            val sleepMs = if (isDualSpotlights) maxOf(baseSleepMs, 50L) else baseSleepMs
+            val sleepMs = if (isDualSpotlights) maxOf(baseSleepMs, 66L) else baseSleepMs
             var lastTickNs = System.nanoTime()
             while (isActive) {
                 delay(sleepMs)
@@ -680,7 +720,10 @@ fun AnimatedBackgroundLayer(
         if (w <= 0f || h <= 0f) return@Canvas
         val phase = phaseState.floatValue
 
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && gpuBackend != null) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            gpuBackend != null &&
+            drawContext.canvas.nativeCanvas.isHardwareAccelerated
+        ) {
             gpuBackend.draw(
                 scope = this,
                 phase = phase,

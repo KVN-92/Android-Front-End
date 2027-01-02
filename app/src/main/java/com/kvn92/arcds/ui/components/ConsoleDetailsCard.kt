@@ -87,6 +87,7 @@ import coil.Coil
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
+import coil.size.Scale
 import coil.size.Size
 import coil.transform.Transformation
 import com.kvn92.arcds.data.model.BuiltInLibraryFolderKind
@@ -1473,7 +1474,11 @@ fun ConsoleDetailsCard(
                 target?.let {
                     ImageRequest.Builder(context)
                         .data(it)
-                        .size(960, 340)
+                        .size(
+                            com.kvn92.arcds.core.artwork.ArtworkPrefetchCoordinator.LOGO_PREWARM_WIDTH_PX,
+                            com.kvn92.arcds.core.artwork.ArtworkPrefetchCoordinator.LOGO_PREWARM_HEIGHT_PX
+                        )
+                        .scale(Scale.FIT)
                         .precision(Precision.INEXACT)
                         .allowHardware(false)
                         .transformations(logoTransformation)

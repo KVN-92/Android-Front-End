@@ -246,6 +246,7 @@ data class SettingsUiState(
     val performanceSnapshot: PerformanceTelemetrySnapshot = PerformanceTelemetrySnapshot(),
     val developerLogFolderDisplay: String = "/ArcDS/logs",
     val developerLogStatus: String = "",
+    val selectedStressTestTarget: com.kvn92.arcds.data.model.StressTestTarget = com.kvn92.arcds.data.model.StressTestTarget.FULL_SUITE,
     val pendingFolderResetRow: SettingsRow? = null,
     val pendingFolderResetFocusedIndex: Int = 0,
     val shizukuStatus: ShizukuStatusSnapshot = ShizukuStatusSnapshot(),
@@ -390,7 +391,7 @@ class SettingsViewModel(
     private val onForceGcAndLeakCheck: suspend () -> String = { "Leak check unavailable." },
     private val onSimulateLowMemoryTrim: suspend () -> String = { "Low-memory test unavailable." },
     private val onClearCoilRamCacheAndDumpStats: suspend () -> String = { "Artwork cache reset unavailable." },
-    private val onStartFullAppStressTest: () -> Unit = {}
+    private val onStartFullAppStressTest: (com.kvn92.arcds.data.model.StressTestTarget) -> Unit = {}
 ) : ViewModel(), HubInputHandler {
 
     private val _uiState = MutableStateFlow(
@@ -1684,12 +1685,18 @@ class SettingsViewModel(
             "maint_export_bundle" -> exportFullDiagnosticBundle()
             "maint_stress_test" -> {
                 dismissDeveloperGroupSheet()
-                startFullAppStressTest()
+                startFullAppStressTest(_uiState.value.selectedStressTestTarget)
             }
             "maint_force_gc" -> forceGcAndLeakCheck()
             "maint_low_memory" -> simulateLowMemoryTrim()
             "maint_clear_ram" -> clearCoilRamCacheAndDumpStats()
         }
+    }
+
+    fun cycleStressTestTarget(forward: Boolean) {
+        val next = com.kvn92.arcds.data.model.StressTestTarget.next(_uiState.value.selectedStressTestTarget, forward)
+        haptics.tick()
+        _uiState.update { it.copy(selectedStressTestTarget = next) }
     }
 
     private fun handleDeveloperSheetCommand(command: ControllerCommand) {
@@ -1704,9 +1711,21 @@ class SettingsViewModel(
             ControllerCommand.MOVE_DOWN -> {
                 if (idx >= items.lastIndex) haptics.boundaryThud() else focusDeveloperSheetItem(idx + 1)
             }
-            ControllerCommand.CONFIRM,
-            ControllerCommand.MOVE_LEFT,
-            ControllerCommand.MOVE_RIGHT -> activateDeveloperSheetItem(idx)
+            ControllerCommand.MOVE_LEFT -> {
+                if (items[idx].id == "maint_stress_test") {
+                    cycleStressTestTarget(forward = false)
+                } else {
+                    activateDeveloperSheetItem(idx)
+                }
+            }
+            ControllerCommand.MOVE_RIGHT -> {
+                if (items[idx].id == "maint_stress_test") {
+                    cycleStressTestTarget(forward = true)
+                } else {
+                    activateDeveloperSheetItem(idx)
+                }
+            }
+            ControllerCommand.CONFIRM -> activateDeveloperSheetItem(idx)
             else -> Unit
         }
     }
@@ -2757,8 +2776,8 @@ class SettingsViewModel(
     }
 
     fun cycleConsoleViewMode(forward: Boolean = true) {
-        val modes = com.kvn92.arcds.data.model.LibraryViewMode.entries
-        val idx = modes.indexOf(_uiState.value.preferences.consoleViewMode).coerceAtLeast(0)
+        val modes = com.kvn92.arcds.data.model.LibraryViewMode.consoleEntries
+        val idx = modes.indexOf(_uiState.value.preferences.consoleViewMode.coerceForConsoles()).coerceAtLeast(0)
         val next = if (forward) modes[(idx + 1) % modes.size] else modes[(idx - 1 + modes.size) % modes.size]
         viewModelScope.launch { preferencesDataSource.setConsoleViewMode(next) }
         haptics.tick()
@@ -2767,7 +2786,8 @@ class SettingsViewModel(
 
     fun cycleConsoleDensity(forward: Boolean = true) {
         val prefs = _uiState.value.preferences
-        val isList = prefs.consoleViewMode == com.kvn92.arcds.data.model.LibraryViewMode.LIST
+        val consoleMode = prefs.consoleViewMode.coerceForConsoles()
+        val isList = consoleMode == com.kvn92.arcds.data.model.LibraryViewMode.LIST
         val densities = if (isList) {
             com.kvn92.arcds.data.model.LibraryDisplayDensity.listEntries
         } else {
@@ -2781,10 +2801,11 @@ class SettingsViewModel(
         val idx = densities.indexOf(active).coerceAtLeast(0)
         val next = if (forward) densities[(idx + 1) % densities.size] else densities[(idx - 1 + densities.size) % densities.size]
         viewModelScope.launch {
-            when (prefs.consoleViewMode) {
+            when (consoleMode) {
                 com.kvn92.arcds.data.model.LibraryViewMode.GRID -> preferencesDataSource.setConsoleGridDensity(next)
                 com.kvn92.arcds.data.model.LibraryViewMode.LIST -> preferencesDataSource.setConsoleListDensity(next)
-                com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL -> {
+                com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL,
+                com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF -> {
                     preferencesDataSource.setConsoleGridDensity(next)
                     preferencesDataSource.setConsoleListDensity(next.coerceForList())
                 }
@@ -2795,7 +2816,7 @@ class SettingsViewModel(
     }
 
     fun cycleGamesViewMode(forward: Boolean = true) {
-        val modes = com.kvn92.arcds.data.model.LibraryViewMode.entries
+        val modes = com.kvn92.arcds.data.model.LibraryViewMode.gameEntries
         val idx = modes.indexOf(_uiState.value.preferences.gamesViewMode).coerceAtLeast(0)
         val next = if (forward) modes[(idx + 1) % modes.size] else modes[(idx - 1 + modes.size) % modes.size]
         viewModelScope.launch { preferencesDataSource.setGamesViewMode(next) }
@@ -2805,16 +2826,18 @@ class SettingsViewModel(
 
     fun cycleGamesDensity(forward: Boolean = true) {
         val prefs = _uiState.value.preferences
-        val isList = prefs.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.LIST
-        val densities = if (isList) {
-            com.kvn92.arcds.data.model.LibraryDisplayDensity.listEntries
-        } else {
-            com.kvn92.arcds.data.model.LibraryDisplayDensity.gridEntries
+        val densities = when (prefs.gamesViewMode) {
+            com.kvn92.arcds.data.model.LibraryViewMode.LIST ->
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.listEntries
+            com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF ->
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.bookshelfEntries
+            else ->
+                com.kvn92.arcds.data.model.LibraryDisplayDensity.gridEntries
         }
-        val active = if (isList) {
-            prefs.gamesListDensity.coerceForList()
-        } else {
-            prefs.gamesGridDensity.coerceForGrid()
+        val active = when (prefs.gamesViewMode) {
+            com.kvn92.arcds.data.model.LibraryViewMode.LIST -> prefs.gamesListDensity.coerceForList()
+            com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF -> prefs.gamesBookshelfDensity.coerceForBookshelf()
+            else -> prefs.gamesGridDensity.coerceForGrid()
         }
         val idx = densities.indexOf(active).coerceAtLeast(0)
         val next = if (forward) densities[(idx + 1) % densities.size] else densities[(idx - 1 + densities.size) % densities.size]
@@ -2822,6 +2845,7 @@ class SettingsViewModel(
             when (prefs.gamesViewMode) {
                 com.kvn92.arcds.data.model.LibraryViewMode.GRID -> preferencesDataSource.setGamesGridDensity(next)
                 com.kvn92.arcds.data.model.LibraryViewMode.LIST -> preferencesDataSource.setGamesListDensity(next)
+                com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF -> preferencesDataSource.setGamesBookshelfDensity(next)
                 com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL -> {
                     preferencesDataSource.setGamesGridDensity(next)
                     preferencesDataSource.setGamesListDensity(next.coerceForList())
@@ -2829,7 +2853,12 @@ class SettingsViewModel(
             }
         }
         haptics.tick()
-        coordinator.postMessage("Game Library Density: ${next.label}.")
+        val label = if (prefs.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF) {
+            "${next.label} (${next.bookshelfVisibleShelves} Shelves)"
+        } else {
+            next.label
+        }
+        coordinator.postMessage("Game Library Density: $label.")
     }
 
     fun cycleConsoleSortOrder(forward: Boolean = true) {
@@ -4044,10 +4073,12 @@ class SettingsViewModel(
         }
     }
 
-    fun startFullAppStressTest() {
+    fun startFullAppStressTest(
+        target: com.kvn92.arcds.data.model.StressTestTarget = _uiState.value.selectedStressTestTarget
+    ) {
         haptics.confirm()
-        coordinator.postMessage("Starting 45s CPU/GPU/RAM Stress Test (Hold B to abort)...")
-        onStartFullAppStressTest()
+        coordinator.postMessage("Starting ${target.displayLabel} (Hold B to abort)...")
+        onStartFullAppStressTest(target)
     }
 
     fun openDeveloperDiagnosticsModal() {

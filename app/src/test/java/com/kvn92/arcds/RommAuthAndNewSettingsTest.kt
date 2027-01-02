@@ -129,7 +129,7 @@ class RommAuthAndNewSettingsTest {
 
     @Test
     fun glyphAndBackgroundEnumsHaveExpectedCountsAndDefaults() {
-        assertEquals(5, ButtonGlyphStyle.entries.size)
+        assertEquals(4, ButtonGlyphStyle.entries.size)
         assertEquals(ButtonGlyphStyle.AYN, ButtonGlyphStyle.entries.first())
 
         assertEquals(18, AnimatedBackgroundStyle.entries.size)
@@ -446,11 +446,31 @@ class RommAuthAndNewSettingsTest {
         assertEquals(listOf("LT", "RT"), ControllerGlyphSpecResolver.resolveTokens("ZL/ZR", swapFaceButtons = false))
         assertEquals(listOf("L3", "R3"), ControllerGlyphSpecResolver.resolveTokens("L3/R3", swapFaceButtons = false))
 
-        // Face button swap
-        assertEquals(listOf("B"), ControllerGlyphSpecResolver.resolveTokens("A", swapFaceButtons = true))
-        assertEquals(listOf("A"), ControllerGlyphSpecResolver.resolveTokens("B", swapFaceButtons = true))
-        assertEquals(listOf("Y"), ControllerGlyphSpecResolver.resolveTokens("X", swapFaceButtons = true))
-        assertEquals(listOf("X"), ControllerGlyphSpecResolver.resolveTokens("Y", swapFaceButtons = true))
+        // Face button swap: swaps AYN/Nintendo printed labels, but NEVER double-swaps Xbox/PlayStation Confirm/Back
+        assertEquals(listOf("B"), ControllerGlyphSpecResolver.resolveTokens("A", swapFaceButtons = true, style = ButtonGlyphStyle.AYN))
+        assertEquals(listOf("A"), ControllerGlyphSpecResolver.resolveTokens("B", swapFaceButtons = true, style = ButtonGlyphStyle.AYN))
+        assertEquals(listOf("Y"), ControllerGlyphSpecResolver.resolveTokens("X", swapFaceButtons = true, style = ButtonGlyphStyle.NINTENDO))
+        assertEquals(listOf("X"), ControllerGlyphSpecResolver.resolveTokens("Y", swapFaceButtons = true, style = ButtonGlyphStyle.NINTENDO))
+        assertEquals(listOf("A"), ControllerGlyphSpecResolver.resolveTokens("A", swapFaceButtons = true, style = ButtonGlyphStyle.XBOX))
+        assertEquals(listOf("B"), ControllerGlyphSpecResolver.resolveTokens("B", swapFaceButtons = true, style = ButtonGlyphStyle.XBOX))
+        assertEquals(listOf("A"), ControllerGlyphSpecResolver.resolveTokens("A", swapFaceButtons = true, style = ButtonGlyphStyle.PLAYSTATION))
+        assertEquals(listOf("B"), ControllerGlyphSpecResolver.resolveTokens("B", swapFaceButtons = true, style = ButtonGlyphStyle.PLAYSTATION))
+
+        // Exact physical 4-button diamond positions per console
+        val nintendoDiamond = ControllerGlyphSpecResolver.faceDiamondFor(ButtonGlyphStyle.NINTENDO)
+        assertEquals("X", nintendoDiamond.topToken)
+        assertEquals("Y", nintendoDiamond.leftToken)
+        assertEquals("A", nintendoDiamond.rightToken)
+        assertEquals("B", nintendoDiamond.bottomToken)
+        val aynDiamond = ControllerGlyphSpecResolver.faceDiamondFor(ButtonGlyphStyle.AYN)
+        assertEquals(nintendoDiamond, aynDiamond)
+        val xboxDiamond = ControllerGlyphSpecResolver.faceDiamondFor(ButtonGlyphStyle.XBOX)
+        assertEquals("Y", xboxDiamond.topToken)
+        assertEquals("X", xboxDiamond.leftToken)
+        assertEquals("B", xboxDiamond.rightToken)
+        assertEquals("A", xboxDiamond.bottomToken)
+        val psDiamond = ControllerGlyphSpecResolver.faceDiamondFor(ButtonGlyphStyle.PLAYSTATION)
+        assertEquals(xboxDiamond, psDiamond)
 
         // AYN default graphite matte caps + asymmetric shoulders
         val aynA = ControllerGlyphSpecResolver.resolveCap("A", ButtonGlyphStyle.AYN)
@@ -461,7 +481,7 @@ class RommAuthAndNewSettingsTest {
         assertEquals(PhysicalGlyphShape.TRIGGER_LEFT, ControllerGlyphSpecResolver.resolveCap("LT", ButtonGlyphStyle.AYN).shape)
         assertEquals(PhysicalGlyphShape.TRIGGER_RIGHT, ControllerGlyphSpecResolver.resolveCap("RT", ButtonGlyphStyle.AYN).shape)
 
-        // Nintendo authentic red/yellow/blue/green + molded +/- caps
+        // Nintendo Super Famicom / SNES solid colored caps with white letters + molded +/- caps
         assertEquals(0xFFEF233C, ControllerGlyphSpecResolver.resolveCap("A", ButtonGlyphStyle.NINTENDO).capTopColorHex)
         assertEquals(0xFFEAB308, ControllerGlyphSpecResolver.resolveCap("B", ButtonGlyphStyle.NINTENDO).capTopColorHex)
         assertEquals(0xFF2563EB, ControllerGlyphSpecResolver.resolveCap("X", ButtonGlyphStyle.NINTENDO).capTopColorHex)
@@ -469,26 +489,35 @@ class RommAuthAndNewSettingsTest {
         assertEquals(PhysicalGlyphShape.NINTENDO_PLUS, ControllerGlyphSpecResolver.resolveCap("START", ButtonGlyphStyle.NINTENDO).shape)
         assertEquals(PhysicalGlyphShape.NINTENDO_MINUS, ControllerGlyphSpecResolver.resolveCap("SELECT", ButtonGlyphStyle.NINTENDO).shape)
 
-        // PlayStation icons + oval lozenges
+        // PlayStation dark caps with colored icons + oval lozenges
         assertEquals(GlyphVectorIcon.PS_CROSS, ControllerGlyphSpecResolver.resolveCap("A", ButtonGlyphStyle.PLAYSTATION).vectorIcon)
         assertEquals(GlyphVectorIcon.PS_CIRCLE, ControllerGlyphSpecResolver.resolveCap("B", ButtonGlyphStyle.PLAYSTATION).vectorIcon)
         assertEquals(GlyphVectorIcon.PS_SQUARE, ControllerGlyphSpecResolver.resolveCap("X", ButtonGlyphStyle.PLAYSTATION).vectorIcon)
         assertEquals(GlyphVectorIcon.PS_TRIANGLE, ControllerGlyphSpecResolver.resolveCap("Y", ButtonGlyphStyle.PLAYSTATION).vectorIcon)
+        assertEquals(0xFF60A5FA, ControllerGlyphSpecResolver.resolveCap("A", ButtonGlyphStyle.PLAYSTATION).contentColorHex)
+        assertEquals(0xFFF87171, ControllerGlyphSpecResolver.resolveCap("B", ButtonGlyphStyle.PLAYSTATION).contentColorHex)
+        assertEquals(0xFFF472B6, ControllerGlyphSpecResolver.resolveCap("X", ButtonGlyphStyle.PLAYSTATION).contentColorHex)
+        assertEquals(0xFF34D399, ControllerGlyphSpecResolver.resolveCap("Y", ButtonGlyphStyle.PLAYSTATION).contentColorHex)
         assertEquals(PhysicalGlyphShape.PS_LOZENGE, ControllerGlyphSpecResolver.resolveCap("START", ButtonGlyphStyle.PLAYSTATION).shape)
         assertEquals(PhysicalGlyphShape.PS_LOZENGE, ControllerGlyphSpecResolver.resolveCap("SELECT", ButtonGlyphStyle.PLAYSTATION).shape)
 
-        // Xbox round View/Menu icon caps
+        // Xbox Series dark matte caps with colored letters + round View/Menu icon caps
+        val xboxA = ControllerGlyphSpecResolver.resolveCap("A", ButtonGlyphStyle.XBOX)
+        val xboxB = ControllerGlyphSpecResolver.resolveCap("B", ButtonGlyphStyle.XBOX)
+        val xboxX = ControllerGlyphSpecResolver.resolveCap("X", ButtonGlyphStyle.XBOX)
+        val xboxY = ControllerGlyphSpecResolver.resolveCap("Y", ButtonGlyphStyle.XBOX)
+        assertEquals(0xFF272B33, xboxA.capTopColorHex)
+        assertEquals(0xFF4ADE80, xboxA.contentColorHex)
+        assertEquals(0xFFF87171, xboxB.contentColorHex)
+        assertEquals(0xFF60A5FA, xboxX.contentColorHex)
+        assertEquals(0xFFFACC15, xboxY.contentColorHex)
         assertEquals(PhysicalGlyphShape.XBOX_VIEW, ControllerGlyphSpecResolver.resolveCap("SELECT", ButtonGlyphStyle.XBOX).shape)
         assertEquals(PhysicalGlyphShape.XBOX_MENU, ControllerGlyphSpecResolver.resolveCap("START", ButtonGlyphStyle.XBOX).shape)
         assertEquals(GlyphVectorIcon.XBOX_VIEW_WINDOWS, ControllerGlyphSpecResolver.resolveCap("SELECT", ButtonGlyphStyle.XBOX).vectorIcon)
         assertEquals(GlyphVectorIcon.XBOX_MENU_LINES, ControllerGlyphSpecResolver.resolveCap("START", ButtonGlyphStyle.XBOX).vectorIcon)
 
-        // Dreamcast bezel ring + rounded downward triangle START
-        assertNotNull(ControllerGlyphSpecResolver.resolveCap("A", ButtonGlyphStyle.DREAMCAST).outerRingColorHex)
-        assertNotNull(ControllerGlyphSpecResolver.resolveCap("B", ButtonGlyphStyle.DREAMCAST).outerRingColorHex)
-        assertNotNull(ControllerGlyphSpecResolver.resolveCap("X", ButtonGlyphStyle.DREAMCAST).outerRingColorHex)
-        assertNotNull(ControllerGlyphSpecResolver.resolveCap("Y", ButtonGlyphStyle.DREAMCAST).outerRingColorHex)
-        assertEquals(PhysicalGlyphShape.DREAMCAST_TRIANGLE, ControllerGlyphSpecResolver.resolveCap("START", ButtonGlyphStyle.DREAMCAST).shape)
+        // Sega Dreamcast button glyphs removed (4 styles total: AYN, NINTENDO, PLAYSTATION, XBOX)
+        assertEquals(4, ButtonGlyphStyle.entries.size)
     }
 
     @Test

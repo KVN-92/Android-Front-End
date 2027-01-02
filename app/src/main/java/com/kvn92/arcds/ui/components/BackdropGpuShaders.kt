@@ -17,8 +17,12 @@ import kotlin.math.sin
  * on Android 13+ (API 33+) with automatic Canvas fallback on older devices.
  */
 object BackdropGpuOffloadRegistry {
+    /**
+     * `DUAL_SPOTLIGHTS` intentionally renders via pre-cached unit `Brush.radialGradient` canvas
+     * transforms instead of a full-screen 3.4M-pixel AGSL `sqrt` fragment shader, slashing dual-screen
+     * idle GPU/command-issue cost while keeping identical smooth visual glow.
+     */
     val AGSL_SUPPORTED_STYLES: Set<AnimatedBackgroundStyle> = setOf(
-        AnimatedBackgroundStyle.DUAL_SPOTLIGHTS,
         AnimatedBackgroundStyle.OBSIDIAN_MIST,
         AnimatedBackgroundStyle.SILK_WAVES,
         AnimatedBackgroundStyle.AMBIENT_ORBS,

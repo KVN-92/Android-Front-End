@@ -51,7 +51,6 @@ internal enum class PhysicalGlyphShape {
     XBOX_VIEW,
     XBOX_MENU,
     PS_LOZENGE,
-    DREAMCAST_TRIANGLE,
     SYSTEM_RECT
 }
 
@@ -76,21 +75,67 @@ internal data class PhysicalCapSpec(
     val isFaceButton: Boolean
 )
 
+internal data class ControllerFaceDiamondSpec(
+    val topToken: String,
+    val leftToken: String,
+    val rightToken: String,
+    val bottomToken: String
+)
+
 /**
  * Pure-Kotlin resolver mapping canonical controller button tokens onto real-world
- * hardware cap silhouettes and authentic manufacturer color palettes.
+ * hardware cap silhouettes, authentic manufacturer color palettes, and exact physical
+ * 4-button diamond positions.
  */
 internal object ControllerGlyphSpecResolver {
     private val FACE_TOKENS = setOf("A", "B", "X", "Y")
 
-    fun resolveTokens(rawButton: String, swapFaceButtons: Boolean): List<String> {
+    /**
+     * Returns the exact physical 4-button diamond positions (Top / Left / Right / Bottom)
+     * in canonical cap-token coordinates for [style]:
+     * - AYN / Nintendo: Top=X, Left=Y, Right=A, Bottom=B
+     * - Xbox / PlayStation: Top=Y (△), Left=X (□), Right=B (○), Bottom=A (✕)
+     */
+    fun faceDiamondFor(style: ButtonGlyphStyle): ControllerFaceDiamondSpec = when (style) {
+        ButtonGlyphStyle.AYN,
+        ButtonGlyphStyle.NINTENDO -> ControllerFaceDiamondSpec(
+            topToken = "X",
+            leftToken = "Y",
+            rightToken = "A",
+            bottomToken = "B"
+        )
+        ButtonGlyphStyle.XBOX,
+        ButtonGlyphStyle.PLAYSTATION -> ControllerFaceDiamondSpec(
+            topToken = "Y",
+            leftToken = "X",
+            rightToken = "B",
+            bottomToken = "A"
+        )
+    }
+
+    /**
+     * Resolves a semantic button prompt token (`"A"` = Confirm, `"B"` = Back, `"X"`, `"Y"`,
+     * `"LB/RB"`, etc.) into display cap tokens.
+     *
+     * Console-native presets that use South-button Confirm (`XBOX`, `PLAYSTATION`) already
+     * encode South = Confirm (`A` / `✕`) and East = Back (`B` / `○`), so their legend glyphs
+     * must NOT be double-swapped to `B`/`○` for Confirm. Only Nintendo/AYN-labeled pads
+     * explicitly running with `swapFaceButtons = true` swap printed `A↔B` / `X↔Y` labels.
+     */
+    fun resolveTokens(
+        rawButton: String,
+        swapFaceButtons: Boolean,
+        style: ButtonGlyphStyle = ButtonGlyphStyle.AYN
+    ): List<String> {
         val upper = rawButton.trim().uppercase()
         return when (upper) {
             "LB/RB", "L1/R1", "L/R" -> listOf("LB", "RB")
             "LT/RT", "L2/R2", "ZL/ZR" -> listOf("LT", "RT")
             "L3/R3" -> listOf("L3", "R3")
             else -> {
-                val mapped = if (swapFaceButtons) {
+                val swapDisplayLabels = swapFaceButtons &&
+                    (style == ButtonGlyphStyle.AYN || style == ButtonGlyphStyle.NINTENDO)
+                val mapped = if (swapDisplayLabels) {
                     when (upper) {
                         "A" -> "B"
                         "B" -> "A"
@@ -266,40 +311,41 @@ internal object ControllerGlyphSpecResolver {
                 else -> darkSystemCap(token, 0xFF262B36, 0xFF13161D, 0xFF525B6C)
             }
             ButtonGlyphStyle.XBOX -> when (token) {
+                // Xbox Series X|S dark matte caps with luminous manufacturer-colored Y/X/B/A letters
                 "A" -> PhysicalCapSpec(
                     label = "A",
                     shape = PhysicalGlyphShape.FACE_ROUND,
-                    capTopColorHex = 0xFF22C55E,
-                    capBottomColorHex = 0xFF15803D,
-                    borderColorHex = 0xFF4ADE80,
-                    contentColorHex = 0xFFFFFFFF,
+                    capTopColorHex = 0xFF272B33,
+                    capBottomColorHex = 0xFF14171D,
+                    borderColorHex = 0xFF525B6C,
+                    contentColorHex = 0xFF4ADE80,
                     isFaceButton = true
                 )
                 "B" -> PhysicalCapSpec(
                     label = "B",
                     shape = PhysicalGlyphShape.FACE_ROUND,
-                    capTopColorHex = 0xFFEF4444,
-                    capBottomColorHex = 0xFF991B1B,
-                    borderColorHex = 0xFFF87171,
-                    contentColorHex = 0xFFFFFFFF,
+                    capTopColorHex = 0xFF272B33,
+                    capBottomColorHex = 0xFF14171D,
+                    borderColorHex = 0xFF525B6C,
+                    contentColorHex = 0xFFF87171,
                     isFaceButton = true
                 )
                 "X" -> PhysicalCapSpec(
                     label = "X",
                     shape = PhysicalGlyphShape.FACE_ROUND,
-                    capTopColorHex = 0xFF3B82F6,
-                    capBottomColorHex = 0xFF1E40AF,
-                    borderColorHex = 0xFF60A5FA,
-                    contentColorHex = 0xFFFFFFFF,
+                    capTopColorHex = 0xFF272B33,
+                    capBottomColorHex = 0xFF14171D,
+                    borderColorHex = 0xFF525B6C,
+                    contentColorHex = 0xFF60A5FA,
                     isFaceButton = true
                 )
                 "Y" -> PhysicalCapSpec(
                     label = "Y",
                     shape = PhysicalGlyphShape.FACE_ROUND,
-                    capTopColorHex = 0xFFEAB308,
-                    capBottomColorHex = 0xFFA16207,
-                    borderColorHex = 0xFFFDE047,
-                    contentColorHex = 0xFFFFFFFF,
+                    capTopColorHex = 0xFF272B33,
+                    capBottomColorHex = 0xFF14171D,
+                    borderColorHex = 0xFF525B6C,
+                    contentColorHex = 0xFFFACC15,
                     isFaceButton = true
                 )
                 "LB" -> darkShoulderCap("LB", PhysicalGlyphShape.BUMPER_LEFT, 0xFF272B33, 0xFF14171D, 0xFF5E6673)
@@ -328,62 +374,6 @@ internal object ControllerGlyphSpecResolver {
                     isFaceButton = false
                 )
                 else -> darkSystemCap(token, 0xFF272B33, 0xFF14171D, 0xFF5E6673)
-            }
-            ButtonGlyphStyle.DREAMCAST -> when (token) {
-                "A" -> PhysicalCapSpec(
-                    label = "A",
-                    shape = PhysicalGlyphShape.FACE_ROUND,
-                    capTopColorHex = 0xFFE53935,
-                    capBottomColorHex = 0xFFB71C1C,
-                    borderColorHex = 0xFFF87171,
-                    contentColorHex = 0xFFFFFFFF,
-                    outerRingColorHex = 0xFF94A3B8,
-                    isFaceButton = true
-                )
-                "B" -> PhysicalCapSpec(
-                    label = "B",
-                    shape = PhysicalGlyphShape.FACE_ROUND,
-                    capTopColorHex = 0xFF1E88E5,
-                    capBottomColorHex = 0xFF1565C0,
-                    borderColorHex = 0xFF60A5FA,
-                    contentColorHex = 0xFFFFFFFF,
-                    outerRingColorHex = 0xFF94A3B8,
-                    isFaceButton = true
-                )
-                "X" -> PhysicalCapSpec(
-                    label = "X",
-                    shape = PhysicalGlyphShape.FACE_ROUND,
-                    capTopColorHex = 0xFFEAB308,
-                    capBottomColorHex = 0xFFA16207,
-                    borderColorHex = 0xFFFDE047,
-                    contentColorHex = 0xFFFFFFFF,
-                    outerRingColorHex = 0xFF94A3B8,
-                    isFaceButton = true
-                )
-                "Y" -> PhysicalCapSpec(
-                    label = "Y",
-                    shape = PhysicalGlyphShape.FACE_ROUND,
-                    capTopColorHex = 0xFF22C55E,
-                    capBottomColorHex = 0xFF15803D,
-                    borderColorHex = 0xFF4ADE80,
-                    contentColorHex = 0xFFFFFFFF,
-                    outerRingColorHex = 0xFF94A3B8,
-                    isFaceButton = true
-                )
-                "LB", "LT" -> darkShoulderCap("L", PhysicalGlyphShape.TRIGGER_LEFT, 0xFF3B4454, 0xFF252B37, 0xFF94A3B8)
-                "RB", "RT" -> darkShoulderCap("R", PhysicalGlyphShape.TRIGGER_RIGHT, 0xFF3B4454, 0xFF252B37, 0xFF94A3B8)
-                "L3", "R3" -> darkStickCap(token, 0xFF3B4454, 0xFF252B37, 0xFF94A3B8)
-                "START" -> PhysicalCapSpec(
-                    label = "START",
-                    shape = PhysicalGlyphShape.DREAMCAST_TRIANGLE,
-                    capTopColorHex = 0xFF3B4454,
-                    capBottomColorHex = 0xFF252B37,
-                    borderColorHex = 0xFFCBD5E1,
-                    contentColorHex = 0xFFF8FAFC,
-                    isFaceButton = false
-                )
-                "SELECT" -> darkSystemCap("SEL", 0xFF3B4454, 0xFF252B37, 0xFF94A3B8)
-                else -> darkSystemCap(token, 0xFF3B4454, 0xFF252B37, 0xFF94A3B8)
             }
         }
     }
@@ -439,7 +429,7 @@ internal object ControllerGlyphSpecResolver {
  * Hardware-faithful controller glyph badge paired with an optional action label.
  * Renders real-world button colors and molded physical silhouettes (convex face domes,
  * asymmetric bumpers, flared triggers, thumbstick caps, Switch +/- buttons, Xbox View/Menu
- * icon caps, PlayStation oval lozenges, and the Dreamcast triangular START button).
+ * icon caps, and PlayStation oval lozenges).
  */
 @Composable
 fun ControllerGlyph(
@@ -449,11 +439,13 @@ fun ControllerGlyph(
     tint: Color = LocalPlatformStyle.current.primaryAccent,
     uniformThemeAccent: Boolean = false,
     dropShadow: Boolean = false,
-    scale: Float = 1f
+    scale: Float = 1f,
+    styleOverride: ButtonGlyphStyle? = null,
+    bypassSwap: Boolean = false
 ) {
-    val swapFaceButtons = LocalSwapFaceButtons.current
-    val glyphStyle = LocalButtonGlyphStyle.current
-    val tokens = ControllerGlyphSpecResolver.resolveTokens(button, swapFaceButtons)
+    val swapFaceButtons = if (bypassSwap) false else LocalSwapFaceButtons.current
+    val glyphStyle = styleOverride ?: LocalButtonGlyphStyle.current
+    val tokens = ControllerGlyphSpecResolver.resolveTokens(button, swapFaceButtons, glyphStyle)
     val clampedScale = scale.coerceIn(0.45f, 1.5f)
     val textShadow = if (dropShadow) {
         Shadow(
@@ -561,12 +553,6 @@ private fun PhysicalButtonCap(
             capHeight = 22.dp * s
             hPad = 0.dp
             fontSizeSp = 10.5f * s
-        }
-        PhysicalGlyphShape.DREAMCAST_TRIANGLE -> {
-            capWidth = 34.dp * s
-            capHeight = 22.dp * s
-            hPad = 4.dp * s
-            fontSizeSp = 7.4f * s
         }
         PhysicalGlyphShape.PS_LOZENGE -> {
             capWidth = (if (spec.label.length >= 5) 40.dp else 31.dp) * s
@@ -687,9 +673,7 @@ private fun PhysicalButtonCap(
                 }
             }
             .then(
-                if (spec.shape == PhysicalGlyphShape.DREAMCAST_TRIANGLE) {
-                    Modifier.padding(start = hPad, end = hPad, bottom = 5.dp * s)
-                } else if (hPad > 0.dp) {
+                if (hPad > 0.dp) {
                     Modifier.padding(horizontal = hPad)
                 } else {
                     Modifier
@@ -716,7 +700,7 @@ private fun PhysicalButtonCap(
                         fontSize = fontSizeSp.sp,
                         lineHeight = (fontSizeSp + 1f).sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = if (spec.shape == PhysicalGlyphShape.DREAMCAST_TRIANGLE) 0.sp else 0.2.sp,
+                        letterSpacing = 0.2.sp,
                         shadow = textShadow
                     ),
                     color = contentColor,
@@ -853,18 +837,6 @@ private fun buildCapPath(shape: PhysicalGlyphShape, w: Float, h: Float, inset: F
                     cornerRadius = CornerRadius(cr, cr)
                 )
             )
-        }
-
-        PhysicalGlyphShape.DREAMCAST_TRIANGLE -> Path().apply {
-            val cornerR = ch * 0.20f
-            moveTo(l + cornerR, t + ch * 0.06f)
-            quadraticTo(cx, t - ch * 0.02f, r - cornerR, t + ch * 0.06f)
-            quadraticTo(r, t + ch * 0.08f, r - cw * 0.06f, t + ch * 0.34f)
-            lineTo(cx + cw * 0.10f, b - ch * 0.10f)
-            quadraticTo(cx, b + ch * 0.04f, cx - cw * 0.10f, b - ch * 0.10f)
-            lineTo(l + cw * 0.06f, t + ch * 0.34f)
-            quadraticTo(l, t + ch * 0.08f, l + cornerR, t + ch * 0.06f)
-            close()
         }
 
         PhysicalGlyphShape.SYSTEM_RECT -> Path().apply {

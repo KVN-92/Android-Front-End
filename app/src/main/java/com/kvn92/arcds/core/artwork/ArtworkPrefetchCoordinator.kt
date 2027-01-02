@@ -6,6 +6,7 @@ import coil.imageLoader
 import coil.request.Disposable
 import coil.request.ImageRequest
 import coil.size.Precision
+import coil.size.Scale
 import com.kvn92.arcds.data.model.ConsoleLogoVariant
 import com.kvn92.arcds.data.model.LibraryDeckItem
 import com.kvn92.arcds.ui.components.ConsoleBundledArtwork
@@ -23,6 +24,11 @@ import kotlinx.coroutines.withContext
  * `Dispatchers.IO` pre-warming, and `Disposable` cancellation out of UI Composables.
  */
 object ArtworkPrefetchCoordinator {
+
+    const val LOGO_PREWARM_WIDTH_PX = 720
+    const val LOGO_PREWARM_HEIGHT_PX = 240
+    const val LOGO_PREWARM_INITIAL_DELAY_MS = 600L
+    const val LOGO_PREWARM_STAGGER_MS = 35L
 
     suspend fun prefetchThumbnails(
         context: Context,
@@ -44,6 +50,7 @@ object ArtworkPrefetchCoordinator {
                     ImageRequest.Builder(appContext)
                         .data(url)
                         .size(widthPx, heightPx)
+                        .scale(Scale.FIT)
                         .precision(Precision.INEXACT)
                         .allowRgb565(true)
                         .crossfade(false)
@@ -65,16 +72,23 @@ object ArtworkPrefetchCoordinator {
         logoVariant: ConsoleLogoVariant,
         isCloudCollection: Boolean,
         radius: Int = 2,
-        themePack: com.kvn92.arcds.data.model.ConsoleThemePack = com.kvn92.arcds.data.model.ConsoleThemePack.DARK
+        themePack: com.kvn92.arcds.data.model.ConsoleThemePack = com.kvn92.arcds.data.model.ConsoleThemePack.DARK,
+        initialDelayMs: Long = LOGO_PREWARM_INITIAL_DELAY_MS
     ) {
         if (deckItems.size <= 1) return
         val indices = ConsoleDetailsTransitionLogic.neighborIndices(centerIndex, deckItems.size, radius = radius)
         if (indices.isEmpty()) return
+        if (initialDelayMs > 0L) {
+            delay(initialDelayMs)
+        }
         val appContext = context.applicationContext ?: context
         withContext(Dispatchers.IO) {
             val imageLoader = Coil.imageLoader(appContext)
-            indices.forEach { idx ->
-                val item = deckItems.getOrNull(idx) ?: return@forEach
+            indices.forEachIndexed { step, idx ->
+                if (step > 0) {
+                    delay(LOGO_PREWARM_STAGGER_MS)
+                }
+                val item = deckItems.getOrNull(idx) ?: return@forEachIndexed
                 val card = ConsoleDetailsCardData.fromDeckItem(item, isCloudCollection = isCloudCollection)
                 val bundledConsole = ConsoleBundledArtwork.logoRes(card.consoleId, logoVariant, themePack)
                 val bundledFolder = ConsoleBundledArtwork.folderLogoRes(card.folderArtKey)
@@ -86,7 +100,7 @@ object ArtworkPrefetchCoordinator {
                                 !url.startsWith("https://", ignoreCase = true))
                         )
                 }
-                val target: Any = customUrl ?: bundledRes ?: return@forEach
+                val target: Any = customUrl ?: bundledRes ?: return@forEachIndexed
                 val isFolderWordmark = bundledConsole == null && bundledFolder != null
                 val (logoTransformation, _) = resolveConsoleLogoTransformation(
                     variant = logoVariant,
@@ -100,7 +114,8 @@ object ArtworkPrefetchCoordinator {
                 val cacheKey = ConsoleLogoAspectCache.keyFor(customUrl, bundledRes)
                 val request = ImageRequest.Builder(appContext)
                     .data(target)
-                    .size(960, 340)
+                    .size(LOGO_PREWARM_WIDTH_PX, LOGO_PREWARM_HEIGHT_PX)
+                    .scale(Scale.FIT)
                     .precision(Precision.INEXACT)
                     .allowHardware(false)
                     .transformations(logoTransformation)
@@ -121,8 +136,8 @@ object ArtworkPrefetchCoordinator {
     }
 
     /**
-     * Pre-warms ±[radius] carousel card images around [centerIndex] using the exact quantized
-     * decode dimensions rendered by the carousel so fast scrolling hits RAM cache instantly.
+     * Pre-warms ±[radius] carousel card images around [centerIndex] using the exact unified
+     * `Scale.FIT` decode dimensions rendered by Screen 1 and Screen 2 so fast scrolling hits RAM cache instantly.
      */
     suspend fun prewarmCarouselWindow(
         context: Context,
@@ -161,6 +176,7 @@ object ArtworkPrefetchCoordinator {
                     ImageRequest.Builder(appContext)
                         .data(data)
                         .size(widthPx, heightPx)
+                        .scale(Scale.FIT)
                         .precision(Precision.INEXACT)
                         .allowRgb565(allowRgb565)
                         .allowHardware(transformations.isEmpty())

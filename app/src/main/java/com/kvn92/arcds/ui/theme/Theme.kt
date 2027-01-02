@@ -217,6 +217,8 @@ val LocalConsoleLogoVariant = staticCompositionLocalOf { ConsoleLogoVariant.AUTO
 
 val LocalPerformanceConfig = staticCompositionLocalOf { EffectiveOptimizationConfig() }
 
+val LocalDirectVideosOnly = staticCompositionLocalOf { false }
+
 @Composable
 fun ArcDsTheme(
     themePack: ConsoleThemePack = ConsoleThemePack.DARK,
@@ -226,6 +228,7 @@ fun ArcDsTheme(
     batterySaverMode: Boolean = false,
     consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.AUTO,
     performanceConfig: EffectiveOptimizationConfig = EffectiveOptimizationConfig(),
+    directVideosOnlyLowRam: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val tokens = remember(themePack) { ConsoleThemeCatalog.forPack(themePack) }
@@ -273,7 +276,8 @@ fun ArcDsTheme(
         LocalReduceMotion provides effectiveReduceMotion,
         LocalBatterySaver provides batterySaverMode,
         LocalConsoleLogoVariant provides consoleLogoVariant,
-        LocalPerformanceConfig provides performanceConfig
+        LocalPerformanceConfig provides performanceConfig,
+        LocalDirectVideosOnly provides directVideosOnlyLowRam
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

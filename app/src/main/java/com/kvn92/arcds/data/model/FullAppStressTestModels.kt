@@ -43,7 +43,45 @@ object StressTestSafetyGuard {
 }
 
 /**
- * The 10 timed phases of the 45-Second Full-App & Resource Stress Test.
+ * Selectable run target for the Surgical Stress Test & Pinpoint Profiler.
+ * Allows running the full ~50s 11-phase soak or an 6–8s targeted probe on one suspect subsystem.
+ */
+enum class StressTestTarget(
+    val displayLabel: String,
+    val badgeLabel: String,
+    val folderSlug: String,
+    val estimatedDurationMs: Long
+) {
+    FULL_SUITE("Full Suite (~50s)", "Full ~50s", "full", 51_000L),
+    PROBE_IDLE_BASELINE("Idle Baseline (6s)", "Idle 6s", "idle", 8_000L),
+    PROBE_CAROUSEL("3D Carousel Probe (8s)", "Carousel 8s", "carousel", 10_000L),
+    PROBE_GAME_LISTS("Game Lists & Bookshelf (8s)", "Lists 8s", "gamelists", 10_000L),
+    PROBE_APP_DRAWER("App Drawer Probe (6s)", "Apps 6s", "apps", 8_000L),
+    PROBE_SCREEN_2("Screen 2 Companion (6s)", "Screen2 6s", "screen2", 8_000L);
+
+    fun isFullSuite(): Boolean = this == FULL_SUITE
+
+    companion object {
+        fun next(current: StressTestTarget, forward: Boolean = true): StressTestTarget {
+            val all = entries
+            val idx = all.indexOf(current).coerceAtLeast(0)
+            val nextIdx = if (forward) (idx + 1) % all.size else (idx - 1 + all.size) % all.size
+            return all[nextIdx]
+        }
+
+        fun probeForPhase(phase: StressPhaseId): StressTestTarget = when (phase) {
+            StressPhaseId.IDLE_BASELINE -> PROBE_IDLE_BASELINE
+            StressPhaseId.CONSOLE_CAROUSEL -> PROBE_CAROUSEL
+            StressPhaseId.GAME_LIST_ART_RAIL -> PROBE_GAME_LISTS
+            StressPhaseId.APP_DRAWER -> PROBE_APP_DRAWER
+            StressPhaseId.DUAL_SCREEN_COMPANION -> PROBE_SCREEN_2
+            else -> FULL_SUITE
+        }
+    }
+}
+
+/**
+ * The 11 timed phases of the Full-App & Pinpoint Resource Stress Test.
  */
 enum class StressPhaseId(
     val stepNumber: Int,
@@ -52,19 +90,29 @@ enum class StressPhaseId(
     val targetDurationMs: Long
 ) {
     PREFLIGHT(1, "Preflight & Input Lockout", "Preflight", 2_000L),
-    CONSOLE_CAROUSEL(2, "Brutal 3D Carousel Torture", "Carousel", 8_000L),
-    GAME_LIST_ART_RAIL(3, "Multi-Console Lists, Rail & Options", "Game Lists", 8_000L),
-    TOP_VISOR_ALL_HUBS(4, "START Left Pages Menu & All 5 Hubs", "5 Hubs", 6_000L),
-    APP_DRAWER(5, "X App Drawer, Filter & Options", "Apps", 4_000L),
-    QUICK_PANEL_SEARCH_KB(6, "SELECT Quick Panel & Y Search", "Overlays", 4_000L),
-    DUAL_SCREEN_COMPANION(7, "Dual-Screen Companion Sync", "Screen 2", 3_500L),
-    DATABASE_QUERY_BURST(8, "Parallel Room DB Query Storm", "Room DB", 3_500L),
-    COIL_AND_MEMORY_TRIM(9, "Multi-Cycle Coil & Low-RAM Trim", "RAM Trim", 4_000L),
-    FINAL_GC_AND_LEAK_CHECK(10, "Force GC, Leak Check & Audit", "GC Audit", 2_000L);
+    IDLE_BASELINE(2, "Hands-Off Idle Baseline", "Idle", 6_000L),
+    CONSOLE_CAROUSEL(3, "Brutal 3D Carousel Torture", "Carousel", 8_000L),
+    GAME_LIST_ART_RAIL(4, "Game Lists, Bookshelf & Rail", "Game Lists", 8_000L),
+    TOP_VISOR_ALL_HUBS(5, "START Left Pages Menu & All 5 Hubs", "5 Hubs", 6_000L),
+    APP_DRAWER(6, "X App Drawer, Filter & Options", "Apps", 4_000L),
+    QUICK_PANEL_SEARCH_KB(7, "SELECT Quick Panel & Y Search", "Overlays", 4_000L),
+    DUAL_SCREEN_COMPANION(8, "Dual-Screen Companion Sync", "Screen 2", 3_500L),
+    DATABASE_QUERY_BURST(9, "Parallel Room DB Query Storm", "Room DB", 3_500L),
+    COIL_AND_MEMORY_TRIM(10, "Multi-Cycle Coil & Low-RAM Trim", "RAM Trim", 4_000L),
+    FINAL_GC_AND_LEAK_CHECK(11, "Force GC, Leak Check & Audit", "GC Audit", 2_000L);
 
     companion object {
         val totalTargetDurationMs: Long
             get() = entries.sumOf { it.targetDurationMs }
+
+        fun targetDurationFor(target: StressTestTarget): Long = when (target) {
+            StressTestTarget.FULL_SUITE -> totalTargetDurationMs
+            StressTestTarget.PROBE_IDLE_BASELINE -> PREFLIGHT.targetDurationMs + IDLE_BASELINE.targetDurationMs
+            StressTestTarget.PROBE_CAROUSEL -> PREFLIGHT.targetDurationMs + CONSOLE_CAROUSEL.targetDurationMs
+            StressTestTarget.PROBE_GAME_LISTS -> PREFLIGHT.targetDurationMs + GAME_LIST_ART_RAIL.targetDurationMs
+            StressTestTarget.PROBE_APP_DRAWER -> PREFLIGHT.targetDurationMs + APP_DRAWER.targetDurationMs
+            StressTestTarget.PROBE_SCREEN_2 -> PREFLIGHT.targetDurationMs + DUAL_SCREEN_COMPANION.targetDurationMs
+        }
     }
 }
 
@@ -81,6 +129,73 @@ enum class ResourceStatusRating(val label: String) {
     ELEVATED("HIGH"),
     CRITICAL("OVER")
 }
+
+data class CpuThreadUsage(
+    val tid: Int,
+    val threadName: String,
+    val cpuCorePercent: Float,
+    val cpuTimeMs: Float
+)
+
+data class NativeRamBreakdown(
+    val label: String = "",
+    val totalPssMb: Float = 0f,
+    val webViewChromiumMb: Float = 0f,
+    val gpuGrallocKgslMb: Float = 0f,
+    val skiaHwuiNativeHeapMb: Float = 0f,
+    val bitmapsAshmemMb: Float = 0f,
+    val artDexCodeMb: Float = 0f,
+    val sqliteRoomMb: Float = 0f,
+    val otherMb: Float = 0f,
+    val summaryJavaHeapMb: Float = 0f,
+    val summaryNativeHeapMb: Float = 0f,
+    val summaryGraphicsMb: Float = 0f,
+    val summaryCodeMb: Float = 0f,
+    val summaryPrivateOtherMb: Float = 0f,
+    val parsedFromSmaps: Boolean = false
+)
+
+data class ArtworkDecodeOffender(
+    val key: String,
+    val reason: String, // "SLOW", "OVERSIZED", "DUPLICATE"
+    val detail: String,
+    val decodeMs: Long = 0L,
+    val widthPx: Int = 0,
+    val heightPx: Int = 0
+)
+
+data class RecompositionHotspot(
+    val componentName: String,
+    val count: Long
+)
+
+data class PinpointCulprit(
+    val rank: Int,
+    val category: String, // "RAM", "GPU", "CPU", "UI", "ARTWORK", "SCREEN2"
+    val severity: String, // "HIGH", "WARN", "INFO"
+    val title: String,
+    val evidence: String,
+    val actionHint: String
+)
+
+data class CompanionWindowFrameStats(
+    val frames: Int = 0,
+    val avgFrameMs: Float = 0f,
+    val p95FrameMs: Float = 0f,
+    val maxFrameMs: Float = 0f,
+    val jankPercent: Float = 0f,
+    val avgGpuMs: Float = 0f
+)
+
+data class PhaseRunDiff(
+    val phase: StressPhaseId,
+    val fpsDelta: Float,
+    val jankDelta: Float,
+    val worstMsDelta: Float,
+    val cpuDelta: Float,
+    val gpuMsDelta: Float,
+    val ramDeltaMb: Float
+)
 
 data class StressResourceAudit(
     val avgCpuCorePercent: Float = 0f,
@@ -155,7 +270,16 @@ data class StressPhaseResult(
     val peakNativeHeapMb: Float = 0f,
     val peakCoilCacheMb: Float = 0f,
     val avgUiDrawMs: Float = 0f,
-    val avgRenderThreadMs: Float = 0f
+    val avgRenderThreadMs: Float = 0f,
+    val avgAnimMs: Float = 0f,
+    val avgLayoutMs: Float = 0f,
+    val avgDrawMs: Float = 0f,
+    val avgCmdIssueMs: Float = 0f,
+    val companionAvgFrameMs: Float = 0f,
+    val companionJankPercent: Float = 0f,
+    val companionWorstFrameMs: Float = 0f,
+    val topCpuThreads: List<CpuThreadUsage> = emptyList(),
+    val topRecompositions: List<RecompositionHotspot> = emptyList()
 )
 
 data class FullAppStressReport(
@@ -178,7 +302,22 @@ data class FullAppStressReport(
     val safetyBlocksTriggered: Int = 0,
     val phases: List<StressPhaseResult>,
     val issues: List<StressRecordedIssue> = emptyList(),
-    val resourceAudit: StressResourceAudit = StressResourceAudit()
+    val resourceAudit: StressResourceAudit = StressResourceAudit(),
+    val target: StressTestTarget = StressTestTarget.FULL_SUITE,
+    val runFolderPath: String = "",
+    val baselineContaminated: Boolean = false,
+    val baselineContaminationNote: String? = null,
+    val nativeRamPreflight: NativeRamBreakdown? = null,
+    val nativeRamPeak: NativeRamBreakdown? = null,
+    val nativeRamPostGc: NativeRamBreakdown? = null,
+    val sessionTopCpuThreads: List<CpuThreadUsage> = emptyList(),
+    val artworkOffenders: List<ArtworkDecodeOffender> = emptyList(),
+    val recompositionHotspots: List<RecompositionHotspot> = emptyList(),
+    val qualityInvariants: List<String> = emptyList(),
+    val culprits: List<PinpointCulprit> = emptyList(),
+    val totalArtworkDecodes: Int = 0,
+    val artworkDiskDecodes: Int = 0,
+    val artworkMemoryHits: Int = 0
 )
 
 data class StressRunDelta(
@@ -191,7 +330,8 @@ data class StressRunDelta(
     val issueCountDelta: Int,
     val peakCpuPercentDelta: Float = 0f,
     val avgGpuMsDelta: Float = 0f,
-    val peakGraphicsMbDelta: Float = 0f
+    val peakGraphicsMbDelta: Float = 0f,
+    val phaseDiffs: List<PhaseRunDiff> = emptyList()
 )
 
 enum class FullAppStressStatus {
@@ -203,6 +343,7 @@ enum class FullAppStressStatus {
 
 data class FullAppStressUiState(
     val status: FullAppStressStatus = FullAppStressStatus.IDLE,
+    val selectedTarget: StressTestTarget = StressTestTarget.FULL_SUITE,
     val currentPhase: StressPhaseId = StressPhaseId.PREFLIGHT,
     val currentActionLabel: String = "",
     val elapsedMs: Long = 0L,
@@ -230,8 +371,8 @@ data class FullAppStressUiState(
 }
 
 /**
- * Pure-Kotlin scoring, phase grading, CPU/GPU/RAM resource audit, delta comparison,
- * and formatting engine for the 45-Second Full-App & Resource Stress Test.
+ * Pure-Kotlin scoring, phase grading, CPU/GPU/RAM resource audit, 5-layer pinpoint culprit ranking,
+ * delta comparison, and formatting engine for the Surgical Stress Test & Pinpoint Profiler.
  */
 object FullAppStressScoring {
     const val HOLD_ABORT_DURATION_MS = 1_500L
@@ -267,6 +408,15 @@ object FullAppStressScoring {
         return (heldMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     }
 
+    /**
+     * Evaluates a single phase grade.
+     *
+     * When [baselineRamMb] already started at or above the device PSS warn ceiling (e.g. a
+     * prior WebView/Chromium session left 600+ MB resident before the test started), individual
+     * phases are judged by their own [ramDeltaMb] rather than failing every innocent phase for
+     * inherited pre-run PSS. Session-level [FullAppStressReport.baselineContaminated] flags
+     * the inherited PSS clearly instead.
+     */
     fun evaluatePhaseGrade(
         avgFps: Float,
         jankPercent: Float,
@@ -281,7 +431,8 @@ object FullAppStressScoring {
         peakGraphicsMb: Float = 0f,
         peakJavaHeapPercent: Float = 0f,
         peakRamMb: Float = 0f,
-        deviceTotalRamMb: Float = 0f
+        deviceTotalRamMb: Float = 0f,
+        baselineRamMb: Float = 0f
     ): StressPhaseGrade {
         if (skipped) return StressPhaseGrade.SKIPPED
         if (aborted) return StressPhaseGrade.ABORTED
@@ -292,6 +443,10 @@ object FullAppStressScoring {
         } else {
             0f to 0f
         }
+        val baselineAlreadyElevated = hasPssWindow && baselineRamMb > 0f && baselineRamMb >= pssWarnThreshold
+
+        val failAbsolutePss = hasPssWindow && !baselineAlreadyElevated && peakRamMb >= pssHighThreshold
+        val warnAbsolutePss = hasPssWindow && !baselineAlreadyElevated && peakRamMb >= pssWarnThreshold
 
         val hasFail = errorCount > 0 ||
             (avgFps > 0f && avgFps < FPS_FAIL_THRESHOLD) ||
@@ -302,7 +457,7 @@ object FullAppStressScoring {
             gpuBudgetPercent >= GPU_BUDGET_FAIL_PCT ||
             peakGraphicsMb >= GRAPHICS_MEM_FAIL_MB ||
             peakJavaHeapPercent >= JAVA_HEAP_FAIL_PCT ||
-            (hasPssWindow && peakRamMb >= pssHighThreshold)
+            failAbsolutePss
 
         if (hasFail) return StressPhaseGrade.FAIL
 
@@ -315,9 +470,18 @@ object FullAppStressScoring {
             gpuBudgetPercent >= GPU_BUDGET_WARN_PCT ||
             peakGraphicsMb >= GRAPHICS_MEM_WARN_MB ||
             peakJavaHeapPercent >= JAVA_HEAP_WARN_PCT ||
-            (hasPssWindow && peakRamMb >= pssWarnThreshold)
+            warnAbsolutePss
 
         return if (hasWarn) StressPhaseGrade.WARN else StressPhaseGrade.PASS
+    }
+
+    fun isBaselineRamContaminated(
+        baselineRamMb: Float,
+        deviceTotalRamMb: Float
+    ): Boolean {
+        if (baselineRamMb <= 0f || deviceTotalRamMb <= 0f) return false
+        val (pssWarnThreshold, _) = PerformanceThresholds.pssThresholdsForDevice(deviceTotalRamMb)
+        return baselineRamMb >= pssWarnThreshold
     }
 
     fun classifyPipelineBalance(
@@ -329,6 +493,234 @@ object FullAppStressScoring {
         avgUiDrawMs >= 7.5f && avgUiDrawMs > avgGpuMs * 1.45f -> "CPU UI-Bound"
         avgGpuMs >= 10.0f && avgGpuMs > avgUiDrawMs * 1.45f -> "GPU-Bound"
         else -> "Balanced"
+    }
+
+    fun findWorstEvaluatedPhase(phases: List<StressPhaseResult>): StressPhaseId? {
+        val candidates = phases.filter {
+            it.grade != StressPhaseGrade.SKIPPED &&
+                it.grade != StressPhaseGrade.ABORTED &&
+                it.phase != StressPhaseId.PREFLIGHT &&
+                it.phase != StressPhaseId.FINAL_GC_AND_LEAK_CHECK
+        }
+        if (candidates.isEmpty()) return null
+        return candidates.maxByOrNull { p ->
+            val gradeWeight = when (p.grade) {
+                StressPhaseGrade.FAIL -> 1_000f
+                StressPhaseGrade.WARN -> 300f
+                else -> 0f
+            }
+            gradeWeight + p.jankPercent * 8f + p.avgGpuMs * 10f + p.avgCpuPercent * 1.5f + p.worstFrameMs * 0.4f
+        }?.phase
+    }
+
+    /**
+     * Automatically ranks the top actionable root causes across all 5 pinpoint telemetry layers
+     * so both humans and AI tools see exact #1/#2/#3 culprits immediately.
+     */
+    fun buildPinpointCulprits(
+        phases: List<StressPhaseResult>,
+        audit: StressResourceAudit,
+        nativeRamPreflight: NativeRamBreakdown?,
+        nativeRamPeak: NativeRamBreakdown?,
+        sessionTopCpuThreads: List<CpuThreadUsage>,
+        artworkOffenders: List<ArtworkDecodeOffender>,
+        recompositionHotspots: List<RecompositionHotspot>,
+        baselineContaminated: Boolean
+    ): List<PinpointCulprit> {
+        data class Scored(val score: Float, val culprit: PinpointCulprit)
+        val found = mutableListOf<Scored>()
+        val evaluated = phases.filter {
+            it.grade != StressPhaseGrade.SKIPPED && it.grade != StressPhaseGrade.ABORTED
+        }
+
+        // 1. Native RAM subsystem attribution (WebView/Chromium vs GPU/Gralloc vs Skia/HWUI)
+        val ramMap = nativeRamPeak ?: nativeRamPreflight
+        if (ramMap != null && ramMap.webViewChromiumMb >= 90f) {
+            val high = ramMap.webViewChromiumMb >= 160f
+            found += Scored(
+                score = if (high) 98f else 74f,
+                culprit = PinpointCulprit(
+                    rank = 0,
+                    category = "RAM",
+                    severity = if (high) "HIGH" else "WARN",
+                    title = "WebView / Chromium Native Memory (${ramMap.webViewChromiumMb.roundToInt()} MB PSS)",
+                    evidence = "smaps shows ${ramMap.webViewChromiumMb.roundToInt()} MB in Chromium/WebView mappings out of ${ramMap.totalPssMb.roundToInt()} MB total PSS" +
+                        if (baselineContaminated) " (already resident before stress test started)." else ".",
+                    actionHint = "Enable 'Direct Videos Only (Low-RAM)' in LaunchBox Scraper Options or keep YouTube singleton lazy until idle preview triggers."
+                )
+            )
+        }
+        if (ramMap != null && ramMap.gpuGrallocKgslMb >= 140f) {
+            val high = ramMap.gpuGrallocKgslMb >= 220f
+            found += Scored(
+                score = if (high) 92f else 70f,
+                culprit = PinpointCulprit(
+                    rank = 0,
+                    category = "GPU",
+                    severity = if (high) "HIGH" else "WARN",
+                    title = "GPU / Gralloc Surface Memory (${ramMap.gpuGrallocKgslMb.roundToInt()} MB)",
+                    evidence = "Graphics/dmabuf/kgsl mappings peaked at ${ramMap.gpuGrallocKgslMb.roundToInt()} MB (MemoryInfo graphics=${audit.peakGraphicsMb.roundToInt()} MB).",
+                    actionHint = "Keep offscreen reflection layers bounded to center ±2 cards and avoid unnecessary GraphicsLayer allocations on off-center items."
+                )
+            )
+        }
+        if (ramMap != null && ramMap.skiaHwuiNativeHeapMb >= 140f) {
+            found += Scored(
+                score = 68f,
+                culprit = PinpointCulprit(
+                    rank = 0,
+                    category = "RAM",
+                    severity = "WARN",
+                    title = "Skia / HWUI Native Heap (${ramMap.skiaHwuiNativeHeapMb.roundToInt()} MB)",
+                    evidence = "Native heap/Skia/scudo allocations reached ${ramMap.skiaHwuiNativeHeapMb.roundToInt()} MB (peak native=${audit.peakNativeHeapMb.roundToInt()} MB).",
+                    actionHint = "Verify software bitmaps in 3D box textures are recycled on dispose and decoded with Scale.FIT bounds."
+                )
+            )
+        }
+
+        // 2. Idle baseline contamination (doing work when hands are off!)
+        val idlePhase = evaluated.firstOrNull { it.phase == StressPhaseId.IDLE_BASELINE }
+        if (idlePhase != null && (idlePhase.avgCpuPercent >= 25f || idlePhase.jankPercent >= 8f || idlePhase.avgGpuMs >= 8f)) {
+            val high = idlePhase.avgCpuPercent >= 50f || idlePhase.jankPercent >= 18f
+            val topThread = idlePhase.topCpuThreads.firstOrNull()
+            val threadNote = topThread?.let { " Top thread: '${it.threadName}' (${it.cpuCorePercent.roundToInt()}%)." } ?: ""
+            found += Scored(
+                score = if (high) 95f else 78f,
+                culprit = PinpointCulprit(
+                    rank = 0,
+                    category = "CPU",
+                    severity = if (high) "HIGH" else "WARN",
+                    title = "Idle Loop Overhead (CPU ${idlePhase.avgCpuPercent.roundToInt()}%, GPU ${fmt1(idlePhase.avgGpuMs)}ms)",
+                    evidence = "During hands-off idle, CPU averaged ${idlePhase.avgCpuPercent.roundToInt()}% with ${fmt1(idlePhase.jankPercent)}% jank.$threadNote",
+                    actionHint = "Throttle animated backdrop FPS or pause idle infinite transitions when no user input is active."
+                )
+            )
+        }
+
+        // 3. Worst jank / frame-stage bottleneck across active phases
+        val worstJankPhase = evaluated
+            .filter { it.jankPercent >= JANK_WARN_PERCENT || it.worstFrameMs >= WORST_FRAME_WARN_MS }
+            .maxByOrNull { it.jankPercent * 2f + it.worstFrameMs * 0.25f }
+        if (worstJankPhase != null) {
+            val stageLabel = when {
+                worstJankPhase.avgLayoutMs >= 3.5f && worstJankPhase.avgLayoutMs >= worstJankPhase.avgDrawMs ->
+                    "Layout/Measure (${fmt1(worstJankPhase.avgLayoutMs)}ms)"
+                worstJankPhase.avgDrawMs >= 4.0f && worstJankPhase.avgDrawMs >= worstJankPhase.avgGpuMs ->
+                    "Compose Draw (${fmt1(worstJankPhase.avgDrawMs)}ms)"
+                worstJankPhase.avgSyncUploadMs >= 2.5f ->
+                    "Texture Sync/Upload (${fmt1(worstJankPhase.avgSyncUploadMs)}ms)"
+                worstJankPhase.avgGpuMs >= GPU_FRAME_WARN_MS ->
+                    "GPU Execution (${fmt1(worstJankPhase.avgGpuMs)}ms)"
+                else -> "Frame Hitch (worst ${worstJankPhase.worstFrameMs.roundToInt()}ms)"
+            }
+            val high = worstJankPhase.jankPercent >= JANK_FAIL_PERCENT || worstJankPhase.worstFrameMs >= WORST_FRAME_FAIL_MS
+            found += Scored(
+                score = if (high) 94f else 76f,
+                culprit = PinpointCulprit(
+                    rank = 0,
+                    category = if (worstJankPhase.avgGpuMs >= GPU_FRAME_WARN_MS) "GPU" else "UI",
+                    severity = if (high) "HIGH" else "WARN",
+                    title = "${worstJankPhase.phase.shortLabel}: $stageLabel",
+                    evidence = "Jank ${fmt1(worstJankPhase.jankPercent)}%, worst ${worstJankPhase.worstFrameMs.roundToInt()}ms, " +
+                        "stages[anim=${fmt1(worstJankPhase.avgAnimMs)} lay=${fmt1(worstJankPhase.avgLayoutMs)} drw=${fmt1(worstJankPhase.avgDrawMs)} sync=${fmt1(worstJankPhase.avgSyncUploadMs)} cmd=${fmt1(worstJankPhase.avgCmdIssueMs)} gpu=${fmt1(worstJankPhase.avgGpuMs)}ms].",
+                    actionHint = when {
+                        worstJankPhase.avgLayoutMs >= 3.5f -> "Eliminate animated width/padding layout passes; translate overlays with graphicsLayer only."
+                        worstJankPhase.avgSyncUploadMs >= 2.5f -> "Prefer Hardware Bitmaps and unified Coil Scale.FIT decode sizes across Screen 1 & Screen 2."
+                        worstJankPhase.avgGpuMs >= GPU_FRAME_WARN_MS -> "Reduce per-frame AGSL shader passes, offscreen FBO re-records, or full-screen overdraw."
+                        else -> "Inspect top CPU threads and recomposition counts in ${worstJankPhase.phase.shortLabel}."
+                    }
+                )
+            )
+        }
+
+        // 4. Screen 2 companion jank / GPU contention
+        val worstScreen2Phase = evaluated
+            .filter { it.companionJankPercent >= JANK_WARN_PERCENT || it.companionWorstFrameMs >= WORST_FRAME_WARN_MS }
+            .maxByOrNull { it.companionJankPercent + it.companionWorstFrameMs * 0.15f }
+        if (worstScreen2Phase != null) {
+            found += Scored(
+                score = 82f,
+                culprit = PinpointCulprit(
+                    rank = 0,
+                    category = "SCREEN2",
+                    severity = if (worstScreen2Phase.companionJankPercent >= JANK_FAIL_PERCENT) "HIGH" else "WARN",
+                    title = "Screen 2 Frame Contention in ${worstScreen2Phase.phase.shortLabel}",
+                    evidence = "Companion window avg ${fmt1(worstScreen2Phase.companionAvgFrameMs)}ms, worst ${worstScreen2Phase.companionWorstFrameMs.roundToInt()}ms, jank ${fmt1(worstScreen2Phase.companionJankPercent)}%.",
+                    actionHint = "Pause Screen 2 ambient backdrop motion during Screen 1 fast scrolls and share Coil memory cache size buckets."
+                )
+            )
+        }
+
+        // 5. Artwork decode offenders (oversized / duplicate multi-size / slow disk decodes)
+        val oversized = artworkOffenders.filter { it.reason == "OVERSIZED" }
+        val duplicates = artworkOffenders.filter { it.reason == "DUPLICATE" }
+        val slow = artworkOffenders.filter { it.reason == "SLOW" }
+        if (oversized.isNotEmpty() || duplicates.isNotEmpty() || slow.size >= 3) {
+            val high = oversized.size >= 2 || duplicates.size >= 3
+            val sample = (oversized.firstOrNull() ?: duplicates.firstOrNull() ?: slow.first())
+            found += Scored(
+                score = if (high) 85f else 66f,
+                culprit = PinpointCulprit(
+                    rank = 0,
+                    category = "ARTWORK",
+                    severity = if (high) "HIGH" else "WARN",
+                    title = "Artwork Decode Waste (${oversized.size} oversized, ${duplicates.size} dup-size, ${slow.size} slow)",
+                    evidence = "Top offender: ${sample.key} — ${sample.detail}.",
+                    actionHint = "Enforce Scale.FIT and unify Coil width/height keys between prefetch, carousel, grid, and Screen 2."
+                )
+            )
+        }
+
+        // 6. Recomposition storm hotspot
+        val topRecomp = recompositionHotspots.firstOrNull()
+        if (topRecomp != null && topRecomp.count >= 180L) {
+            val high = topRecomp.count >= 450L
+            found += Scored(
+                score = if (high) 84f else 64f,
+                culprit = PinpointCulprit(
+                    rank = 0,
+                    category = "UI",
+                    severity = if (high) "HIGH" else "WARN",
+                    title = "Recomposition Hotspot: ${topRecomp.componentName} (${topRecomp.count}x)",
+                    evidence = "${topRecomp.componentName} recomposed ${topRecomp.count} times during the run.",
+                    actionHint = "Defer high-frequency scroll/animation state reads to graphicsLayer/drawBehind lambdas and stabilize state inputs."
+                )
+            )
+        }
+
+        // 7. Top runaway CPU thread
+        val topThread = sessionTopCpuThreads.firstOrNull()
+        if (topThread != null && topThread.cpuCorePercent >= 45f) {
+            found += Scored(
+                score = if (topThread.cpuCorePercent >= 75f) 86f else 62f,
+                culprit = PinpointCulprit(
+                    rank = 0,
+                    category = "CPU",
+                    severity = if (topThread.cpuCorePercent >= 75f) "HIGH" else "WARN",
+                    title = "Heavy CPU Thread: ${topThread.threadName} (${topThread.cpuCorePercent.roundToInt()}% 1-core)",
+                    evidence = "Thread '${topThread.threadName}' (tid=${topThread.tid}) consumed ${topThread.cpuTimeMs.roundToInt()}ms CPU time.",
+                    actionHint = "Profile work running on '${topThread.threadName}' (RenderThread = GPU/shader commands, main = Compose layout/draw, pool = decode/DB)."
+                )
+            )
+        }
+
+        if (found.isEmpty()) {
+            return listOf(
+                PinpointCulprit(
+                    rank = 1,
+                    category = "OK",
+                    severity = "INFO",
+                    title = "No Major Bottlenecks Detected",
+                    evidence = "All 5 pinpoint layers (Frame Stages, Threads, Native RAM, Artwork Decodes, Recompositions) stayed within healthy budgets.",
+                    actionHint = "Zero visual quality compromises required — keep current configuration."
+                )
+            )
+        }
+
+        return found
+            .sortedByDescending { it.score }
+            .take(5)
+            .mapIndexed { idx, item -> item.culprit.copy(rank = idx + 1) }
     }
 
     fun buildResourceAudit(
@@ -498,7 +890,7 @@ object FullAppStressScoring {
             val phaseTag = heaviestRamPhase?.shortLabel ?: "Library"
             hints += String.format(
                 Locale.US,
-                "Total RAM PSS high (peak %.0f MB vs %.0f MB ceiling in %s): tighten bitmap decode bounds or evict unused caches.",
+                "Total RAM PSS high (peak %.0f MB vs %.0f MB ceiling in %s): inspect Native RAM map (WebView/GPU/Skia).",
                 peakRamMb,
                 pssWarnThreshold,
                 phaseTag
@@ -607,6 +999,21 @@ object FullAppStressScoring {
         previous: FullAppStressReport?
     ): StressRunDelta? {
         if (previous == null) return null
+        val prevByPhase = previous.phases.associateBy { it.phase }
+        val phaseDiffs = current.phases.mapNotNull { cur ->
+            if (cur.grade == StressPhaseGrade.SKIPPED || cur.grade == StressPhaseGrade.ABORTED) return@mapNotNull null
+            val prev = prevByPhase[cur.phase] ?: return@mapNotNull null
+            if (prev.grade == StressPhaseGrade.SKIPPED || prev.grade == StressPhaseGrade.ABORTED) return@mapNotNull null
+            PhaseRunDiff(
+                phase = cur.phase,
+                fpsDelta = cur.avgFps - prev.avgFps,
+                jankDelta = cur.jankPercent - prev.jankPercent,
+                worstMsDelta = cur.worstFrameMs - prev.worstFrameMs,
+                cpuDelta = cur.avgCpuPercent - prev.avgCpuPercent,
+                gpuMsDelta = cur.avgGpuMs - prev.avgGpuMs,
+                ramDeltaMb = cur.peakRamMb - prev.peakRamMb
+            )
+        }
         return StressRunDelta(
             previousTimestamp = previous.formattedTimestamp,
             scoreDelta = current.overallScore - previous.overallScore,
@@ -617,9 +1024,174 @@ object FullAppStressScoring {
             issueCountDelta = current.issues.size - previous.issues.size,
             peakCpuPercentDelta = current.resourceAudit.peakCpuCorePercent - previous.resourceAudit.peakCpuCorePercent,
             avgGpuMsDelta = current.resourceAudit.avgGpuMs - previous.resourceAudit.avgGpuMs,
-            peakGraphicsMbDelta = current.resourceAudit.peakGraphicsMb - previous.resourceAudit.peakGraphicsMb
+            peakGraphicsMbDelta = current.resourceAudit.peakGraphicsMb - previous.resourceAudit.peakGraphicsMb,
+            phaseDiffs = phaseDiffs
         )
     }
+
+    /**
+     * Produces the compact, scannable, single-file `stress_pinpoint_report.txt` saved inside
+     * each dated/timed stress run folder so both humans and AI assistants can diagnose root
+     * causes in seconds without opening 5 separate files.
+     */
+    fun formatPinpointReport(
+        report: FullAppStressReport,
+        delta: StressRunDelta?
+    ): String = buildString {
+        val audit = report.resourceAudit
+        appendLine("========================================================================")
+        appendLine("ArcDS SURGICAL PINPOINT STRESS REPORT (${report.formattedTimestamp})")
+        appendLine("========================================================================")
+        appendLine("Target: ${report.target.displayLabel} | Grade: ${report.letterGrade} (${report.overallScore}/100) | Duration: ${formatCountdown(report.totalDurationMs)} | DualScreen: ${report.isDualScreenDevice}")
+        if (report.runFolderPath.isNotBlank()) {
+            appendLine("Run Folder: ${report.runFolderPath}")
+        }
+        appendLine("Summary: avgFPS=${fmt1(report.avgFps)} | jank=${fmt1(report.avgJankPercent)}% | worst=${report.worstFrameMs.roundToInt()}ms | CPU=${audit.avgCpuCorePercent.roundToInt()}% (pk ${audit.peakCpuCorePercent.roundToInt()}%) | GPU=${fmt1(audit.avgGpuMs)}ms (pk ${fmt1(audit.peakGpuMs)}ms) | RAM=${report.baselineRamMb.roundToInt()}->${report.peakRamMb.roundToInt()}->${report.finalRamMb.roundToInt()} MB")
+        if (report.baselineContaminated) {
+            appendLine("BASELINE CONTAMINATION WARNING: ${report.baselineContaminationNote ?: "Pre-run RAM already exceeded device PSS warn threshold; phase grades judged on phase RAM delta."}")
+        }
+        if (report.qualityInvariants.isNotEmpty()) {
+            appendLine("Quality Invariants Active: ${report.qualityInvariants.joinToString(" | ")}")
+        }
+        appendLine()
+
+        appendLine("--- #1-#5 RANKED PINPOINT CULPRITS ---")
+        if (report.culprits.isEmpty()) {
+            appendLine("  (none)")
+        } else {
+            report.culprits.forEach { c ->
+                appendLine("  #${c.rank} [${c.severity}/${c.category}] ${c.title}")
+                appendLine("      Evidence: ${c.evidence}")
+                appendLine("      Fix Hint: ${c.actionHint}")
+            }
+        }
+        appendLine()
+
+        appendLine("--- NATIVE RAM SUBSYSTEM MAP (PSS MB) ---")
+        val ramSnapshots = listOfNotNull(report.nativeRamPreflight, report.nativeRamPeak, report.nativeRamPostGc)
+        if (ramSnapshots.isEmpty()) {
+            appendLine("  (no smaps/MemoryInfo snapshot captured)")
+        } else {
+            ramSnapshots.forEach { snap ->
+                val src = if (snap.parsedFromSmaps) "smaps" else "meminfo"
+                appendLine(
+                    "  %-10s [%s] total=%4.0fMB | WebView=%4.0fMB | GPU/Gralloc=%4.0fMB | Skia/Native=%4.0fMB | Bitmaps=%4.0fMB | ART/DEX=%4.0fMB | SQLite=%3.0fMB | Other=%4.0fMB".format(
+                        Locale.US,
+                        snap.label.ifBlank { "Snap" },
+                        src,
+                        snap.totalPssMb,
+                        snap.webViewChromiumMb,
+                        snap.gpuGrallocKgslMb,
+                        snap.skiaHwuiNativeHeapMb,
+                        snap.bitmapsAshmemMb,
+                        snap.artDexCodeMb,
+                        snap.sqliteRoomMb,
+                        snap.otherMb
+                    )
+                )
+            }
+        }
+        appendLine()
+
+        appendLine("--- TOP CPU THREADS (SESSION) ---")
+        if (report.sessionTopCpuThreads.isEmpty()) {
+            appendLine("  (no per-thread /proc/self/task deltas captured)")
+        } else {
+            report.sessionTopCpuThreads.forEachIndexed { idx, t ->
+                appendLine(
+                    "  %d. %-24s tid=%-6d cpu=%5.1f%% (1-core)  time=%6.0fms".format(
+                        Locale.US,
+                        idx + 1,
+                        t.threadName.take(24),
+                        t.tid,
+                        t.cpuCorePercent,
+                        t.cpuTimeMs
+                    )
+                )
+            }
+        }
+        appendLine()
+
+        appendLine("--- ARTWORK DECODE AUDIT ---")
+        appendLine("  Total=${report.totalArtworkDecodes} | MemHits=${report.artworkMemoryHits} | Disk/Net=${report.artworkDiskDecodes} | Offenders=${report.artworkOffenders.size}")
+        report.artworkOffenders.take(10).forEach { off ->
+            appendLine("  [${off.reason}] ${off.key} -> ${off.detail}")
+        }
+        appendLine()
+
+        appendLine("--- TOP COMPOSE RECOMPOSITIONS ---")
+        if (report.recompositionHotspots.isEmpty()) {
+            appendLine("  (no recomposition counts recorded)")
+        } else {
+            report.recompositionHotspots.forEach { r ->
+                appendLine("  %-30s : %d".format(Locale.US, r.componentName, r.count))
+            }
+        }
+        appendLine()
+
+        appendLine("--- PER-PHASE STAGE BREAKDOWN (SCREEN 1 + SCREEN 2) ---")
+        report.phases.forEach { p ->
+            val s2 = if (p.companionAvgFrameMs > 0f || p.companionJankPercent > 0f) {
+                " | S2[avg=${fmt1(p.companionAvgFrameMs)}ms jank=${fmt1(p.companionJankPercent)}% worst=${p.companionWorstFrameMs.roundToInt()}ms]"
+            } else {
+                ""
+            }
+            val topThr = p.topCpuThreads.firstOrNull()?.let { " | topThr=${it.threadName}(${it.cpuCorePercent.roundToInt()}%)" } ?: ""
+            appendLine(
+                "  [%4s] %2d.%-10s fps=%4.1f jank=%4.1f%% worst=%4dms cpu=%3d/%3d%% ram=%4dMB(%+dMB) | stages[anim=%3.1f lay=%3.1f drw=%3.1f sync=%3.1f cmd=%3.1f gpu=%4.1fms]%s%s".format(
+                    Locale.US,
+                    p.grade.label,
+                    p.phase.stepNumber,
+                    p.phase.shortLabel,
+                    p.avgFps,
+                    p.jankPercent,
+                    p.worstFrameMs.roundToInt(),
+                    p.avgCpuPercent.roundToInt(),
+                    p.peakCpuPercent.roundToInt(),
+                    p.peakRamMb.roundToInt(),
+                    p.ramDeltaMb.roundToInt(),
+                    p.avgAnimMs,
+                    p.avgLayoutMs,
+                    p.avgDrawMs,
+                    p.avgSyncUploadMs,
+                    p.avgCmdIssueMs,
+                    p.avgGpuMs,
+                    s2,
+                    topThr
+                )
+            )
+        }
+        if (delta != null) {
+            appendLine()
+            appendLine("--- BEFORE / AFTER DIFF VS PREVIOUS RUN (${delta.previousTimestamp}) ---")
+            appendLine(
+                "  Overall: score=${if (delta.scoreDelta >= 0) "+" else ""}${delta.scoreDelta} fps=${formatSignedDelta(delta.avgFpsDelta, "")} jank=${formatSignedDelta(delta.jankPercentDelta, "%")} worst=${formatSignedDelta(delta.worstFrameMsDelta, "ms", 0)} cpuPk=${formatSignedDelta(delta.peakCpuPercentDelta, "%", 0)} gpuAvg=${formatSignedDelta(delta.avgGpuMsDelta, "ms")} ramPk=${formatSignedDelta(delta.peakRamMbDelta, "MB", 0)}"
+            )
+            delta.phaseDiffs.forEach { d ->
+                appendLine(
+                    "  %-12s fps=%s jank=%s worst=%s cpu=%s gpu=%s ram=%s".format(
+                        Locale.US,
+                        d.phase.shortLabel,
+                        formatSignedDelta(d.fpsDelta, ""),
+                        formatSignedDelta(d.jankDelta, "%"),
+                        formatSignedDelta(d.worstMsDelta, "ms", 0),
+                        formatSignedDelta(d.cpuDelta, "%", 0),
+                        formatSignedDelta(d.gpuMsDelta, "ms"),
+                        formatSignedDelta(d.ramDeltaMb, "MB", 0)
+                    )
+                )
+            }
+        }
+        if (report.issues.isNotEmpty()) {
+            appendLine()
+            appendLine("--- RECORDED ISSUES (${report.issues.size}) ---")
+            report.issues.forEach { issue ->
+                appendLine("  [${issue.severity}] ${issue.phase.shortLabel}: ${issue.summary}")
+            }
+        }
+    }.trimEnd()
+
+    private fun fmt1(v: Float): String = String.format(Locale.US, "%.1f", v)
 
     fun formatCountdown(remainingMs: Long): String {
         val totalSeconds = (remainingMs.coerceAtLeast(0L) + 999L) / 1000L

@@ -265,7 +265,7 @@ fun CompanionScreen(
                         backgroundMotion = backgroundMotion,
                         pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER || leftPagesMenuState.isPresenting,
                         backdropBrightnessPercent = companionBackdropBrightness,
-                        maxFpsOverride = 20,
+                        maxFpsOverride = 10,
                         modifier = Modifier.fillMaxSize()
                     )
                     CompanionActiveGameSurface(
@@ -287,7 +287,7 @@ fun CompanionScreen(
                     backgroundMotion = backgroundMotion,
                     pauseAnimation = uiState.reduceMotion || uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER || leftPagesMenuState.isPresenting,
                     backdropBrightnessPercent = companionBackdropBrightness,
-                    maxFpsOverride = 20,
+                    maxFpsOverride = 10,
                     modifier = Modifier.fillMaxSize()
                 )
                 CompanionBrowsingSurface(

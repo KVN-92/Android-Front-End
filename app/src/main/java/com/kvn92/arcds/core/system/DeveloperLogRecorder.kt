@@ -74,6 +74,12 @@ class DeveloperLogRecorder(
     @Volatile
     private var cachedExternalLogsDisplayPath: String? = null
 
+    @Volatile
+    private var deferredDiskFlush: Boolean = false
+
+    @Volatile
+    private var deferredFlushDirty: Boolean = false
+
     private val _entries = MutableStateFlow<List<DeveloperLogEntry>>(emptyList())
     val entries: StateFlow<List<DeveloperLogEntry>> = _entries.asStateFlow()
 
@@ -281,6 +287,44 @@ class DeveloperLogRecorder(
         }
     }
 
+    fun setDeferredDiskFlush(enabled: Boolean) {
+        deferredDiskFlush = enabled
+        if (!enabled && deferredFlushDirty) {
+            deferredFlushDirty = false
+            val snapshot = synchronized(lock) { _entries.value }
+            writerScope.launch {
+                persistJsonSync(snapshot)
+                writePublicLogSync(snapshot)
+            }
+        }
+    }
+
+    suspend fun exportFullDiagnosticBundleToFile(
+        targetFile: File,
+        displayDir: String,
+        activeFlagsSummary: String,
+        preferencesSummary: String,
+        breadcrumbs: List<DeveloperBreadcrumb>,
+        performanceSnapshot: PerformanceTelemetrySnapshot
+    ): Result<String> = withContext(ioDispatcher) {
+        runCatching {
+            val snapshot = synchronized(lock) { _entries.value }
+            targetFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            val bundleText = DeveloperLogFormatter.formatFullDiagnosticBundle(
+                appVersion = appVersionLabel,
+                deviceInfo = deviceLabel,
+                logPathDisplay = displayDir,
+                activeFlagsSummary = activeFlagsSummary,
+                preferencesSummary = preferencesSummary,
+                breadcrumbs = breadcrumbs,
+                performanceSnapshot = performanceSnapshot,
+                entries = snapshot
+            )
+            targetFile.writeText(bundleText, Charsets.UTF_8)
+            "$displayDir/${targetFile.name}"
+        }
+    }
+
     suspend fun exportFullDiagnosticBundle(
         activeFlagsSummary: String,
         preferencesSummary: String,
@@ -403,9 +447,13 @@ class DeveloperLogRecorder(
             list
         }
 
-        writerScope.launch {
-            persistJsonSync(updated)
-            writePublicLogSync(updated)
+        if (deferredDiskFlush) {
+            deferredFlushDirty = true
+        } else {
+            writerScope.launch {
+                persistJsonSync(updated)
+                writePublicLogSync(updated)
+            }
         }
     }
 

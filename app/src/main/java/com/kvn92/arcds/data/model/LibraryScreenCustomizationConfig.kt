@@ -26,7 +26,8 @@ enum class LibraryViewEngine(
     CAROUSEL_3D("3D Carousel", "3D Carousel", "3D CoverFlow cards with tilt, depth, and physics"),
     GRID("Grid", "Grid", "Multi-column cover-art grid with 2D controller navigation"),
     LIST("List", "List", "Clean vertical rows with optional thumbnails and banners"),
-    COVER_STRIP("Cover Strip", "Strip", "Single-row horizontal poster showcase");
+    COVER_STRIP("Cover Strip", "Strip", "Single-row horizontal poster showcase"),
+    BOOKSHELF("Bookshelf", "Bookshelf", "Alphabetical collector shelves with 3D pull-out game boxes");
 
     companion object {
         fun fromStored(raw: String?): LibraryViewEngine =
@@ -35,31 +36,44 @@ enum class LibraryViewEngine(
 }
 
 /**
- * Simplified 3-view presentation mode shared by Console Menu and Game Library (local & RomM).
+ * Presentation mode shared by Console Menu (Carousel/Grid/List) and Game Library
+ * (Carousel/Grid/List/Bookshelf).
  */
 enum class LibraryViewMode(val label: String) {
     CAROUSEL("Carousel"),
     GRID("Grid"),
-    LIST("List");
+    LIST("List"),
+    BOOKSHELF("Bookshelf");
 
     fun toViewEngine(): LibraryViewEngine = when (this) {
         CAROUSEL -> LibraryViewEngine.CAROUSEL_3D
         GRID -> LibraryViewEngine.GRID
         LIST -> LibraryViewEngine.LIST
+        BOOKSHELF -> LibraryViewEngine.BOOKSHELF
     }
 
+    fun coerceForConsoles(): LibraryViewMode = if (this == BOOKSHELF) CAROUSEL else this
+
     companion object {
+        val consoleEntries: List<LibraryViewMode> = listOf(CAROUSEL, GRID, LIST)
+        val gameEntries: List<LibraryViewMode> = listOf(CAROUSEL, GRID, LIST, BOOKSHELF)
+
         fun fromStored(raw: String?, default: LibraryViewMode = CAROUSEL): LibraryViewMode = when (raw) {
             "CAROUSEL", "CAROUSEL_3D", "COVER_STRIP" -> CAROUSEL
             "GRID" -> GRID
             "LIST" -> LIST
+            "BOOKSHELF" -> BOOKSHELF
             else -> default
         }
+
+        fun fromStoredForConsoles(raw: String?, default: LibraryViewMode = CAROUSEL): LibraryViewMode =
+            fromStored(raw, default).coerceForConsoles()
     }
 }
 
 /**
- * Adaptive exact-fit viewport densities for Grid (Large..Small) and List (Large..Medium + 3D Cylinder).
+ * Adaptive exact-fit viewport densities for Grid (Large..Small), List (Large..Medium + 3D Cylinder),
+ * and Bookshelf (Large = 2 shelves, Medium = 3 shelves, Small = 4 shelves).
  */
 enum class LibraryDisplayDensity(
     val label: String,
@@ -67,12 +81,13 @@ enum class LibraryDisplayDensity(
     val dualGridRows: Int,
     val singleGridColumns: Int,
     val singleGridRows: Int,
-    val listVisibleRows: Int
+    val listVisibleRows: Int,
+    val bookshelfVisibleShelves: Int = 3
 ) {
-    LARGE("Large", 4, 2, 2, 3, 6),
-    MEDIUM("Medium", 5, 3, 3, 3, 8),
-    SMALL("Small", 6, 3, 3, 4, 8),
-    CYLINDER("Cylinder", 5, 3, 3, 3, 7);
+    LARGE("Large", 4, 2, 2, 3, 6, 2),
+    MEDIUM("Medium", 5, 3, 3, 3, 8, 3),
+    SMALL("Small", 6, 3, 3, 4, 8, 4),
+    CYLINDER("Cylinder", 5, 3, 3, 3, 7, 3);
 
     fun gridColumns(isSingleScreen: Boolean): Int =
         if (isSingleScreen) singleGridColumns else dualGridColumns
@@ -84,9 +99,12 @@ enum class LibraryDisplayDensity(
 
     fun coerceForList(): LibraryDisplayDensity = if (this in listEntries) this else MEDIUM
 
+    fun coerceForBookshelf(): LibraryDisplayDensity = if (this in bookshelfEntries) this else MEDIUM
+
     companion object {
         val gridEntries: List<LibraryDisplayDensity> = listOf(LARGE, MEDIUM, SMALL)
         val listEntries: List<LibraryDisplayDensity> = listOf(LARGE, MEDIUM, CYLINDER)
+        val bookshelfEntries: List<LibraryDisplayDensity> = listOf(LARGE, MEDIUM, SMALL)
 
         fun fromStored(raw: String?): LibraryDisplayDensity = when (raw) {
             "XSMALL" -> SMALL
@@ -104,6 +122,12 @@ enum class LibraryDisplayDensity(
             "SMALL", "XSMALL" -> MEDIUM
             "CYLINDER" -> CYLINDER
             else -> listEntries.firstOrNull { it.name == raw } ?: MEDIUM
+        }
+
+        fun fromStoredForBookshelf(raw: String?): LibraryDisplayDensity = when (raw) {
+            "XSMALL" -> SMALL
+            "CYLINDER" -> MEDIUM
+            else -> bookshelfEntries.firstOrNull { it.name == raw } ?: MEDIUM
         }
     }
 }
@@ -455,6 +479,7 @@ enum class QuickFolderViewPreset(
             LibraryViewEngine.COVER_STRIP -> COVER_STRIP
             LibraryViewEngine.GRID -> if (config.metadataPlacement.hasSidePane) SPLIT_GRID else FULL_GRID
             LibraryViewEngine.LIST -> if (config.metadataPlacement.hasSidePane) SPLIT_LIST else FULL_LIST
+            LibraryViewEngine.BOOKSHELF -> FULL_LIST
         }
     }
 }
@@ -612,6 +637,7 @@ data class LibraryScreenCustomizationConfig(
     val listRowDensity: ListRowDensity = ListRowDensity.COMFORTABLE,
     val gridDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
     val listDisplayDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
+    val bookshelfDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
     val tileArtSource: TileArtSource = TileArtSource.PRIMARY_ART,
     val boxArtFitMode: BoxArtFitMode = BoxArtFitMode.FILL_CROP,
     val missingArtFallback: MissingArtFallbackStyle = MissingArtFallbackStyle.JEWEL_PLATE,
@@ -787,6 +813,7 @@ data class LibraryScreenCustomizationConfig(
             "$mode • ${listRowStyle.label}"
         }
         LibraryViewEngine.COVER_STRIP -> "Cover Strip • ${boxArtAspect.label}"
+        LibraryViewEngine.BOOKSHELF -> "Bookshelf • ${bookshelfDensity.coerceForBookshelf().bookshelfVisibleShelves} Shelves"
     }
 
     fun shortSummary(): String = summaryBadge()
@@ -814,6 +841,7 @@ data class LibraryScreenCustomizationConfig(
             append("\"listRowDensity\":\""); append(c.listRowDensity.name); append("\",")
             append("\"gridDensity\":\""); append(c.gridDensity.name); append("\",")
             append("\"listDisplayDensity\":\""); append(c.listDisplayDensity.name); append("\",")
+            append("\"bookshelfDensity\":\""); append(c.bookshelfDensity.coerceForBookshelf().name); append("\",")
             append("\"tileArtSource\":\""); append(c.tileArtSource.name); append("\",")
             append("\"boxArtFitMode\":\""); append(c.boxArtFitMode.name); append("\",")
             append("\"missingArtFallback\":\""); append(c.missingArtFallback.name); append("\",")
@@ -1018,19 +1046,32 @@ data class LibraryScreenCustomizationConfig(
             viewMode: LibraryViewMode,
             gridDensity: LibraryDisplayDensity,
             listDensity: LibraryDisplayDensity,
-            consoleSortOrder: ConsoleSortOrder = ConsoleSortOrder.ALPHABETICAL
+            consoleSortOrder: ConsoleSortOrder = ConsoleSortOrder.ALPHABETICAL,
+            bookshelfDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM
         ): LibraryScreenCustomizationConfig {
             val base = defaultFor(scope, isSingleScreen)
+            val effectiveViewMode = if (scope == LibraryScreenScope.CONSOLE_SCREEN) {
+                viewMode.coerceForConsoles()
+            } else {
+                viewMode
+            }
             val safeGridDensity = gridDensity.coerceForGrid()
             val safeListDensity = listDensity.coerceForList()
+            val safeBookshelfDensity = bookshelfDensity.coerceForBookshelf()
+            val metadataPlacement = when {
+                effectiveViewMode == LibraryViewMode.BOOKSHELF -> MetadataPlacement.OFF
+                isSingleScreen -> MetadataPlacement.SIDE_SPLIT
+                else -> MetadataPlacement.OFF
+            }
             return base.copy(
-                viewEngine = viewMode.toViewEngine(),
+                viewEngine = effectiveViewMode.toViewEngine(),
                 consoleSortOrder = consoleSortOrder,
-                metadataPlacement = if (isSingleScreen) MetadataPlacement.SIDE_SPLIT else MetadataPlacement.OFF,
+                metadataPlacement = metadataPlacement,
                 metadataPaneSide = if (scope == LibraryScreenScope.CONSOLE_SCREEN) MetadataPaneSide.RIGHT else MetadataPaneSide.LEFT,
                 splitLeftPaneWeight = 0.50f,
                 gridDensity = safeGridDensity,
                 listDisplayDensity = safeListDensity,
+                bookshelfDensity = safeBookshelfDensity,
                 gridColumns = safeGridDensity.gridColumns(isSingleScreen),
                 showFolderHeaderBar = false,
                 showRecentlyPlayedShelf = false,
@@ -1240,6 +1281,7 @@ data class LibraryScreenCustomizationConfig(
                 listRowDensity = values["listRowDensity"]?.let { ListRowDensity.fromStored(it) } ?: fallback.listRowDensity,
                 gridDensity = values["gridDensity"]?.let { LibraryDisplayDensity.fromStoredForGrid(it) } ?: fallback.gridDensity,
                 listDisplayDensity = values["listDisplayDensity"]?.let { LibraryDisplayDensity.fromStoredForList(it) } ?: fallback.listDisplayDensity,
+                bookshelfDensity = values["bookshelfDensity"]?.let { LibraryDisplayDensity.fromStoredForBookshelf(it) } ?: fallback.bookshelfDensity,
                 tileArtSource = values["tileArtSource"]?.let { TileArtSource.fromStored(it) } ?: fallback.tileArtSource,
                 boxArtFitMode = values["boxArtFitMode"]?.let { BoxArtFitMode.fromStored(it) } ?: fallback.boxArtFitMode,
                 missingArtFallback = values["missingArtFallback"]?.let { MissingArtFallbackStyle.fromStored(it) }

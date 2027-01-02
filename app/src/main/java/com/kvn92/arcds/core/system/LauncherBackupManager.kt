@@ -107,6 +107,7 @@ data class BackupPreferencesSnapshot(
     val gamesViewMode: String? = null,
     val gamesGridDensity: String? = null,
     val gamesListDensity: String? = null,
+    val gamesBookshelfDensity: String? = null,
     val launchBoxScraperConfigJson: String? = null
 )
 
@@ -268,6 +269,7 @@ object LauncherBackupCodec {
                 "gamesViewMode" to payload.preferences.gamesViewMode,
                 "gamesGridDensity" to payload.preferences.gamesGridDensity,
                 "gamesListDensity" to payload.preferences.gamesListDensity,
+                "gamesBookshelfDensity" to payload.preferences.gamesBookshelfDensity,
                 "launchBoxScraperConfigJson" to payload.preferences.launchBoxScraperConfigJson
             ),
             "emulatorDefaults" to payload.emulatorDefaults,
@@ -417,6 +419,7 @@ object LauncherBackupCodec {
             gamesViewMode = prefsObj.str("gamesViewMode"),
             gamesGridDensity = prefsObj.str("gamesGridDensity"),
             gamesListDensity = prefsObj.str("gamesListDensity"),
+            gamesBookshelfDensity = prefsObj.str("gamesBookshelfDensity"),
             launchBoxScraperConfigJson = prefsObj.str("launchBoxScraperConfigJson")
         )
 
@@ -714,6 +717,10 @@ class LauncherBackupManager(
                     payload.preferences.gamesListDensity?.let { LibraryDisplayDensity.fromStoredForList(it) }
                         ?: existingPrefs.gamesListDensity
                 )
+                preferencesDataSource.setGamesBookshelfDensity(
+                    payload.preferences.gamesBookshelfDensity?.let { LibraryDisplayDensity.fromStoredForBookshelf(it) }
+                        ?: existingPrefs.gamesBookshelfDensity
+                )
                 preferencesDataSource.setUiSoundPack(restoredSound)
                 preferencesDataSource.setUiSfxVolume(payload.preferences.uiSfxVolume)
                 preferencesDataSource.setAmbientBgmEnabled(payload.preferences.ambientBgmEnabled)
@@ -1010,6 +1017,7 @@ class LauncherBackupManager(
                 gamesViewMode = prefs.gamesViewMode.name,
                 gamesGridDensity = prefs.gamesGridDensity.name,
                 gamesListDensity = prefs.gamesListDensity.name,
+                gamesBookshelfDensity = prefs.gamesBookshelfDensity.name,
                 launchBoxScraperConfigJson = prefs.launchBoxScraperConfig.toJson()
             ),
             emulatorDefaults = emulatorDefaults,

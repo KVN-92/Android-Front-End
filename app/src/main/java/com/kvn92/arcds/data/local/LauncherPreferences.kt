@@ -116,6 +116,7 @@ data class LauncherPreferences(
     val gamesViewMode: LibraryViewMode = LibraryViewMode.LIST,
     val gamesGridDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
     val gamesListDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
+    val gamesBookshelfDensity: LibraryDisplayDensity = LibraryDisplayDensity.MEDIUM,
     val uiSoundPack: UiSoundPack = UiSoundPack.OBSIDIAN_TACTILE,
     val uiSfxEnabled: Boolean = true,
     val uiSfxVolume: Float = 0.80f,
@@ -378,6 +379,7 @@ class LauncherPreferencesDataSource(context: Context) {
         val GAMES_VIEW_MODE = stringPreferencesKey("games_view_mode")
         val GAMES_GRID_DENSITY = stringPreferencesKey("games_grid_density")
         val GAMES_LIST_DENSITY = stringPreferencesKey("games_list_density")
+        val GAMES_BOOKSHELF_DENSITY = stringPreferencesKey("games_bookshelf_density")
         val UI_SOUND_PACK = stringPreferencesKey("ui_sound_pack")
         val UI_SFX_ENABLED = booleanPreferencesKey("ui_sfx_enabled")
         val UI_SFX_VOLUME = floatPreferencesKey("ui_sfx_volume")
@@ -629,7 +631,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 customGamesSlot3 = prefs[Keys.CUSTOM_GAMES_SLOT_3_JSON]
                     ?.takeIf { it.isNotBlank() }
                     ?.let { LibraryScreenCustomizationConfig.fromJson(it, LibraryScreenCustomizationConfig.DefaultGamesSingleScreen) },
-                consoleViewMode = LibraryViewMode.fromStored(prefs[Keys.CONSOLE_VIEW_MODE], LibraryViewMode.CAROUSEL),
+                consoleViewMode = LibraryViewMode.fromStoredForConsoles(prefs[Keys.CONSOLE_VIEW_MODE], LibraryViewMode.CAROUSEL),
                 consoleGridDensity = LibraryDisplayDensity.fromStoredForGrid(prefs[Keys.CONSOLE_GRID_DENSITY]),
                 consoleListDensity = LibraryDisplayDensity.fromStoredForList(prefs[Keys.CONSOLE_LIST_DENSITY]),
                 consoleSortOrder = ConsoleSortOrder.fromStored(prefs[Keys.CONSOLE_SORT_ORDER]),
@@ -637,6 +639,7 @@ class LauncherPreferencesDataSource(context: Context) {
                 gamesViewMode = LibraryViewMode.fromStored(prefs[Keys.GAMES_VIEW_MODE], LibraryViewMode.LIST),
                 gamesGridDensity = LibraryDisplayDensity.fromStoredForGrid(prefs[Keys.GAMES_GRID_DENSITY]),
                 gamesListDensity = LibraryDisplayDensity.fromStoredForList(prefs[Keys.GAMES_LIST_DENSITY]),
+                gamesBookshelfDensity = LibraryDisplayDensity.fromStoredForBookshelf(prefs[Keys.GAMES_BOOKSHELF_DENSITY]),
                 uiSoundPack = parsedSound,
                 uiSfxEnabled = prefs[Keys.UI_SFX_ENABLED] ?: true,
                 uiSfxVolume = (prefs[Keys.UI_SFX_VOLUME] ?: 0.80f).coerceIn(0f, 1f),
@@ -740,7 +743,7 @@ class LauncherPreferencesDataSource(context: Context) {
     }
 
     suspend fun setConsoleViewMode(mode: LibraryViewMode) {
-        dataStore.edit { it[Keys.CONSOLE_VIEW_MODE] = mode.name }
+        dataStore.edit { it[Keys.CONSOLE_VIEW_MODE] = mode.coerceForConsoles().name }
     }
 
     suspend fun setConsoleGridDensity(density: LibraryDisplayDensity) {
@@ -769,6 +772,10 @@ class LauncherPreferencesDataSource(context: Context) {
 
     suspend fun setGamesListDensity(density: LibraryDisplayDensity) {
         dataStore.edit { it[Keys.GAMES_LIST_DENSITY] = density.coerceForList().name }
+    }
+
+    suspend fun setGamesBookshelfDensity(density: LibraryDisplayDensity) {
+        dataStore.edit { it[Keys.GAMES_BOOKSHELF_DENSITY] = density.coerceForBookshelf().name }
     }
 
     suspend fun setDefaultAppLaunchScreen(screen: AppLaunchScreen) {

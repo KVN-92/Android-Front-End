@@ -174,6 +174,8 @@ object InterchangeableLibraryLayoutMath {
                     else -> null
                 }
             }
+
+            LibraryViewEngine.BOOKSHELF -> null
         }
     }
 

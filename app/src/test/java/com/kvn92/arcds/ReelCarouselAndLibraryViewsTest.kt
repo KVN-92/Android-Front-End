@@ -679,13 +679,13 @@ class ReelCarouselAndLibraryViewsTest {
             focusSpotlightIntensity = 1f
         )
 
-        // Overhead spotlight lights center warmly (0.105f), spills softly onto ±1 inner edges facing center,
-        // and drops to 0 on dark wings (±2..±4), while remaining off in Light mode and while spinning.
-        assertEquals(0.105f, centerDark.spotlightAlpha, 0.001f)
+        // Tight overhead spotlight lights ONLY the center focused card (0.115f) with zero neighbor spill
+        // onto ±1..±4 cards, while remaining off in Light mode and while spinning.
+        assertEquals(0.115f, centerDark.spotlightAlpha, 0.001f)
         assertEquals(0f, centerLight.spotlightAlpha, 0.001f)
         assertEquals(0f, centerSpinning.spotlightAlpha, 0.0001f)
-        assertTrue("±1 neighbor should catch warm inner-edge spotlight spill", innerLeft.spotlightAlpha > 0.005f && innerLeft.spotlightAlpha < centerDark.spotlightAlpha)
-        assertTrue("±1 spotlight should lean toward right/inner edge facing center", innerLeft.spotlightCenterX > centerDark.spotlightCenterX)
+        assertEquals("±1 neighbor should have zero spotlight spill", 0f, innerLeft.spotlightAlpha, 0.0001f)
+        assertTrue("±1 spotlight anchor still leans toward inner edge facing center", innerLeft.spotlightCenterX > centerDark.spotlightCenterX)
         assertEquals(0f, leftWing.spotlightAlpha, 0.0001f)
         assertEquals(0f, rightWing.spotlightAlpha, 0.0001f)
         assertEquals(0f, leftWing.sheenAlpha, 0.0001f)
@@ -704,9 +704,9 @@ class ReelCarouselAndLibraryViewsTest {
         assertEquals(0.50f, reduced.spotlightCenterX, 0.001f)
         assertEquals(0.08f, reduced.spotlightCenterY, 0.001f)
 
-        // Specular sheen responds strictly under the spotlight (zero grey haze on far shadowed wings)
-        assertTrue(innerLeft.sheenAlpha > centerSpinning.sheenAlpha)
-        assertTrue(centerDark.sheenAlpha > innerLeft.sheenAlpha)
+        // Specular sheen responds strictly under the focused stage spotlight (zero spill on ±1..±4 wings)
+        assertEquals(0f, innerLeft.sheenAlpha, 0.0001f)
+        assertTrue(centerDark.sheenAlpha > centerSpinning.sheenAlpha)
         for (sample in listOf(centerDark, centerSpinning, centerLight, innerLeft, leftWing, rightWing, vertTop, reduced)) {
             assertTrue(sample.spotlightAlpha in 0f..0.125f)
             assertTrue(sample.sheenAlpha in 0f..0.12f)
@@ -737,8 +737,9 @@ class ReelCarouselAndLibraryViewsTest {
         assertEquals(0.70f, ReelCarouselMath.REFLECTION_TOP_ALPHA, 0.0001f)
         assertEquals(1.00f, ReelCarouselMath.reflectionDistanceWeight(0f), 0.001f)
         assertEquals(0.55f, ReelCarouselMath.reflectionDistanceWeight(1f), 0.001f)
-        assertEquals(0.28f, ReelCarouselMath.reflectionDistanceWeight(2f), 0.001f)
-        assertEquals(0.12f, ReelCarouselMath.reflectionDistanceWeight(3f), 0.001f)
+        assertEquals(0.24f, ReelCarouselMath.reflectionDistanceWeight(2f), 0.001f)
+        assertEquals(0.00f, ReelCarouselMath.reflectionDistanceWeight(2.5f), 0.001f)
+        assertEquals(0.00f, ReelCarouselMath.reflectionDistanceWeight(3f), 0.001f)
         assertEquals(0.00f, ReelCarouselMath.reflectionDistanceWeight(4f), 0.001f)
 
         assertEquals(1.00f, ReelCarouselMath.reflectionIntensityFor(0f, 1f, isLightTheme = false), 0.001f)

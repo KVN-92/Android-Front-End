@@ -15,6 +15,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.view.FrameMetrics
 import android.view.Window
+import com.kvn92.arcds.data.model.CompanionWindowFrameStats
 import com.kvn92.arcds.data.model.DeveloperLogFormatter
 import com.kvn92.arcds.data.model.FrameStageBreakdown
 import com.kvn92.arcds.data.model.MemoryLeakSlopeDetector
@@ -75,10 +76,23 @@ class PerformanceTelemetryRecorder(
 
     private val stateLock = Any()
     private val frameLock = Any()
+    private val companionFrameLock = Any()
     private var frameThread: HandlerThread? = null
     private var frameHandler: Handler? = null
     private var attachedWindowRef: WeakReference<Window>? = null
+    private var attachedCompanionWindowRef: WeakReference<Window>? = null
     private var currentRefreshHz: Float = 60f
+    private var companionRefreshHz: Float = 60f
+
+    // Pre-allocated Screen 2 companion FrameMetrics accumulators (zero per-frame heap allocs)
+    private val companionFrameBuf = FloatArray(FRAME_BUF_CAPACITY)
+    private var compBufCount: Int = 0
+    private var compBufWriteIdx: Int = 0
+    private var compFrames: Int = 0
+    private var compJanky: Int = 0
+    private var compSumTotalMs: Double = 0.0
+    private var compSumGpuMs: Double = 0.0
+    private var compMaxFrameMs: Float = 0f
 
     // Pre-allocated frame accumulator arrays for zero-allocation FrameMetrics ingestion.
     private val totalFrameBuf = FloatArray(FRAME_BUF_CAPACITY)
@@ -119,11 +133,52 @@ class PerformanceTelemetryRecorder(
     private var isForegroundActive: Boolean = false
     @Volatile
     private var isGameplaySessionActive: Boolean = false
+    @Volatile
+    private var deferredDiskFlush: Boolean = false
+    @Volatile
+    private var deferredPerfLogDirty: Boolean = false
 
     private var sampleCounter: Int = 0
     private var cachedTotalPssMb: Float = 0f
     private var cachedGraphicsMb: Float = 0f
     private var cachedNativeHeapMb: Float = 0f
+
+    private val companionFrameListener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+        try {
+            if (metrics == null) return@OnFrameMetricsAvailableListener
+            if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return@OnFrameMetricsAvailableListener
+            val totalNs = metrics.getMetric(FrameMetrics.TOTAL_DURATION)
+            if (totalNs <= 0L) return@OnFrameMetricsAvailableListener
+            val totalMs = totalNs / 1_000_000f
+            val cmdNs = metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION).coerceAtLeast(0L)
+            val swapNs = metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION).coerceAtLeast(0L)
+            val gpuNs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                metrics.getMetric(FrameMetrics.GPU_DURATION).coerceAtLeast(0L)
+            } else {
+                cmdNs + swapNs
+            }
+            val gpuMs = gpuNs / 1_000_000f
+            val deadlineMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val deadlineNs = metrics.getMetric(FrameMetrics.DEADLINE)
+                if (deadlineNs > 0L) deadlineNs / 1_000_000f else 1000f / companionRefreshHz.coerceIn(30f, 240f)
+            } else {
+                1000f / companionRefreshHz.coerceIn(30f, 240f)
+            }
+            val isJanky = totalMs > deadlineMs * 1.1f
+            synchronized(companionFrameLock) {
+                companionFrameBuf[compBufWriteIdx] = totalMs
+                compBufWriteIdx = (compBufWriteIdx + 1) % FRAME_BUF_CAPACITY
+                if (compBufCount < FRAME_BUF_CAPACITY) compBufCount++
+                compFrames++
+                if (isJanky) compJanky++
+                compSumTotalMs += totalMs
+                compSumGpuMs += gpuMs
+                if (totalMs > compMaxFrameMs) compMaxFrameMs = totalMs
+            }
+        } catch (_: Throwable) {
+            // OEM secondary-display FrameMetrics implementations can throw unexpectedly.
+        }
+    }
 
     private val frameListener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
         try {
@@ -318,6 +373,103 @@ class PerformanceTelemetryRecorder(
         attachedWindowRef = null
     }
 
+    fun attachCompanionWindow(window: Window) {
+        synchronized(stateLock) {
+            val existing = attachedCompanionWindowRef?.get()
+            if (existing === window) {
+                updateCompanionRefreshRateLocked(window)
+                return
+            }
+            detachCompanionWindowLocked()
+            val thread = frameThread ?: HandlerThread("cfe-frame-metrics", Process.THREAD_PRIORITY_BACKGROUND).apply {
+                start()
+            }.also { frameThread = it }
+            val handler = frameHandler ?: Handler(thread.looper).also { frameHandler = it }
+            updateCompanionRefreshRateLocked(window)
+            val attached = runCatching {
+                window.addOnFrameMetricsAvailableListener(companionFrameListener, handler)
+                true
+            }.getOrDefault(false)
+            if (attached) {
+                attachedCompanionWindowRef = WeakReference(window)
+            }
+        }
+    }
+
+    fun detachCompanionWindow(window: Window? = null) {
+        synchronized(stateLock) {
+            val existing = attachedCompanionWindowRef?.get()
+            if (window == null || existing === window) {
+                detachCompanionWindowLocked()
+            }
+        }
+    }
+
+    private fun detachCompanionWindowLocked() {
+        val existing = attachedCompanionWindowRef?.get()
+        if (existing != null) {
+            runCatching { existing.removeOnFrameMetricsAvailableListener(companionFrameListener) }
+        }
+        attachedCompanionWindowRef = null
+    }
+
+    fun resetCompanionWindowStats() {
+        synchronized(companionFrameLock) {
+            compBufCount = 0
+            compBufWriteIdx = 0
+            compFrames = 0
+            compJanky = 0
+            compSumTotalMs = 0.0
+            compSumGpuMs = 0.0
+            compMaxFrameMs = 0f
+        }
+    }
+
+    fun consumeCompanionWindowStats(): CompanionWindowFrameStats {
+        synchronized(companionFrameLock) {
+            val frames = compFrames
+            val janky = compJanky
+            val maxMs = compMaxFrameMs
+            val avgMs = if (frames > 0) (compSumTotalMs / frames).toFloat() else 0f
+            val avgGpu = if (frames > 0) (compSumGpuMs / frames).toFloat() else 0f
+            val jankPct = if (frames > 0) (janky.toFloat() / frames.toFloat()) * 100f else 0f
+            val p95Ms = if (compBufCount > 0) {
+                val sorted = companionFrameBuf.copyOf(compBufCount)
+                sorted.sort()
+                val idx95 = ((sorted.size - 1) * 0.95f).roundToInt().coerceIn(0, sorted.lastIndex)
+                sorted[idx95]
+            } else {
+                0f
+            }
+            compBufCount = 0
+            compBufWriteIdx = 0
+            compFrames = 0
+            compJanky = 0
+            compSumTotalMs = 0.0
+            compSumGpuMs = 0.0
+            compMaxFrameMs = 0f
+            return CompanionWindowFrameStats(
+                frames = frames,
+                avgFrameMs = avgMs,
+                p95FrameMs = p95Ms,
+                maxFrameMs = maxMs,
+                jankPercent = jankPct,
+                avgGpuMs = avgGpu
+            )
+        }
+    }
+
+    fun setDeferredDiskFlush(enabled: Boolean) {
+        deferredDiskFlush = enabled
+        if (!enabled && deferredPerfLogDirty) {
+            deferredPerfLogDirty = false
+            val snap = _snapshot.value
+            scope.launch(Dispatchers.IO) {
+                writePerformanceLogSync(snap)
+            }
+        }
+    }
+
     private fun updateRefreshRateLocked(window: Window) {
         val rate = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -328,6 +480,18 @@ class PerformanceTelemetryRecorder(
             }
         }.getOrNull() ?: 60f
         currentRefreshHz = if (rate.isFinite() && rate in 30f..240f) rate else 60f
+    }
+
+    private fun updateCompanionRefreshRateLocked(window: Window) {
+        val rate = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.context.display?.refreshRate
+            } else {
+                @Suppress("DEPRECATION")
+                window.windowManager.defaultDisplay?.refreshRate
+            }
+        }.getOrNull() ?: 60f
+        companionRefreshHz = if (rate.isFinite() && rate in 30f..240f) rate else 60f
     }
 
     fun setBatterySaverMode(enabled: Boolean) {
@@ -1275,7 +1439,26 @@ class PerformanceTelemetryRecorder(
         )
     }
 
+    fun writePerformanceLogToFile(
+        targetFile: File,
+        displayDir: String
+    ): Boolean = runCatching {
+        targetFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+        targetFile.writeText(
+            DeveloperLogFormatter.formatPerformanceReport(
+                _snapshot.value,
+                displayDir
+            ),
+            Charsets.UTF_8
+        )
+        true
+    }.getOrDefault(false)
+
     private fun writePerformanceLogSync(snapshot: PerformanceTelemetrySnapshot) {
+        if (deferredDiskFlush) {
+            deferredPerfLogDirty = true
+            return
+        }
         runCatching {
             val targetDir = runCatching { storageManager.defaultLogsDir() }.getOrNull()
                 ?: runCatching { appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.apply { mkdirs() } }.getOrNull()

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -66,17 +67,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kvn92.arcds.data.model.ArtworkDecodeOffender
+import com.kvn92.arcds.data.model.CpuThreadUsage
 import com.kvn92.arcds.data.model.FullAppStressReport
 import com.kvn92.arcds.data.model.FullAppStressScoring
 import com.kvn92.arcds.data.model.FullAppStressUiState
+import com.kvn92.arcds.data.model.NativeRamBreakdown
+import com.kvn92.arcds.data.model.PhaseRunDiff
+import com.kvn92.arcds.data.model.PinpointCulprit
+import com.kvn92.arcds.data.model.RecompositionHotspot
 import com.kvn92.arcds.data.model.ResourceStatusRating
 import com.kvn92.arcds.data.model.StressPhaseGrade
+import com.kvn92.arcds.data.model.StressPhaseId
 import com.kvn92.arcds.data.model.StressPhaseResult
 import com.kvn92.arcds.data.model.StressResourceAudit
 import com.kvn92.arcds.data.model.StressRunDelta
 import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.arcds.ui.theme.LauncherColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -97,7 +106,10 @@ fun FullAppStressTestOverlays(
     onDismissScorecard: () -> Unit,
     onExportBundleClick: () -> Unit,
     onOpenDiagnosticsClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeScorecardTab: Int = 0,
+    onSelectScorecardTab: (Int) -> Unit = {},
+    onRetestWorstPhaseClick: () -> Unit = {}
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         // 1. Compact Floating Live HUD while running (strictly non-interactive; Hold B 1.5s only)
@@ -127,9 +139,12 @@ fun FullAppStressTestOverlays(
                     delta = state.previousRunDelta,
                     exportStatusMessage = state.exportStatusMessage,
                     scrollEvents = scorecardScrollEvents,
+                    activeTabIndex = activeScorecardTab,
+                    onSelectTab = onSelectScorecardTab,
                     onDismiss = onDismissScorecard,
                     onExportBundle = onExportBundleClick,
-                    onOpenDiagnostics = onOpenDiagnosticsClick
+                    onOpenDiagnostics = onOpenDiagnosticsClick,
+                    onRetestWorstPhase = onRetestWorstPhaseClick
                 )
             }
         }
@@ -189,8 +204,13 @@ private fun FullAppStressFloatingHud(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val phaseTag = if (state.selectedTarget.isFullSuite()) {
+                        "STRESS ${state.currentPhase.stepNumber}/${StressPhaseId.entries.size}"
+                    } else {
+                        "PROBE • ${state.selectedTarget.badgeLabel.uppercase(Locale.US)}"
+                    }
                     Text(
-                        text = "STRESS ${state.currentPhase.stepNumber}/10",
+                        text = phaseTag,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = CollectorHudMonoFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -215,7 +235,7 @@ private fun FullAppStressFloatingHud(
                     text = if (state.holdAbortProgress > 0.02f) {
                         "Holding B to abort (${(state.holdAbortProgress * 100).toInt()}%)..."
                     } else {
-                        state.currentActionLabel.ifBlank { "Running automated soak checks..." }
+                        state.currentActionLabel.ifBlank { "Running surgical pinpoint profiler..." }
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = if (state.holdAbortProgress > 0.02f) {
@@ -447,23 +467,28 @@ private fun HudMetricChip(
 }
 
 @Composable
-private fun FullAppStressScorecardModal(
+fun FullAppStressScorecardModal(
     report: FullAppStressReport,
     delta: StressRunDelta?,
     exportStatusMessage: String?,
-    scrollEvents: SharedFlow<Int>,
-    onDismiss: () -> Unit,
-    onExportBundle: () -> Unit,
-    onOpenDiagnostics: () -> Unit
+    scrollEvents: SharedFlow<Int> = remember { MutableSharedFlow() },
+    activeTabIndex: Int = 0,
+    onSelectTab: (Int) -> Unit = {},
+    onDismiss: () -> Unit = {},
+    onExportBundle: () -> Unit = {},
+    onOpenDiagnostics: () -> Unit = {},
+    onRetestWorstPhase: () -> Unit = {}
 ) {
-    val listState = rememberLazyListState()
+    val overviewListState = rememberLazyListState()
+    val pinpointListState = rememberLazyListState()
+    val currentListState = if (activeTabIndex == 0) overviewListState else pinpointListState
 
-    LaunchedEffect(scrollEvents) {
+    LaunchedEffect(scrollEvents, activeTabIndex) {
         scrollEvents.collect { step ->
-            val maxIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-            val current = listState.firstVisibleItemIndex
+            val maxIdx = (currentListState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+            val current = currentListState.firstVisibleItemIndex
             val target = (current + step).coerceIn(0, maxIdx)
-            listState.animateScrollToItem(target)
+            currentListState.animateScrollToItem(target)
         }
     }
 
@@ -474,20 +499,21 @@ private fun FullAppStressScorecardModal(
         report.overallScore >= 55 -> LauncherColors.AccentAmber
         else -> LauncherColors.StatusRed
     }
+    val worstPhase = remember(report.phases) { FullAppStressScoring.findWorstEvaluatedPhase(report.phases) }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(StressScrim)
             .safeDrawingPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 780.dp)
+                .widthIn(max = 840.dp)
                 .fillMaxWidth()
-                .fillMaxHeight(0.92f)
+                .fillMaxHeight(0.94f)
                 .clip(StressModalShape)
                 .background(
                     Brush.verticalGradient(
@@ -498,18 +524,18 @@ private fun FullAppStressScorecardModal(
                     )
                 )
                 .border(1.dp, gradeTint.copy(alpha = 0.55f), StressModalShape)
-                .padding(16.dp)
+                .padding(14.dp)
                 .testTag("stress_test_scorecard_modal")
         ) {
             // Header with Letter Grade Medal & Overall Score
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
+                        .size(52.dp)
                         .clip(CircleShape)
                         .background(gradeTint.copy(alpha = 0.16f))
                         .border(2.dp, gradeTint, CircleShape),
@@ -520,7 +546,7 @@ private fun FullAppStressScorecardModal(
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = CollectorHudMonoFontFamily,
                             fontWeight = FontWeight.Black,
-                            fontSize = 20.sp
+                            fontSize = 19.sp
                         ),
                         color = gradeTint
                     )
@@ -532,10 +558,10 @@ private fun FullAppStressScorecardModal(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "45s Resource & Stress Scorecard",
+                            text = "Surgical Pinpoint Scorecard • ${report.target.badgeLabel}",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp
+                                fontSize = 16.sp
                             ),
                             color = Color.White,
                             maxLines = 1,
@@ -562,9 +588,13 @@ private fun FullAppStressScorecardModal(
                                 append(report.formattedTimestamp)
                                 append(" • ")
                                 append(FullAppStressScoring.formatCountdown(report.totalDurationMs))
-                                append(" • Safety Lock Active (0 launches/deletes)")
+                                append(" • Zero-I/O Profiler")
+                                if (report.runFolderPath.isNotBlank()) {
+                                    append(" • ")
+                                    append(report.runFolderPath.substringAfterLast('/'))
+                                }
                             },
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
                             color = Color(0xFFB7C4D8),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -578,7 +608,7 @@ private fun FullAppStressScorecardModal(
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = CollectorHudMonoFontFamily,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 20.sp
+                            fontSize = 19.sp
                         ),
                         color = Color.White
                     )
@@ -594,20 +624,20 @@ private fun FullAppStressScorecardModal(
             }
 
             if (report.wasAborted && !report.abortReason.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Stopped early: ${report.abortReason} — all Developer Mode toggles were restored.",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
                     color = LauncherColors.AccentAmber
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Top KPI Strip
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 ScorecardKpiTile(
                     title = "AVG FPS",
@@ -651,52 +681,128 @@ private fun FullAppStressScorecardModal(
 
             // Run-to-Run Comparison Strip (when a previous run exists)
             if (delta != null) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 RunDeltaComparisonStrip(delta = delta)
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = Color(0x22FFFFFF))
+            // 2-Tab Switcher: Overview & Phases (LB) | Pinpoint Culprits (RB)
+            Spacer(modifier = Modifier.height(8.dp))
+            ScorecardTabSwitcher(
+                activeTabIndex = activeTabIndex,
+                culpritCount = report.culprits.count { it.severity != "INFO" },
+                onSelectTab = onSelectTab
+            )
+
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Resource Profile + Optimization Hints + 10-Phase Results List
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .testTag("stress_scorecard_phase_list"),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                contentPadding = PaddingValues(bottom = 6.dp)
-            ) {
-                item(key = "resource_profile_row") {
-                    ResourceProfileRow(audit = report.resourceAudit)
-                }
-                item(key = "pipeline_offload_card") {
-                    PipelineOffloadCard(audit = report.resourceAudit)
-                }
-                if (report.resourceAudit.optimizationHints.isNotEmpty()) {
-                    item(key = "optimization_hints_card") {
-                        OptimizationHintsCard(
-                            hints = report.resourceAudit.optimizationHints,
-                            hasWarning = report.resourceAudit.cpuStatus != ResourceStatusRating.OPTIMAL ||
-                                report.resourceAudit.gpuStatus != ResourceStatusRating.OPTIMAL ||
-                                report.resourceAudit.ramStatus != ResourceStatusRating.OPTIMAL
-                        )
+            if (activeTabIndex == 0) {
+                // Tab 0: Overview & Per-Phase Results
+                LazyColumn(
+                    state = overviewListState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("stress_scorecard_phase_list"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(bottom = 6.dp)
+                ) {
+                    if (report.baselineContaminated) {
+                        item(key = "baseline_contamination_banner") {
+                            BaselineContaminationBanner(
+                                note = report.baselineContaminationNote
+                                    ?: "Pre-run RAM already exceeded device PSS threshold — phases graded by delta."
+                            )
+                        }
+                    }
+                    item(key = "resource_profile_row") {
+                        ResourceProfileRow(audit = report.resourceAudit)
+                    }
+                    item(key = "pipeline_offload_card") {
+                        PipelineOffloadCard(audit = report.resourceAudit)
+                    }
+                    if (report.resourceAudit.optimizationHints.isNotEmpty()) {
+                        item(key = "optimization_hints_card") {
+                            OptimizationHintsCard(
+                                hints = report.resourceAudit.optimizationHints,
+                                hasWarning = report.resourceAudit.cpuStatus != ResourceStatusRating.OPTIMAL ||
+                                    report.resourceAudit.gpuStatus != ResourceStatusRating.OPTIMAL ||
+                                    report.resourceAudit.ramStatus != ResourceStatusRating.OPTIMAL
+                            )
+                        }
+                    }
+                    items(report.phases, key = { it.phase.name }) { phaseResult ->
+                        PhaseResultRow(result = phaseResult)
                     }
                 }
-                items(report.phases, key = { it.phase.name }) { phaseResult ->
-                    PhaseResultRow(result = phaseResult)
+            } else {
+                // Tab 1: 5-Layer Pinpoint Culprits, Native RAM Map, Top CPU Threads, Artwork & Recompositions
+                LazyColumn(
+                    state = pinpointListState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("stress_scorecard_pinpoint_list"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(bottom = 6.dp)
+                ) {
+                    if (report.baselineContaminated) {
+                        item(key = "pinpoint_baseline_banner") {
+                            BaselineContaminationBanner(
+                                note = report.baselineContaminationNote
+                                    ?: "Pre-run RAM already exceeded device PSS threshold — phases graded by delta."
+                            )
+                        }
+                    }
+                    if (report.qualityInvariants.isNotEmpty()) {
+                        item(key = "quality_invariants_strip") {
+                            QualityInvariantsCard(invariants = report.qualityInvariants)
+                        }
+                    }
+                    item(key = "ranked_culprits_card") {
+                        PinpointCulpritsCard(culprits = report.culprits)
+                    }
+                    val ramSnaps = listOfNotNull(report.nativeRamPreflight, report.nativeRamPeak, report.nativeRamPostGc)
+                    if (ramSnaps.isNotEmpty()) {
+                        item(key = "native_ram_map_card") {
+                            NativeRamSubsystemCard(snapshots = ramSnaps)
+                        }
+                    }
+                    if (report.sessionTopCpuThreads.isNotEmpty()) {
+                        item(key = "top_cpu_threads_card") {
+                            TopCpuThreadsCard(threads = report.sessionTopCpuThreads)
+                        }
+                    }
+                    item(key = "artwork_audit_card") {
+                        ArtworkAuditCard(
+                            totalDecodes = report.totalArtworkDecodes,
+                            memoryHits = report.artworkMemoryHits,
+                            diskDecodes = report.artworkDiskDecodes,
+                            offenders = report.artworkOffenders
+                        )
+                    }
+                    if (report.recompositionHotspots.isNotEmpty()) {
+                        item(key = "recomposition_hotspots_card") {
+                            RecompositionHotspotsCard(hotspots = report.recompositionHotspots)
+                        }
+                    }
+                    if (delta != null && delta.phaseDiffs.isNotEmpty()) {
+                        item(key = "phase_diffs_card") {
+                            PerPhaseDiffCard(
+                                previousTimestamp = delta.previousTimestamp,
+                                diffs = delta.phaseDiffs
+                            )
+                        }
+                    }
                 }
             }
 
             if (!exportStatusMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(5.dp))
                 Text(
                     text = exportStatusMessage,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = CollectorHudMonoFontFamily,
-                        fontSize = 11.sp
+                        fontSize = 10.5.sp
                     ),
                     color = LauncherColors.FocusCyan,
                     maxLines = 1,
@@ -704,24 +810,34 @@ private fun FullAppStressScorecardModal(
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             HorizontalDivider(color = Color(0x22FFFFFF))
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Bottom Action Bar (all buttons >= 48dp touch targets)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ScorecardActionButton(
+                    glyph = "START",
+                    label = if (worstPhase != null) "Re-Test ${worstPhase.shortLabel}" else "Re-Test",
+                    icon = Icons.Rounded.Replay,
+                    tint = LauncherColors.AccentAmber,
+                    onClick = onRetestWorstPhase,
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .testTag("stress_scorecard_retest_button")
+                )
+                ScorecardActionButton(
                     glyph = "X",
-                    label = "Export Bundle",
+                    label = "Export",
                     icon = Icons.Rounded.IosShare,
                     tint = LauncherColors.FocusCyan,
                     onClick = onExportBundle,
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.95f)
                         .testTag("stress_scorecard_export_button")
                 )
                 ScorecardActionButton(
@@ -731,7 +847,7 @@ private fun FullAppStressScorecardModal(
                     tint = Color(0xFFA78BFA),
                     onClick = onOpenDiagnostics,
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.05f)
                         .testTag("stress_scorecard_diagnostics_button")
                 )
                 ScorecardActionButton(
@@ -741,7 +857,7 @@ private fun FullAppStressScorecardModal(
                     tint = LauncherColors.StatusGreen,
                     onClick = onDismiss,
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.9f)
                         .testTag("stress_scorecard_close_button")
                 )
             }
@@ -1251,8 +1367,13 @@ private fun PhaseResultRow(result: StressPhaseResult) {
                         String.format(Locale.US, "VRAM %.0fMB • ", result.peakGraphicsMb)
                     else -> ""
                 }
+                val s2Part = if (result.companionAvgFrameMs > 0f || result.companionJankPercent > 0f) {
+                    String.format(Locale.US, " • S2 %.1fms/%.0f%%", result.companionAvgFrameMs, result.companionJankPercent)
+                } else {
+                    ""
+                }
                 Text(
-                    text = "${gpuPart}${result.peakRamMb.toInt()} MB • ${String.format(Locale.US, "%.1f%%", result.jankPercent)} jank",
+                    text = "${gpuPart}${result.peakRamMb.toInt()} MB • ${String.format(Locale.US, "%.1f%%", result.jankPercent)} jank$s2Part",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = CollectorHudMonoFontFamily,
                         fontSize = 9.3.sp,
@@ -1343,7 +1464,7 @@ private fun ScorecardActionButton(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.5.sp
+                    fontSize = 12.sp
                 ),
                 color = Color.White,
                 maxLines = 1,
@@ -1352,3 +1473,572 @@ private fun ScorecardActionButton(
         }
     }
 }
+
+@Composable
+private fun ScorecardTabSwitcher(
+    activeTabIndex: Int,
+    culpritCount: Int,
+    onSelectTab: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0x880B1220))
+            .border(0.75.dp, Color(0x28FFFFFF), RoundedCornerShape(10.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ScorecardTabPill(
+            glyph = "LB",
+            label = "Overview & Phases",
+            selected = activeTabIndex == 0,
+            accent = LauncherColors.FocusCyan,
+            onClick = { onSelectTab(0) },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("stress_scorecard_tab_overview")
+        )
+        ScorecardTabPill(
+            glyph = "RB",
+            label = if (culpritCount > 0) "Pinpoint Culprits ($culpritCount)" else "Pinpoint Profiler (5 Layers)",
+            selected = activeTabIndex == 1,
+            accent = if (culpritCount > 0) LauncherColors.AccentAmber else LauncherColors.StatusGreen,
+            onClick = { onSelectTab(1) },
+            modifier = Modifier
+                .weight(1f)
+                .testTag("stress_scorecard_tab_pinpoint")
+        )
+    }
+}
+
+@Composable
+private fun ScorecardTabPill(
+    glyph: String,
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) accent.copy(alpha = 0.18f) else Color.Transparent)
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) accent.copy(alpha = 0.65f) else Color.Transparent,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (selected) accent.copy(alpha = 0.28f) else Color(0x22FFFFFF))
+                .padding(horizontal = 5.dp, vertical = 1.dp)
+        ) {
+            Text(
+                text = glyph,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp
+                ),
+                color = if (selected) accent else Color(0xFF94A3B8)
+            )
+        }
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 11.5.sp
+            ),
+            color = if (selected) Color.White else Color(0xFF94A3B8),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun BaselineContaminationBanner(note: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(LauncherColors.AccentAmber.copy(alpha = 0.12f))
+            .border(0.85.dp, LauncherColors.AccentAmber.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        StatusPillBadge(text = "PRE-RUN RAM", tint = LauncherColors.AccentAmber)
+        Text(
+            text = note,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+            color = Color(0xFFFDE68A),
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun QualityInvariantsCard(invariants: List<String>) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(StressCardSurface)
+            .border(0.75.dp, LauncherColors.StatusGreen.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(
+            text = "ACTIVE VISUAL QUALITY INVARIANTS (ZERO REGRESSION)",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.2.sp,
+                letterSpacing = 0.5.sp
+            ),
+            color = LauncherColors.StatusGreen
+        )
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            invariants.forEach { badge ->
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(LauncherColors.StatusGreen.copy(alpha = 0.12f))
+                        .border(0.65.dp, LauncherColors.StatusGreen.copy(alpha = 0.42f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = CollectorHudMonoFontFamily,
+                            fontSize = 8.8.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = Color(0xFFD1FAE5),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinpointCulpritsCard(culprits: List<PinpointCulprit>) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(StressCardSurface)
+            .border(0.85.dp, LauncherColors.AccentAmber.copy(alpha = 0.38f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "RANKED ROOT-CAUSE CULPRITS",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.5.sp,
+                letterSpacing = 0.6.sp
+            ),
+            color = Color(0xFFE2E8F0)
+        )
+        culprits.forEach { c ->
+            val tint = when (c.severity) {
+                "HIGH" -> LauncherColors.StatusRed
+                "WARN" -> LauncherColors.AccentAmber
+                else -> LauncherColors.StatusGreen
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(tint.copy(alpha = 0.08f))
+                    .border(0.75.dp, tint.copy(alpha = 0.38f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusPillBadge(text = "#${c.rank} ${c.category}", tint = tint)
+                    Text(
+                        text = c.title,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp
+                        ),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    text = c.evidence,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.8.sp),
+                    color = Color(0xFFCBD5E1)
+                )
+                Text(
+                    text = "Fix: ${c.actionHint}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = LauncherColors.FocusCyan
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NativeRamSubsystemCard(snapshots: List<NativeRamBreakdown>) {
+    val peak = snapshots.maxByOrNull { it.totalPssMb } ?: snapshots.first()
+    val total = peak.totalPssMb.coerceAtLeast(1f)
+    val segments = listOf(
+        Triple("WebView", peak.webViewChromiumMb, Color(0xFFEF4444)),
+        Triple("GPU/Gralloc", peak.gpuGrallocKgslMb, Color(0xFFF59E0B)),
+        Triple("Skia/Native", peak.skiaHwuiNativeHeapMb, Color(0xFF38BDF8)),
+        Triple("Bitmaps", peak.bitmapsAshmemMb, Color(0xFFA78BFA)),
+        Triple("ART/DEX", peak.artDexCodeMb, Color(0xFF34D399)),
+        Triple("SQLite/Other", peak.sqliteRoomMb + peak.otherMb, Color(0xFF64748B))
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(StressCardSurface)
+            .border(0.75.dp, Color(0x3360A5FA), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "NATIVE RAM SUBSYSTEM MAP (/proc/self/smaps)",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.5.sp
+                ),
+                color = Color(0xFF93C5FD)
+            )
+            Text(
+                text = "Peak ${peak.totalPssMb.roundToInt()} MB PSS",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.8.sp
+                ),
+                color = Color.White
+            )
+        }
+        // Stacked horizontal bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0x331E293B))
+        ) {
+            segments.forEach { (_, mb, color) ->
+                val weight = (mb / total).coerceIn(0f, 1f)
+                if (weight > 0.008f) {
+                    Box(
+                        modifier = Modifier
+                            .weight(weight)
+                            .fillMaxHeight()
+                            .background(color)
+                    )
+                }
+            }
+        }
+        // Legend row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            segments.forEach { (name, mb, color) ->
+                Text(
+                    text = "$name ${mb.roundToInt()}M",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 8.8.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = color,
+                    maxLines = 1
+                )
+            }
+        }
+        // Preflight -> Peak -> Post-GC lines
+        snapshots.forEach { snap ->
+            Text(
+                text = String.format(
+                    Locale.US,
+                    "%-9s: %4.0fMB  (WebView %.0f • GPU %.0f • Skia %.0f • Bmp %.0f • ART %.0f)",
+                    snap.label.ifBlank { "Snap" },
+                    snap.totalPssMb,
+                    snap.webViewChromiumMb,
+                    snap.gpuGrallocKgslMb,
+                    snap.skiaHwuiNativeHeapMb,
+                    snap.bitmapsAshmemMb,
+                    snap.artDexCodeMb
+                ),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontSize = 9.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = Color(0xFFCBD5E1),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopCpuThreadsCard(threads: List<CpuThreadUsage>) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(StressCardSurface)
+            .border(0.75.dp, Color(0x28FFFFFF), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = "TOP CPU THREADS (/proc/self/task)",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.5.sp,
+                letterSpacing = 0.5.sp
+            ),
+            color = LauncherColors.FocusCyan
+        )
+        threads.take(6).forEachIndexed { idx, t ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${idx + 1}. ${t.threadName} (tid ${t.tid})",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 9.5.sp
+                    ),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = String.format(Locale.US, "%.1f%% 1-core • %.0fms", t.cpuCorePercent, t.cpuTimeMs),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 9.2.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (t.cpuCorePercent >= 50f) LauncherColors.AccentAmber else LauncherColors.StatusGreen
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtworkAuditCard(
+    totalDecodes: Int,
+    memoryHits: Int,
+    diskDecodes: Int,
+    offenders: List<ArtworkDecodeOffender>
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(StressCardSurface)
+            .border(0.75.dp, Color(0x28FFFFFF), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "ARTWORK DECODE AUDIT (COIL)",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 0.5.sp
+                ),
+                color = Color(0xFFC4B5FD)
+            )
+            Text(
+                text = "Total $totalDecodes • Mem $memoryHits • Disk/Net $diskDecodes",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = CollectorHudMonoFontFamily,
+                    fontSize = 9.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = Color(0xFF94A3B8)
+            )
+        }
+        if (offenders.isEmpty()) {
+            Text(
+                text = "0 oversized, 0 duplicate-size, and 0 slow (>40ms) decodes recorded.",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                color = LauncherColors.StatusGreen
+            )
+        } else {
+            offenders.take(6).forEach { o ->
+                val tint = when (o.reason) {
+                    "OVERSIZED" -> LauncherColors.StatusRed
+                    "DUPLICATE" -> LauncherColors.AccentAmber
+                    else -> LauncherColors.FocusCyan
+                }
+                Text(
+                    text = "[${o.reason}] ${o.key} — ${o.detail}",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 9.2.sp
+                    ),
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecompositionHotspotsCard(hotspots: List<RecompositionHotspot>) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(StressCardSurface)
+            .border(0.75.dp, Color(0x28FFFFFF), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = "TOP COMPOSE RECOMPOSITIONS (R8-SAFE)",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.5.sp,
+                letterSpacing = 0.5.sp
+            ),
+            color = LauncherColors.FocusCyan
+        )
+        hotspots.take(6).forEach { h ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = h.componentName,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 9.5.sp
+                    ),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${h.count}x",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (h.count >= 180L) LauncherColors.AccentAmber else LauncherColors.StatusGreen
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PerPhaseDiffCard(
+    previousTimestamp: String,
+    diffs: List<PhaseRunDiff>
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(StressCardSurface)
+            .border(0.75.dp, LauncherColors.FocusCyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = "PER-PHASE BEFORE / AFTER DIFF (VS $previousTimestamp)",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = CollectorHudMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.2.sp,
+                letterSpacing = 0.5.sp
+            ),
+            color = LauncherColors.FocusCyan
+        )
+        diffs.forEach { d ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = d.phase.shortLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CollectorHudMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.2.sp
+                    ),
+                    color = Color.White,
+                    modifier = Modifier.width(86.dp),
+                    maxLines = 1
+                )
+                DeltaChip("FPS ${FullAppStressScoring.formatSignedDelta(d.fpsDelta, "")}", d.fpsDelta >= 0f)
+                DeltaChip("Jank ${FullAppStressScoring.formatSignedDelta(d.jankDelta, "%")}", d.jankDelta <= 0f)
+                DeltaChip("GPU ${FullAppStressScoring.formatSignedDelta(d.gpuMsDelta, "ms")}", d.gpuMsDelta <= 0f)
+                DeltaChip("RAM ${FullAppStressScoring.formatSignedDelta(d.ramDeltaMb, "M", 0)}", d.ramDeltaMb <= 0f)
+            }
+        }
+    }
+}
+

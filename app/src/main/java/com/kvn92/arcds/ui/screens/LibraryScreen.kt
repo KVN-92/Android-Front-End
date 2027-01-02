@@ -633,7 +633,9 @@ private fun LibraryDetailContent(
                             onSelectAlphabetBucket = onSelectAlphabetBucket,
                             descriptionScrollEvents = descriptionScrollEvents,
                             singleConsoleId = selectedConsole?.id,
-                            prefer3dBoxArt = uiState.prefer3dBoxArt
+                            prefer3dBoxArt = uiState.prefer3dBoxArt,
+                            pulledOutGameId = uiState.pulledOutGameId,
+                            onReturnPulledOutToShelf = onBackToConsoles
                         ),
                         modifier = Modifier.fillMaxSize()
                     )

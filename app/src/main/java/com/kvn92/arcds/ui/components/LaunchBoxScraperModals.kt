@@ -148,6 +148,7 @@ fun LaunchBoxScraperOptionsModal(
             add(LaunchBoxOptionRowItem("gameplay_ss", "Gameplay Screenshots", "In-game screenshots shown in Details and Back-of-Box fallback.", if (config.gameplayScreenshot) "On" else "Off", true, config.gameplayScreenshot))
             add(LaunchBoxOptionRowItem("title_ss", "Title Screen Screenshots", "Authentic title screen captures.", if (config.titleScreenshot) "On" else "Off", true, config.titleScreenshot))
             add(LaunchBoxOptionRowItem("video_preview", "Video Previews", "Gameplay video previews & trailers played muted after 2 seconds idle.", if (config.videoPreview) "On" else "Off", true, config.videoPreview))
+            add(LaunchBoxOptionRowItem("direct_videos_only", "Direct Videos Only (Low-RAM)", "Skip YouTube WebView trailers and play only local ES-DE / MP4 clips (~220 MB less RAM).", if (config.directVideosOnlyLowRam) "On" else "Off", true, config.directVideosOnlyLowRam))
             add(LaunchBoxOptionRowItem("banner_flyer", "Banners & Arcade Flyers", "Supplemental cabinet flyers and horizontal banners.", if (config.bannerAndFlyer) "On" else "Off", true, config.bannerAndFlyer))
             add(LaunchBoxOptionRowItem("rich_meta", "Rich Text Metadata", "Overview, release year, developer, publisher, genres, players & rating.", if (config.richTextMetadata) "On" else "Off", true, config.richTextMetadata))
         }
@@ -191,6 +192,7 @@ fun LaunchBoxScraperOptionsModal(
             "gameplay_ss" -> onUpdateConfig(config.copy(gameplayScreenshot = !config.gameplayScreenshot)).also { onHapticConfirm() }
             "title_ss" -> onUpdateConfig(config.copy(titleScreenshot = !config.titleScreenshot)).also { onHapticConfirm() }
             "video_preview" -> onUpdateConfig(config.copy(videoPreview = !config.videoPreview)).also { onHapticConfirm() }
+            "direct_videos_only" -> onUpdateConfig(config.copy(directVideosOnlyLowRam = !config.directVideosOnlyLowRam)).also { onHapticConfirm() }
             "banner_flyer" -> onUpdateConfig(config.copy(bannerAndFlyer = !config.bannerAndFlyer)).also { onHapticConfirm() }
             "rich_meta" -> onUpdateConfig(config.copy(richTextMetadata = !config.richTextMetadata)).also { onHapticConfirm() }
         }

@@ -549,7 +549,8 @@ class MainActivity : ComponentActivity() {
                                 profileMode = prefs.optimizationProfileMode,
                                 wallpaperMode = prefs.wallpaperPerformanceMode,
                                 batterySaverMode = prefs.batterySaverMode
-                            )
+                            ),
+                            directVideosOnlyLowRam = prefs.launchBoxScraperConfig.directVideosOnlyLowRam
                         )
                     }
                     .distinctUntilChanged()
@@ -568,7 +569,8 @@ class MainActivity : ComponentActivity() {
                 buttonGlyphStyle = themePrefs.buttonGlyphStyle,
                 batterySaverMode = themePrefs.batterySaverMode,
                 consoleLogoVariant = themePrefs.consoleLogoVariant,
-                performanceConfig = themePrefs.performanceConfig
+                performanceConfig = themePrefs.performanceConfig,
+                directVideosOnlyLowRam = themePrefs.directVideosOnlyLowRam
             ) {
                 val displayState by container.dualScreenEngine.state.collectAsStateWithLifecycle()
                 var statusBanner by remember { mutableStateOf<String?>(null) }
@@ -1038,6 +1040,11 @@ class MainActivity : ComponentActivity() {
                 when (event.keyCode) {
                     KeyEvent.KEYCODE_DPAD_UP -> stressRunner.emitScorecardScroll(-1)
                     KeyEvent.KEYCODE_DPAD_DOWN -> stressRunner.emitScorecardScroll(1)
+                    KeyEvent.KEYCODE_BUTTON_L1,
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (event.repeatCount == 0) stressRunner.selectScorecardTab(0)
+                    KeyEvent.KEYCODE_BUTTON_R1,
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (event.repeatCount == 0) stressRunner.selectScorecardTab(1)
+                    KeyEvent.KEYCODE_BUTTON_START -> if (event.repeatCount == 0) stressRunner.retestWorstPhase()
                     exportKey -> if (event.repeatCount == 0) stressRunner.exportDiagnosticBundleFromScorecard()
                     diagKey -> if (event.repeatCount == 0) stressRunner.openDiagnosticsFromScorecard()
                     KeyEvent.KEYCODE_BUTTON_A,
@@ -1093,7 +1100,8 @@ class MainActivity : ComponentActivity() {
                                     profileMode = prefs.optimizationProfileMode,
                                     wallpaperMode = prefs.wallpaperPerformanceMode,
                                     batterySaverMode = prefs.batterySaverMode
-                                )
+                                ),
+                                directVideosOnlyLowRam = prefs.launchBoxScraperConfig.directVideosOnlyLowRam
                             )
                         }
                         .distinctUntilChanged()
@@ -1106,7 +1114,8 @@ class MainActivity : ComponentActivity() {
                     buttonGlyphStyle = themePrefs.buttonGlyphStyle,
                     batterySaverMode = themePrefs.batterySaverMode,
                     consoleLogoVariant = themePrefs.consoleLogoVariant,
-                    performanceConfig = themePrefs.performanceConfig
+                    performanceConfig = themePrefs.performanceConfig,
+                    directVideosOnlyLowRam = themePrefs.directVideosOnlyLowRam
                 ) {
                     BoundCompanionSurface(container = container)
                 }

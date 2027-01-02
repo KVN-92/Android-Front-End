@@ -36,12 +36,13 @@ class FullAppStressTestLogicTest {
     }
 
     @Test
-    fun phaseScheduleSpansExactly45SecondsAcrossTenOrderedPhases() {
+    fun phaseScheduleSpansExactly51SecondsAcrossElevenOrderedPhases() {
         val phases = StressPhaseId.entries
-        assertEquals(10, phases.size)
-        assertEquals((1..10).toList(), phases.map { it.stepNumber })
-        assertEquals(45_000L, StressPhaseId.totalTargetDurationMs)
-        assertEquals("00:45", FullAppStressScoring.formatCountdown(StressPhaseId.totalTargetDurationMs))
+        assertEquals(11, phases.size)
+        assertEquals((1..11).toList(), phases.map { it.stepNumber })
+        assertEquals(StressPhaseId.IDLE_BASELINE, phases[1])
+        assertEquals(51_000L, StressPhaseId.totalTargetDurationMs)
+        assertEquals("00:51", FullAppStressScoring.formatCountdown(StressPhaseId.totalTargetDurationMs))
     }
 
     @Test

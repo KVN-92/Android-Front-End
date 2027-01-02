@@ -654,7 +654,7 @@ object SettingsPresentationBuilder {
                 } else {
                     prefs.consoleGridDensity.coerceForGrid()
                 }
-                val subtitle = when (prefs.consoleViewMode) {
+                val subtitle = when (prefs.consoleViewMode.coerceForConsoles()) {
                     LibraryViewMode.GRID ->
                         "Grid • Adaptive ${activeDensity.label} (zero cutoff)"
                     LibraryViewMode.LIST ->
@@ -663,7 +663,8 @@ object SettingsPresentationBuilder {
                         } else {
                             "List • Adaptive ${activeDensity.label} (zero cutoff)"
                         }
-                    LibraryViewMode.CAROUSEL ->
+                    LibraryViewMode.CAROUSEL,
+                    LibraryViewMode.BOOKSHELF ->
                         "Used when Console View is Grid or List"
                 }
                 SettingsRowPresentation(
@@ -678,16 +679,16 @@ object SettingsPresentationBuilder {
             SettingsRow.GAMES_VIEW_MODE -> SettingsRowPresentation(
                 row = row,
                 title = row.title,
-                subtitle = "Applies to Library & RomM games",
-                bottomDescription = "Switch Game Library between the 9-card 3D Cover Flow Carousel, adaptive exact-fit Grid, or List (flat densities or 3D Cylinder). Single-Screen splits 50/50 with box art & info on the left; Dual-Screen uses the full primary display.",
+                subtitle = "Carousel, Grid, List, or Alphabetical Bookshelf",
+                bottomDescription = "Switch Game Library between the 9-card 3D Cover Flow Carousel, adaptive exact-fit Grid, List (flat or 3D Cylinder), or the Games-only alphabetical Collector Bookshelf with 3D pull-out boxes.",
                 iconKey = SettingsRowIconKey.VIEW_CAROUSEL,
                 control = SettingsControlKind.Stepper(prefs.gamesViewMode.label)
             )
             SettingsRow.GAMES_DENSITY -> {
-                val activeDensity = if (prefs.gamesViewMode == LibraryViewMode.LIST) {
-                    prefs.gamesListDensity.coerceForList()
-                } else {
-                    prefs.gamesGridDensity.coerceForGrid()
+                val activeDensity = when (prefs.gamesViewMode) {
+                    LibraryViewMode.LIST -> prefs.gamesListDensity.coerceForList()
+                    LibraryViewMode.BOOKSHELF -> prefs.gamesBookshelfDensity.coerceForBookshelf()
+                    else -> prefs.gamesGridDensity.coerceForGrid()
                 }
                 val subtitle = when (prefs.gamesViewMode) {
                     LibraryViewMode.GRID ->
@@ -698,16 +699,23 @@ object SettingsPresentationBuilder {
                         } else {
                             "List • Adaptive ${activeDensity.label} (zero cutoff)"
                         }
+                    LibraryViewMode.BOOKSHELF ->
+                        "Bookshelf • ${activeDensity.bookshelfVisibleShelves} Shelves (${activeDensity.label})"
                     LibraryViewMode.CAROUSEL ->
-                        "Used when Game Library View is Grid or List"
+                        "Used when Game Library View is Grid, List, or Bookshelf"
+                }
+                val valueLabel = if (prefs.gamesViewMode == LibraryViewMode.BOOKSHELF) {
+                    "${activeDensity.label} (${activeDensity.bookshelfVisibleShelves} Shelves)"
+                } else {
+                    activeDensity.label
                 }
                 SettingsRowPresentation(
                     row = row,
                     title = row.title,
                     subtitle = subtitle,
-                    bottomDescription = "Grid supports Large, Medium, or Small adaptive zero-cutoff density with focus pop-out. List supports Large, Medium, or Cylinder (3D curved drum). Grid and List remember their choices independently.",
+                    bottomDescription = "Grid supports Large, Medium, or Small adaptive density. List supports Large, Medium, or 3D Cylinder. Bookshelf supports Large (2 shelves), Medium (3 shelves), or Small (4 shelves).",
                     iconKey = SettingsRowIconKey.VIEW_DENSITY,
-                    control = SettingsControlKind.Stepper(activeDensity.label)
+                    control = SettingsControlKind.Stepper(valueLabel)
                 )
             }
             SettingsRow.SCREEN_LAUNCH_ROUTING -> SettingsRowPresentation(
@@ -1361,10 +1369,10 @@ object SettingsPresentationBuilder {
                 ),
                 DeveloperSheetItemPresentation(
                     id = "maint_stress_test",
-                    title = "45s Full-App & Resource Stress Test",
-                    description = "Runs fast autopilot soak profiling CPU, GPU, VRAM, and RAM usage across every hub (Hold B to abort).",
+                    title = "Surgical Stress Test & Pinpoint Profiler",
+                    description = "◄ / ► Choose Full Suite or 6–8s Targeted Probe • Press A to run (saves to dated /ArcDS/logs/ folder, Hold B to abort).",
                     isToggle = false,
-                    actionBadge = "Run 45s"
+                    actionBadge = "◄ ${state.selectedStressTestTarget.badgeLabel} ►"
                 ),
                 DeveloperSheetItemPresentation(
                     id = "maint_force_gc",

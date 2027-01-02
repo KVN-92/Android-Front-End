@@ -9,17 +9,23 @@ import com.kvn92.arcds.core.input.ControllerInputRouter
 import com.kvn92.arcds.data.local.LauncherDatabase
 import com.kvn92.arcds.data.local.LauncherPreferencesDataSource
 import com.kvn92.arcds.data.model.ActiveScreenMode
+import com.kvn92.arcds.data.model.ArtworkDecodeOffender
+import com.kvn92.arcds.data.model.CpuThreadUsage
 import com.kvn92.arcds.data.model.FullAppStressReport
 import com.kvn92.arcds.data.model.FullAppStressScoring
 import com.kvn92.arcds.data.model.FullAppStressStatus
 import com.kvn92.arcds.data.model.FullAppStressUiState
 import com.kvn92.arcds.data.model.LauncherHub
+import com.kvn92.arcds.data.model.LibraryViewMode
+import com.kvn92.arcds.data.model.NativeRamBreakdown
 import com.kvn92.arcds.data.model.PerformanceSample
+import com.kvn92.arcds.data.model.RecompositionHotspot
 import com.kvn92.arcds.data.model.StressPhaseGrade
 import com.kvn92.arcds.data.model.StressPhaseId
 import com.kvn92.arcds.data.model.StressPhaseResult
 import com.kvn92.arcds.data.model.StressRecordedIssue
 import com.kvn92.arcds.data.model.StressTestSafetyGuard
+import com.kvn92.arcds.data.model.StressTestTarget
 import com.kvn92.arcds.viewmodel.AppsViewModel
 import com.kvn92.arcds.viewmodel.CompanionViewModel
 import com.kvn92.arcds.viewmodel.ConsoleKeyboardController
@@ -58,15 +64,13 @@ import java.util.Locale
 import kotlin.math.max
 
 /**
- * Live 45-Second Full-App & Resource Stress Test Suite orchestrator.
+ * Live Surgical Stress Test & 5-Layer Pinpoint Profiler orchestrator.
  *
  * Locks out 100% of user input across Screen 1 & Screen 2 (only Hold B 1.5s can abort),
- * drives vigorous automated UI hammering across carousels, multi-console lists,
- * the Left Pages Blade & all 5 hubs, overlays, Screen 2 companion sync, 4-way parallel
- * read-only Room DB storms, multi-cycle Coil cache eviction + low-memory trims, and
- * final GC/leak auditing while collecting per-phase CPU, GPU, VRAM, and RAM metrics
- * and strictly locking out emulator/app launches, downloads, and deletions via
- * [StressTestSafetyGuard].
+ * runs zero-I/O in-memory profiling across frame stages (Screen 1 & Screen 2), per-thread
+ * `/proc/self/task` CPU deltas, `/proc/self/smaps` native RAM buckets, Coil artwork decode
+ * offenders, and R8-safe Compose recomposition counters, and saves every run into a dedicated
+ * dated & timed folder under `/ArcDS/logs/stress_test_YYYY-MM-DD_HH-mm-ss[_probe]/`.
  */
 class FullAppStressTestRunner(
     private val appContext: Context,
@@ -90,7 +94,10 @@ class FullAppStressTestRunner(
     private val simulateLowMemoryTrimAction: suspend () -> String,
     private val clearCoilRamCacheAction: suspend () -> String,
     private val runForceGcAndLeakCheckAction: suspend () -> String,
-    private val exportDiagnosticBundleAction: suspend () -> Result<String>
+    private val exportDiagnosticBundleAction: suspend () -> Result<String>,
+    private val exportDiagnosticBundleToFileAction: suspend (File, String) -> Result<String> = { _, _ ->
+        exportDiagnosticBundleAction()
+    }
 ) {
     private val privateLogsDir = File(appContext.filesDir, AppStorageLayout.SUBDIR_LOGS)
     private val lastRunFile = File(privateLogsDir, LAST_RUN_FILE_NAME)
@@ -101,6 +108,9 @@ class FullAppStressTestRunner(
     private val _scorecardScrollEvents = MutableSharedFlow<Int>(extraBufferCapacity = 16)
     val scorecardScrollEvents: SharedFlow<Int> = _scorecardScrollEvents.asSharedFlow()
 
+    private val _scorecardTabIndex = MutableStateFlow(0)
+    val scorecardTabIndex: StateFlow<Int> = _scorecardTabIndex.asStateFlow()
+
     val isRunning: Boolean
         get() = _uiState.value.isRunning
 
@@ -109,6 +119,37 @@ class FullAppStressTestRunner(
 
     fun emitScorecardScroll(delta: Int) {
         _scorecardScrollEvents.tryEmit(delta)
+    }
+
+    fun selectScorecardTab(index: Int) {
+        _scorecardTabIndex.value = index.coerceIn(0, 1)
+    }
+
+    fun toggleScorecardTab() {
+        _scorecardTabIndex.value = if (_scorecardTabIndex.value == 0) 1 else 0
+    }
+
+    fun selectTarget(target: StressTestTarget) {
+        if (isRunning) return
+        _uiState.update {
+            it.copy(
+                selectedTarget = target,
+                totalTargetMs = StressPhaseId.targetDurationFor(target)
+            )
+        }
+    }
+
+    fun cycleTarget(forward: Boolean = true) {
+        selectTarget(StressTestTarget.next(_uiState.value.selectedTarget, forward))
+    }
+
+    fun retestWorstPhase() {
+        if (isRunning) return
+        val report = _uiState.value.latestReport
+        val worstPhase = report?.let { FullAppStressScoring.findWorstEvaluatedPhase(it.phases) }
+        val target = worstPhase?.let { StressTestTarget.probeForPhase(it) } ?: StressTestTarget.FULL_SUITE
+        dismissScorecard()
+        start(target)
     }
 
     fun openDiagnosticsFromScorecard() {
@@ -135,17 +176,18 @@ class FullAppStressTestRunner(
         val traceVideo: Boolean
     )
 
-    fun start() {
+    fun start(target: StressTestTarget = _uiState.value.selectedTarget) {
         if (activeRunJob?.isActive == true) {
-            sessionCoordinator.postMessage("Full-App Stress Test is already running.")
+            sessionCoordinator.postMessage("Stress Test is already running.")
             return
         }
         abortReasonRequested = null
         holdAbortJob?.cancel()
         holdAbortJob = null
         inputRouter.cancelAxisRepeat()
+        _scorecardTabIndex.value = 0
         activeRunJob = appScope.launch(Dispatchers.Default) {
-            executeSuite()
+            executeSuite(target)
         }
     }
 
@@ -208,6 +250,7 @@ class FullAppStressTestRunner(
     }
 
     fun dismissScorecard() {
+        _scorecardTabIndex.value = 0
         _uiState.update {
             it.copy(
                 showScorecardModal = false,
@@ -253,26 +296,43 @@ class FullAppStressTestRunner(
             if (minAvailRamMb == Float.MAX_VALUE) 0f else minAvailRamMb
     }
 
-    private suspend fun executeSuite() {
+    private fun shouldRunPhase(target: StressTestTarget, phase: StressPhaseId): Boolean = when (target) {
+        StressTestTarget.FULL_SUITE -> true
+        StressTestTarget.PROBE_IDLE_BASELINE -> phase == StressPhaseId.PREFLIGHT || phase == StressPhaseId.IDLE_BASELINE
+        StressTestTarget.PROBE_CAROUSEL -> phase == StressPhaseId.PREFLIGHT || phase == StressPhaseId.CONSOLE_CAROUSEL
+        StressTestTarget.PROBE_GAME_LISTS -> phase == StressPhaseId.PREFLIGHT || phase == StressPhaseId.GAME_LIST_ART_RAIL
+        StressTestTarget.PROBE_APP_DRAWER -> phase == StressPhaseId.PREFLIGHT || phase == StressPhaseId.APP_DRAWER
+        StressTestTarget.PROBE_SCREEN_2 -> phase == StressPhaseId.PREFLIGHT || phase == StressPhaseId.DUAL_SCREEN_COMPANION
+    }
+
+    private suspend fun executeSuite(target: StressTestTarget = StressTestTarget.FULL_SUITE) {
         val runStartElapsedMs = SystemClock.elapsedRealtime()
         val startingHub = sessionCoordinator.activeHub.value
         val previousReport = loadPreviousReport()
         val isDualScreen = dualScreenEngine.state.value.activeMode != ActiveScreenMode.SINGLE_LANDSCAPE
+        val totalTargetDurationMs = StressPhaseId.targetDurationFor(target).coerceAtLeast(1L)
 
         val phaseResults = mutableListOf<StressPhaseResult>()
         val recordedIssues = mutableListOf<StressRecordedIssue>()
         val telemetryTracker = DeviceTelemetryTracker()
         var savedToggles: SavedDeveloperToggles? = null
+        var savedGamesViewMode: LibraryViewMode? = null
         var baselineRamMb = 0f
         var leakCheckSummary = ""
         var leakSuspected = false
+        var nativeRamPreflight: NativeRamBreakdown? = null
+        var nativeRamPeak: NativeRamBreakdown? = null
+        var nativeRamPostGc: NativeRamBreakdown? = null
+        val clockTicksPerSec = NativeSystemProbes.readClockTicksPerSec()
+        val sessionStartThreads = NativeSystemProbes.captureThreadCpuSnapshot()
 
         _uiState.value = FullAppStressUiState(
             status = FullAppStressStatus.RUNNING,
+            selectedTarget = target,
             currentPhase = StressPhaseId.PREFLIGHT,
-            currentActionLabel = "Locking safety guardrails & enabling profiler...",
+            currentActionLabel = "Locking safety guardrails & starting pinpoint profiler...",
             elapsedMs = 0L,
-            totalTargetMs = StressPhaseId.totalTargetDurationMs,
+            totalTargetMs = totalTargetDurationMs,
             holdAbortProgress = 0f,
             showScorecardModal = false
         )
@@ -283,11 +343,10 @@ class FullAppStressTestRunner(
                 val nowElapsed = SystemClock.elapsedRealtime() - runStartElapsedMs
                 val snap = performanceTelemetryRecorder.snapshot.value.latest
                 telemetryTracker.observe(snap)
-                val totalTarget = StressPhaseId.totalTargetDurationMs.coerceAtLeast(1L)
                 _uiState.update { state ->
                     if (!state.isRunning) state else state.copy(
                         elapsedMs = nowElapsed,
-                        overallProgressFraction = (nowElapsed.toFloat() / totalTarget.toFloat()).coerceIn(0f, 1f),
+                        overallProgressFraction = (nowElapsed.toFloat() / totalTargetDurationMs.toFloat()).coerceIn(0f, 1f),
                         liveFps = snap?.estimatedFps ?: state.liveFps,
                         liveRamMb = snap?.totalPssMb ?: state.liveRamMb,
                         liveCpuPercent = snap?.cpuCoreUsagePercent ?: state.liveCpuPercent,
@@ -303,22 +362,29 @@ class FullAppStressTestRunner(
         try {
             StressTestSafetyGuard.activate()
             sessionCoordinator.setBackdropStressHold(true)
-            developerTelemetryHub.recordBreadcrumb("STRESS_TEST", "START_45S_RESOURCE_SUITE")
+            // Zero-I/O mode while stress phases run so logging never causes observer-effect frame hitches
+            performanceTelemetryRecorder.setDeferredDiskFlush(true)
+            developerLogRecorder.setDeferredDiskFlush(true)
+            PinpointTelemetry.beginSession()
+            developerTelemetryHub.recordBreadcrumb("STRESS_TEST", "START_${target.name}")
             developerLogRecorder.recordInfo(
                 source = "StressTest",
-                summary = "FULL_APP_STRESS_START dualScreen=$isDualScreen startHub=$startingHub",
-                details = "targetDurationMs=${StressPhaseId.totalTargetDurationMs} safetyGuard=LOCKED"
+                summary = "FULL_APP_STRESS_START target=${target.name} dualScreen=$isDualScreen startHub=$startingHub",
+                details = "targetDurationMs=$totalTargetDurationMs safetyGuard=LOCKED zeroIoMode=true"
             )
 
             // Phase 1: Preflight & Input Lockout (2s)
             phaseResults += runPhase(
                 phase = StressPhaseId.PREFLIGHT,
                 recordedIssues = recordedIssues,
-                tracker = telemetryTracker
+                tracker = telemetryTracker,
+                baselineRamMb = 0f,
+                clockTicksPerSec = clockTicksPerSec
             ) { ctx ->
                 ctx.setAction("Locking all touch, stick & button inputs (Hold B 1.5s only)...")
                 withMain { inputRouter.cancelAxisRepeat() }
                 val prefs = preferencesDataSource.preferencesFlow.first()
+                savedGamesViewMode = prefs.gamesViewMode
                 savedToggles = SavedDeveloperToggles(
                     spikeProfiler = prefs.developerSpikeProfilerEnabled,
                     traceInput = prefs.developerTraceInputEnabled,
@@ -327,7 +393,7 @@ class FullAppStressTestRunner(
                     traceDualScreen = prefs.developerTraceDualScreenEnabled,
                     traceVideo = prefs.developerTraceVideoEnabled
                 )
-                ctx.setAction("Auto-enabling Spike Profiler & Subsystem Tracers...")
+                ctx.setAction("Auto-enabling Spike Profiler & Subsystem Tracers (zero-I/O)...")
                 applyDeveloperToggles(
                     SavedDeveloperToggles(
                         spikeProfiler = true,
@@ -339,32 +405,64 @@ class FullAppStressTestRunner(
                     )
                 )
                 ctx.recordAction()
-                ctx.setAction("Capturing baseline CPU/GPU/RAM telemetry...")
+                ctx.setAction("Capturing baseline CPU/GPU/RAM & native smaps snapshot...")
                 dismissTransientUiSafely()
                 val baseSample = performanceTelemetryRecorder.captureImmediateSample()
                 telemetryTracker.observe(baseSample)
                 baselineRamMb = baseSample.totalPssMb
+                nativeRamPreflight = withContext(Dispatchers.IO) {
+                    NativeSystemProbes.captureNativeRamBreakdown("Preflight")
+                }
                 ctx.recordAction()
                 pacePhaseToTarget(ctx, StressPhaseId.PREFLIGHT.targetDurationMs, "Input locked • baseline ${baselineRamMb.toInt()} MB")
-                "Input locked (Hold B 1.5s only); baseline ${baselineRamMb.toInt()} MB RAM"
+                val wvNote = nativeRamPreflight?.webViewChromiumMb?.takeIf { it >= 50f }
+                    ?.let { " • WebView ${it.toInt()} MB" } ?: ""
+                "Input locked (Hold B 1.5s only); baseline ${baselineRamMb.toInt()} MB RAM$wvNote"
             }
 
-            // Phase 2: Brutal 3D Carousel Torture (8s)
-            phaseResults += runPhase(
-                phase = StressPhaseId.CONSOLE_CAROUSEL,
-                recordedIssues = recordedIssues,
-                tracker = telemetryTracker
-            ) { ctx ->
-                ctx.setAction("Entering Library 3D Console Carousel...")
-                dismissTransientUiSafely()
-                withMain {
-                    sessionCoordinator.selectHub(LauncherHub.LIBRARY)
-                    val lib = libraryViewModelProvider()
-                    if (lib.uiState.value.selectedConsole != null) {
-                        lib.onBack()
+            // Phase 2: Hands-Off Idle Baseline (6s) — exposes background/idle loop cost with zero input
+            if (shouldRunPhase(target, StressPhaseId.IDLE_BASELINE)) {
+                phaseResults += runPhase(
+                    phase = StressPhaseId.IDLE_BASELINE,
+                    recordedIssues = recordedIssues,
+                    tracker = telemetryTracker,
+                    baselineRamMb = baselineRamMb,
+                    clockTicksPerSec = clockTicksPerSec
+                ) { ctx ->
+                    ctx.setAction("Settling on Library landing (hands-off idle check)...")
+                    dismissTransientUiSafely()
+                    withMain {
+                        sessionCoordinator.selectHub(LauncherHub.LIBRARY)
+                        val lib = libraryViewModelProvider()
+                        if (lib.uiState.value.selectedConsole != null) {
+                            lib.onBack()
+                        }
                     }
+                    delay(450L)
+                    pacePhaseToTarget(ctx, StressPhaseId.IDLE_BASELINE.targetDurationMs, "Hands-off idle measurement (0 inputs)...")
+                    "6s hands-off idle measurement complete (0 synthetic inputs)"
                 }
-                delay(180L)
+            }
+
+            // Phase 3: Brutal 3D Carousel Torture (8s)
+            if (shouldRunPhase(target, StressPhaseId.CONSOLE_CAROUSEL)) {
+                phaseResults += runPhase(
+                    phase = StressPhaseId.CONSOLE_CAROUSEL,
+                    recordedIssues = recordedIssues,
+                    tracker = telemetryTracker,
+                    baselineRamMb = baselineRamMb,
+                    clockTicksPerSec = clockTicksPerSec
+                ) { ctx ->
+                    ctx.setAction("Entering Library 3D Console Carousel...")
+                    dismissTransientUiSafely()
+                    withMain {
+                        sessionCoordinator.selectHub(LauncherHub.LIBRARY)
+                        val lib = libraryViewModelProvider()
+                        if (lib.uiState.value.selectedConsole != null) {
+                            lib.onBack()
+                        }
+                    }
+                    delay(180L)
 
                 val consoleCount = libraryViewModelProvider().uiState.value.consoles.size
                 if (consoleCount == 0) {
@@ -436,596 +534,689 @@ class FullAppStressTestRunner(
                     "$consoleCount consoles tortured (${ctx.actions} inputs, multi-wrap + reversals + LB/RB)"
                 }
             }
+            }
 
-            // Phase 3: Multi-Console Lists, Box Art, A–Z Rail & Options (8s)
-            phaseResults += runPhase(
-                phase = StressPhaseId.GAME_LIST_ART_RAIL,
-                recordedIssues = recordedIssues,
-                tracker = telemetryTracker
-            ) { ctx ->
-                val lib = libraryViewModelProvider()
-                val populatedConsoles = lib.uiState.value.consoles
-                    .filter { it.gameCount > 0 }
-                    .sortedByDescending { it.gameCount }
-                    .take(2)
+            // Phase 4: Multi-Console Lists, Bookshelf, Box Art, A–Z Rail & Options (8s)
+            if (shouldRunPhase(target, StressPhaseId.GAME_LIST_ART_RAIL)) {
+                phaseResults += runPhase(
+                    phase = StressPhaseId.GAME_LIST_ART_RAIL,
+                    recordedIssues = recordedIssues,
+                    tracker = telemetryTracker,
+                    baselineRamMb = baselineRamMb,
+                    clockTicksPerSec = clockTicksPerSec
+                ) { ctx ->
+                    val lib = libraryViewModelProvider()
+                    val populatedConsoles = lib.uiState.value.consoles
+                        .filter { it.gameCount > 0 }
+                        .sortedByDescending { it.gameCount }
+                        .take(2)
 
-                if (populatedConsoles.isEmpty()) {
-                    ctx.setAction("Library has no local ROMs — checking empty state...")
-                    pacePhaseToTarget(ctx, StressPhaseId.GAME_LIST_ART_RAIL.targetDurationMs, "No ROMs imported (graceful skip)")
-                    "No local ROMs imported — empty library state verified"
-                } else {
-                    val phaseStart = SystemClock.elapsedRealtime()
-                    val phaseDeadline = phaseStart + StressPhaseId.GAME_LIST_ART_RAIL.targetDurationMs
-                    val perConsoleBudgetMs = (StressPhaseId.GAME_LIST_ART_RAIL.targetDurationMs / populatedConsoles.size)
-                        .coerceAtLeast(3_400L)
-                    val visitedLabels = mutableListOf<String>()
+                    if (populatedConsoles.isEmpty()) {
+                        ctx.setAction("Library has no local ROMs — checking empty state...")
+                        pacePhaseToTarget(ctx, StressPhaseId.GAME_LIST_ART_RAIL.targetDurationMs, "No ROMs imported (graceful skip)")
+                        "No local ROMs imported — empty library state verified"
+                    } else {
+                        val phaseStart = SystemClock.elapsedRealtime()
+                        val phaseDeadline = phaseStart + StressPhaseId.GAME_LIST_ART_RAIL.targetDurationMs
+                        val perConsoleBudgetMs = (StressPhaseId.GAME_LIST_ART_RAIL.targetDurationMs / populatedConsoles.size)
+                            .coerceAtLeast(3_400L)
+                        val visitedLabels = mutableListOf<String>()
 
-                    for ((cIdx, console) in populatedConsoles.withIndex()) {
-                        if (SystemClock.elapsedRealtime() >= phaseDeadline - 500L) break
-                        val consoleDeadline = minOf(
-                            phaseDeadline - 250L,
-                            SystemClock.elapsedRealtime() + perConsoleBudgetMs
-                        )
-                        visitedLabels += console.shortName
-                        ctx.setAction("List ${cIdx + 1}/${populatedConsoles.size}: ${console.shortName} (${console.gameCount} games)...")
-                        withMain { lib.openConsole(console.id) }
-                        ctx.recordAction()
-                        delay(200L)
-
-                        // Rapid downward & upward scroll bursts + LB/RB page jumps
-                        ctx.setAction("${console.shortName}: Rapid list scroll & artwork decode...")
-                        repeat(12) { idx ->
-                            if (SystemClock.elapsedRealtime() >= consoleDeadline - 1_700L) return@repeat
-                            sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
-                            ctx.recordAction()
-                            delay(45L)
-                        }
-                        repeat(8) { idx ->
-                            if (SystemClock.elapsedRealtime() >= consoleDeadline - 1_450L) return@repeat
-                            sendCommand(ControllerCommand.MOVE_UP, isRepeat = idx > 0)
-                            ctx.recordAction()
-                            delay(45L)
-                        }
-                        if (SystemClock.elapsedRealtime() < consoleDeadline - 1_250L) {
-                            sendCommand(ControllerCommand.NEXT_HUB)
-                            ctx.recordAction()
-                            delay(90L)
-                            sendCommand(ControllerCommand.PREV_HUB)
-                            ctx.recordAction()
-                            delay(90L)
-                        }
-
-                        // # / A–Z quick-jump rail scrub
-                        if (SystemClock.elapsedRealtime() < consoleDeadline - 1_050L) {
-                            ctx.setAction("${console.shortName}: Scrubbing # / A–Z quick-jump rail...")
-                            sendCommand(ControllerCommand.MOVE_RIGHT)
-                            ctx.recordAction()
-                            delay(100L)
-                            repeat(4) { idx ->
-                                if (SystemClock.elapsedRealtime() >= consoleDeadline - 850L) return@repeat
-                                sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
-                                ctx.recordAction()
-                                delay(55L)
-                            }
-                            sendCommand(ControllerCommand.CONFIRM)
-                            ctx.recordAction()
-                            delay(100L)
-                            sendCommand(ControllerCommand.MOVE_LEFT)
-                            ctx.recordAction()
-                            delay(90L)
-                        }
-
-                        // Hold X -> Game Options drawer + tab flip
-                        if (SystemClock.elapsedRealtime() < consoleDeadline - 650L) {
-                            ctx.setAction("${console.shortName}: Hold X Game Options drawer...")
-                            sendCommand(ControllerCommand.HOLD_ACTION_X)
+                        for ((cIdx, console) in populatedConsoles.withIndex()) {
+                            if (SystemClock.elapsedRealtime() >= phaseDeadline - 500L) break
+                            val consoleDeadline = minOf(
+                                phaseDeadline - 250L,
+                                SystemClock.elapsedRealtime() + perConsoleBudgetMs
+                            )
+                            visitedLabels += console.shortName
+                            ctx.setAction("List ${cIdx + 1}/${populatedConsoles.size}: ${console.shortName} (${console.gameCount} games)...")
+                            withMain { lib.openConsole(console.id) }
                             ctx.recordAction()
                             delay(200L)
-                            sendCommand(ControllerCommand.NEXT_HUB)
-                            ctx.recordAction()
-                            delay(100L)
-                            sendCommand(ControllerCommand.BACK)
-                            ctx.recordAction()
-                            delay(120L)
-                        }
 
-                        // L3 Sort/Filter + R3 Batch Multi-Select toggle
-                        if (SystemClock.elapsedRealtime() < consoleDeadline - 420L) {
-                            ctx.setAction("${console.shortName}: L3 Sort/Filter & R3 Batch toggle...")
-                            sendCommand(ControllerCommand.LEFT_STICK_CLICK)
-                            ctx.recordAction()
-                            delay(160L)
-                            sendCommand(ControllerCommand.BACK)
-                            ctx.recordAction()
-                            delay(100L)
-                            sendCommand(ControllerCommand.RIGHT_STICK_CLICK)
-                            ctx.recordAction()
-                            delay(120L)
-                            sendCommand(ControllerCommand.BACK)
-                            ctx.recordAction()
-                            delay(100L)
-                        }
+                            // Rapid downward & upward scroll bursts + LB/RB page jumps
+                            ctx.setAction("${console.shortName}: Rapid list scroll & artwork decode...")
+                            repeat(10) { idx ->
+                                if (SystemClock.elapsedRealtime() >= consoleDeadline - 1_900L) return@repeat
+                                sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
+                                ctx.recordAction()
+                                delay(45L)
+                            }
+                            repeat(6) { idx ->
+                                if (SystemClock.elapsedRealtime() >= consoleDeadline - 1_650L) return@repeat
+                                sendCommand(ControllerCommand.MOVE_UP, isRepeat = idx > 0)
+                                ctx.recordAction()
+                                delay(45L)
+                            }
+                            if (SystemClock.elapsedRealtime() < consoleDeadline - 1_450L) {
+                                sendCommand(ControllerCommand.NEXT_HUB)
+                                ctx.recordAction()
+                                delay(90L)
+                                sendCommand(ControllerCommand.PREV_HUB)
+                                ctx.recordAction()
+                                delay(90L)
+                            }
 
-                        ctx.setAction("Closing ${console.shortName} list...")
-                        withMain { lib.onBack() }
-                        ctx.recordAction()
-                        delay(150L)
+                            // On the first console, also torture the alphabetical Bookshelf view & 2-step pull-out 3D box
+                            if (cIdx == 0 && SystemClock.elapsedRealtime() < consoleDeadline - 1_050L) {
+                                val prevMode = savedGamesViewMode ?: LibraryViewMode.CAROUSEL
+                                ctx.setAction("${console.shortName}: Bookshelf spine shelves & A pull-out 3D box...")
+                                runCatching { preferencesDataSource.setGamesViewMode(LibraryViewMode.BOOKSHELF) }
+                                delay(180L)
+                                repeat(4) { idx ->
+                                    if (SystemClock.elapsedRealtime() >= consoleDeadline - 850L) return@repeat
+                                    sendCommand(
+                                        if (idx % 2 == 0) ControllerCommand.MOVE_RIGHT else ControllerCommand.MOVE_DOWN,
+                                        isRepeat = false
+                                    )
+                                    ctx.recordAction()
+                                    delay(65L)
+                                }
+                                // Press A once to pull box off shelf (never presses A twice, and SafetyGuard blocks launch anyway)
+                                sendCommand(ControllerCommand.CONFIRM)
+                                ctx.recordAction()
+                                delay(220L)
+                                sendCommand(ControllerCommand.BACK)
+                                ctx.recordAction()
+                                delay(120L)
+                                runCatching { preferencesDataSource.setGamesViewMode(prevMode) }
+                                delay(100L)
+                            }
+
+                            // # / A–Z quick-jump rail scrub
+                            if (SystemClock.elapsedRealtime() < consoleDeadline - 950L) {
+                                ctx.setAction("${console.shortName}: Scrubbing # / A–Z quick-jump rail...")
+                                sendCommand(ControllerCommand.MOVE_RIGHT)
+                                ctx.recordAction()
+                                delay(100L)
+                                repeat(4) { idx ->
+                                    if (SystemClock.elapsedRealtime() >= consoleDeadline - 750L) return@repeat
+                                    sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
+                                    ctx.recordAction()
+                                    delay(55L)
+                                }
+                                sendCommand(ControllerCommand.CONFIRM)
+                                ctx.recordAction()
+                                delay(100L)
+                                sendCommand(ControllerCommand.MOVE_LEFT)
+                                ctx.recordAction()
+                                delay(90L)
+                            }
+
+                            // Hold X -> Game Options drawer + tab flip
+                            if (SystemClock.elapsedRealtime() < consoleDeadline - 600L) {
+                                ctx.setAction("${console.shortName}: Hold X Game Options drawer...")
+                                sendCommand(ControllerCommand.HOLD_ACTION_X)
+                                ctx.recordAction()
+                                delay(200L)
+                                sendCommand(ControllerCommand.NEXT_HUB)
+                                ctx.recordAction()
+                                delay(100L)
+                                sendCommand(ControllerCommand.BACK)
+                                ctx.recordAction()
+                                delay(120L)
+                            }
+
+                            // L3 Sort/Filter + R3 Batch Multi-Select toggle
+                            if (SystemClock.elapsedRealtime() < consoleDeadline - 380L) {
+                                ctx.setAction("${console.shortName}: L3 Sort/Filter & R3 Batch toggle...")
+                                sendCommand(ControllerCommand.LEFT_STICK_CLICK)
+                                ctx.recordAction()
+                                delay(150L)
+                                sendCommand(ControllerCommand.BACK)
+                                ctx.recordAction()
+                                delay(90L)
+                                sendCommand(ControllerCommand.RIGHT_STICK_CLICK)
+                                ctx.recordAction()
+                                delay(110L)
+                                sendCommand(ControllerCommand.BACK)
+                                ctx.recordAction()
+                                delay(90L)
+                            }
+
+                            ctx.setAction("Closing ${console.shortName} list...")
+                            withMain { lib.onBack() }
+                            ctx.recordAction()
+                            delay(140L)
+                        }
+                        "${visitedLabels.joinToString("/")}: ${ctx.actions} multi-console list/bookshelf/rail ops"
                     }
-                    "${visitedLabels.joinToString("/")}: ${ctx.actions} multi-console list/rail/drawer ops"
                 }
             }
 
-            // Phase 4: START Left Pages Blade & All 5 Hubs (6s)
-            phaseResults += runPhase(
-                phase = StressPhaseId.TOP_VISOR_ALL_HUBS,
-                recordedIssues = recordedIssues,
-                tracker = telemetryTracker
-            ) { ctx ->
-                val prefs = preferencesDataSource.preferencesFlow.first()
-                val notes = mutableListOf<String>()
-                val rommConfigured = prefs.rommBaseUrl.isNotBlank()
-                val raConfigured = prefs.raUsername.isNotBlank() && prefs.raApiKey.isNotBlank()
-                val phaseDeadline = SystemClock.elapsedRealtime() + StressPhaseId.TOP_VISOR_ALL_HUBS.targetDurationMs
+            // Capture Peak smaps right after the heaviest carousel + game-list/bookshelf phases
+            if (target == StressTestTarget.FULL_SUITE ||
+                target == StressTestTarget.PROBE_CAROUSEL ||
+                target == StressTestTarget.PROBE_GAME_LISTS
+            ) {
+                nativeRamPeak = withContext(Dispatchers.IO) {
+                    NativeSystemProbes.captureNativeRamBreakdown("Peak")
+                }
+            }
 
-                val hubTour = listOf(
-                    LauncherHub.ROMM to "RomM Cloud Hub",
-                    LauncherHub.RETRO_ACHIEVEMENTS to "RetroAchievements Hub",
-                    LauncherHub.DOWNLOADS to "Downloads Hub",
-                    LauncherHub.SETTINGS to "Settings Hub",
-                    LauncherHub.LIBRARY to "Library Hub"
-                )
+            // Phase 5: START Left Pages Blade & All 5 Hubs (6s)
+            if (shouldRunPhase(target, StressPhaseId.TOP_VISOR_ALL_HUBS)) {
+                phaseResults += runPhase(
+                    phase = StressPhaseId.TOP_VISOR_ALL_HUBS,
+                    recordedIssues = recordedIssues,
+                    tracker = telemetryTracker,
+                    baselineRamMb = baselineRamMb,
+                    clockTicksPerSec = clockTicksPerSec
+                ) { ctx ->
+                    val prefs = preferencesDataSource.preferencesFlow.first()
+                    val notes = mutableListOf<String>()
+                    val rommConfigured = prefs.rommBaseUrl.isNotBlank()
+                    val raConfigured = prefs.raUsername.isNotBlank() && prefs.raApiKey.isNotBlank()
+                    val phaseDeadline = SystemClock.elapsedRealtime() + StressPhaseId.TOP_VISOR_ALL_HUBS.targetDurationMs
 
-                for ((hubIdx, pair) in hubTour.withIndex()) {
-                    val (targetHub, label) = pair
-                    if (SystemClock.elapsedRealtime() >= phaseDeadline - 850L) break
+                    val hubTour = listOf(
+                        LauncherHub.ROMM to "RomM Cloud Hub",
+                        LauncherHub.RETRO_ACHIEVEMENTS to "RetroAchievements Hub",
+                        LauncherHub.DOWNLOADS to "Downloads Hub",
+                        LauncherHub.SETTINGS to "Settings Hub",
+                        LauncherHub.LIBRARY to "Library Hub"
+                    )
 
-                    ctx.setAction("START Left Blade Menu -> $label...")
+                    for ((hubIdx, pair) in hubTour.withIndex()) {
+                        val (targetHub, label) = pair
+                        if (SystemClock.elapsedRealtime() >= phaseDeadline - 850L) break
+
+                        ctx.setAction("START Left Blade Menu -> $label...")
+                        sendCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
+                        ctx.recordAction()
+                        delay(120L)
+
+                        val stepCmd = if (hubIdx % 2 == 0) ControllerCommand.MOVE_DOWN else ControllerCommand.MOVE_UP
+                        sendCommand(stepCmd)
+                        ctx.recordAction()
+                        delay(70L)
+
+                        withMain { sessionCoordinator.selectHubFromLeftPagesMenuTouch(targetHub) }
+                        ctx.recordAction()
+                        delay(220L)
+
+                        when (targetHub) {
+                            LauncherHub.ROMM -> {
+                                if (!rommConfigured) {
+                                    notes += "RomM unconfigured"
+                                } else {
+                                    repeat(4) { idx ->
+                                        sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
+                                        ctx.recordAction()
+                                        delay(55L)
+                                    }
+                                }
+                                rommViewModelProvider().uiState.value
+                            }
+                            LauncherHub.RETRO_ACHIEVEMENTS -> {
+                                if (!raConfigured) {
+                                    notes += "RA signed out"
+                                } else {
+                                    repeat(4) { idx ->
+                                        sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
+                                        ctx.recordAction()
+                                        delay(55L)
+                                    }
+                                }
+                                retroAchievementsViewModelProvider().uiState.value
+                            }
+                            LauncherHub.DOWNLOADS -> {
+                                repeat(4) { idx ->
+                                    sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
+                                    ctx.recordAction()
+                                    delay(55L)
+                                }
+                                downloadsViewModelProvider().uiState.value
+                            }
+                            LauncherHub.SETTINGS -> {
+                                val settingsVm = settingsViewModelProvider()
+                                for (cat in listOf(
+                                    SettingsCategory.APPEARANCE,
+                                    SettingsCategory.CONTROLS,
+                                    SettingsCategory.SYSTEM
+                                )) {
+                                    if (SystemClock.elapsedRealtime() >= phaseDeadline - 850L) break
+                                    withMain { settingsVm.selectCategory(cat, focusContent = false) }
+                                    ctx.recordAction()
+                                    delay(100L)
+                                }
+                            }
+                            LauncherHub.LIBRARY -> {
+                                val stepDir = if (isDualScreen) ControllerCommand.MOVE_RIGHT else ControllerCommand.MOVE_DOWN
+                                repeat(4) { idx ->
+                                    sendCommand(stepDir, isRepeat = idx > 0)
+                                    ctx.recordAction()
+                                    delay(55L)
+                                }
+                            }
+                        }
+                    }
+
+                    // Verify START open -> LT/RT step -> B instant cancel
+                    ctx.setAction("Testing START Left Blade LT/RT + B cancel...")
                     sendCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
                     ctx.recordAction()
-                    delay(120L)
-
-                    val stepCmd = if (hubIdx % 2 == 0) ControllerCommand.MOVE_DOWN else ControllerCommand.MOVE_UP
-                    sendCommand(stepCmd)
+                    delay(140L)
+                    sendCommand(ControllerCommand.TRIGGER_L2)
                     ctx.recordAction()
-                    delay(70L)
+                    delay(110L)
+                    sendCommand(ControllerCommand.TRIGGER_R2)
+                    ctx.recordAction()
+                    delay(110L)
+                    sendCommand(ControllerCommand.BACK)
+                    ctx.recordAction()
+                    delay(140L)
 
-                    withMain { sessionCoordinator.selectHubFromLeftPagesMenuTouch(targetHub) }
+                    pacePhaseToTarget(ctx, StressPhaseId.TOP_VISOR_ALL_HUBS.targetDurationMs, "5-hub blade tour complete")
+                    if (notes.isEmpty()) {
+                        "5-hub tour via Left Blade Menu (${ctx.actions} ops)"
+                    } else {
+                        "5-hub tour (${ctx.actions} ops) • ${notes.joinToString("; ")}"
+                    }
+                }
+            }
+
+            // Phase 6: X App Drawer, Filter & Hold-X Options (4s)
+            if (shouldRunPhase(target, StressPhaseId.APP_DRAWER)) {
+                phaseResults += runPhase(
+                    phase = StressPhaseId.APP_DRAWER,
+                    recordedIssues = recordedIssues,
+                    tracker = telemetryTracker,
+                    baselineRamMb = baselineRamMb,
+                    clockTicksPerSec = clockTicksPerSec
+                ) { ctx ->
+                    val phaseDeadline = SystemClock.elapsedRealtime() + StressPhaseId.APP_DRAWER.targetDurationMs
+                    ctx.setAction("Opening Dedicated App Drawer via X tap...")
+                    withMain { sessionCoordinator.selectHub(LauncherHub.LIBRARY) }
+                    sendCommand(ControllerCommand.ACTION_X)
                     ctx.recordAction()
                     delay(220L)
 
-                    when (targetHub) {
-                        LauncherHub.ROMM -> {
-                            if (!rommConfigured) {
-                                notes += "RomM unconfigured"
-                            } else {
-                                repeat(4) { idx ->
-                                    sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
-                                    ctx.recordAction()
-                                    delay(55L)
-                                }
-                            }
-                            rommViewModelProvider().uiState.value
-                        }
-                        LauncherHub.RETRO_ACHIEVEMENTS -> {
-                            if (!raConfigured) {
-                                notes += "RA signed out"
-                            } else {
-                                repeat(4) { idx ->
-                                    sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
-                                    ctx.recordAction()
-                                    delay(55L)
-                                }
-                            }
-                            retroAchievementsViewModelProvider().uiState.value
-                        }
-                        LauncherHub.DOWNLOADS -> {
-                            repeat(4) { idx ->
-                                sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
-                                ctx.recordAction()
-                                delay(55L)
-                            }
-                            downloadsViewModelProvider().uiState.value
-                        }
-                        LauncherHub.SETTINGS -> {
-                            val settingsVm = settingsViewModelProvider()
-                            for (cat in listOf(
-                                SettingsCategory.APPEARANCE,
-                                SettingsCategory.CONTROLS,
-                                SettingsCategory.SYSTEM
-                            )) {
-                                if (SystemClock.elapsedRealtime() >= phaseDeadline - 850L) break
-                                withMain { settingsVm.selectCategory(cat, focusContent = false) }
-                                ctx.recordAction()
-                                delay(100L)
-                            }
-                        }
-                        LauncherHub.LIBRARY -> {
-                            val stepDir = if (isDualScreen) ControllerCommand.MOVE_RIGHT else ControllerCommand.MOVE_DOWN
-                            repeat(4) { idx ->
-                                sendCommand(stepDir, isRepeat = idx > 0)
-                                ctx.recordAction()
-                                delay(55L)
-                            }
-                        }
+                    if (!sessionCoordinator.appDrawerState.value.isOpen) {
+                        withMain { sessionCoordinator.openAppDrawer() }
+                        delay(180L)
                     }
-                }
 
-                // Verify START open -> LT/RT step -> B instant cancel
-                ctx.setAction("Testing START Left Blade LT/RT + B cancel...")
-                sendCommand(ControllerCommand.TOGGLE_QUICK_PANEL)
-                ctx.recordAction()
-                delay(140L)
-                sendCommand(ControllerCommand.TRIGGER_L2)
-                ctx.recordAction()
-                delay(110L)
-                sendCommand(ControllerCommand.TRIGGER_R2)
-                ctx.recordAction()
-                delay(110L)
-                sendCommand(ControllerCommand.BACK)
-                ctx.recordAction()
-                delay(140L)
+                    val drawerOpen = sessionCoordinator.appDrawerState.value.isOpen
+                    if (!drawerOpen) {
+                        ctx.recordWarning("App Drawer could not open in current display state.")
+                        pacePhaseToTarget(ctx, StressPhaseId.APP_DRAWER.targetDurationMs, "App Drawer gated")
+                        "App Drawer gated by current display state"
+                    } else {
+                        val appsCount = appsViewModelProvider().uiState.value.allApps.size
+                        ctx.setAction("Hammering App Drawer categories & grid ($appsCount apps)...")
+                        repeat(4) { idx ->
+                            sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
+                            ctx.recordAction()
+                            delay(65L)
+                        }
+                        repeat(8) { idx ->
+                            if (SystemClock.elapsedRealtime() >= phaseDeadline - 2_000L) return@repeat
+                            sendCommand(
+                                if (idx % 2 == 0) ControllerCommand.MOVE_RIGHT else ControllerCommand.MOVE_DOWN,
+                                isRepeat = idx > 1
+                            )
+                            ctx.recordAction()
+                            delay(50L)
+                        }
 
-                pacePhaseToTarget(ctx, StressPhaseId.TOP_VISOR_ALL_HUBS.targetDurationMs, "5-hub blade tour complete")
-                if (notes.isEmpty()) {
-                    "5-hub tour via Left Blade Menu (${ctx.actions} ops)"
-                } else {
-                    "5-hub tour (${ctx.actions} ops) • ${notes.joinToString("; ")}"
+                        ctx.setAction("Testing App Drawer live inline filter (Y)...")
+                        withMain { sessionCoordinator.setAppDrawerInlineSearchActive(true) }
+                        for (q in listOf("a", "ar", "s", "")) {
+                            if (SystemClock.elapsedRealtime() >= phaseDeadline - 1_200L) break
+                            withMain { sessionCoordinator.updateAppDrawerInlineSearchQuery(q) }
+                            ctx.recordAction()
+                            delay(95L)
+                        }
+                        withMain { sessionCoordinator.setAppDrawerInlineSearchActive(false) }
+                        ctx.recordAction()
+                        delay(110L)
+
+                        ctx.setAction("Testing Hold-X App Options & toggle burst...")
+                        sendCommand(ControllerCommand.HOLD_ACTION_X)
+                        ctx.recordAction()
+                        delay(200L)
+                        sendCommand(ControllerCommand.BACK)
+                        ctx.recordAction()
+                        delay(120L)
+
+                        if (SystemClock.elapsedRealtime() < phaseDeadline - 550L) {
+                            sendCommand(ControllerCommand.ACTION_X)
+                            ctx.recordAction()
+                            delay(180L)
+                            sendCommand(ControllerCommand.ACTION_X)
+                            ctx.recordAction()
+                            delay(180L)
+                        }
+
+                        pacePhaseToTarget(ctx, StressPhaseId.APP_DRAWER.targetDurationMs - 200L, "Closing App Drawer...")
+                        withMain { sessionCoordinator.closeAppDrawer() }
+                        ctx.recordAction()
+                        delay(120L)
+                        "X App Drawer hammered ($appsCount apps, ${ctx.actions} ops)"
+                    }
                 }
             }
 
-            // Phase 5: X App Drawer, Filter & Hold-X Options (4s)
-            phaseResults += runPhase(
-                phase = StressPhaseId.APP_DRAWER,
-                recordedIssues = recordedIssues,
-                tracker = telemetryTracker
-            ) { ctx ->
-                val phaseDeadline = SystemClock.elapsedRealtime() + StressPhaseId.APP_DRAWER.targetDurationMs
-                ctx.setAction("Opening Dedicated App Drawer via X tap...")
-                withMain { sessionCoordinator.selectHub(LauncherHub.LIBRARY) }
-                sendCommand(ControllerCommand.ACTION_X)
-                ctx.recordAction()
-                delay(220L)
+            // Phase 7: SELECT Quick Panel, Y Global Search & Console Keyboard (4s)
+            if (shouldRunPhase(target, StressPhaseId.QUICK_PANEL_SEARCH_KB)) {
+                phaseResults += runPhase(
+                    phase = StressPhaseId.QUICK_PANEL_SEARCH_KB,
+                    recordedIssues = recordedIssues,
+                    tracker = telemetryTracker,
+                    baselineRamMb = baselineRamMb,
+                    clockTicksPerSec = clockTicksPerSec
+                ) { ctx ->
+                    val phaseDeadline = SystemClock.elapsedRealtime() + StressPhaseId.QUICK_PANEL_SEARCH_KB.targetDurationMs
+                    ctx.setAction("Opening Right Quick Settings Blade via SELECT...")
+                    sendCommand(ControllerCommand.SELECT)
+                    ctx.recordAction()
+                    delay(200L)
+                    if (!sessionCoordinator.isQuickPanelOpen.value) {
+                        withMain { sessionCoordinator.setQuickPanelOpen(true) }
+                        delay(160L)
+                    }
 
-                if (!sessionCoordinator.appDrawerState.value.isOpen) {
-                    withMain { sessionCoordinator.openAppDrawer() }
-                    delay(180L)
-                }
-
-                val drawerOpen = sessionCoordinator.appDrawerState.value.isOpen
-                if (!drawerOpen) {
-                    ctx.recordWarning("App Drawer could not open in current display state.")
-                    pacePhaseToTarget(ctx, StressPhaseId.APP_DRAWER.targetDurationMs, "App Drawer gated")
-                    "App Drawer gated by current display state"
-                } else {
-                    val appsCount = appsViewModelProvider().uiState.value.allApps.size
-                    ctx.setAction("Hammering App Drawer categories & grid ($appsCount apps)...")
+                    ctx.setAction("Hammering Quick Panel rows & Right-Stick steppers...")
                     repeat(4) { idx ->
                         sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
                         ctx.recordAction()
                         delay(65L)
                     }
-                    repeat(8) { idx ->
-                        if (SystemClock.elapsedRealtime() >= phaseDeadline - 2_000L) return@repeat
+                    repeat(2) { idx ->
                         sendCommand(
-                            if (idx % 2 == 0) ControllerCommand.MOVE_RIGHT else ControllerCommand.MOVE_DOWN,
-                            isRepeat = idx > 1
+                            if (idx % 2 == 0) ControllerCommand.RIGHT_STICK_UP else ControllerCommand.RIGHT_STICK_DOWN,
+                            isRepeat = idx > 0
                         )
                         ctx.recordAction()
-                        delay(50L)
+                        delay(70L)
+                    }
+                    repeat(2) { idx ->
+                        sendCommand(
+                            if (idx % 2 == 0) ControllerCommand.RIGHT_STICK_RIGHT else ControllerCommand.RIGHT_STICK_LEFT,
+                            isRepeat = idx > 0
+                        )
+                        ctx.recordAction()
+                        delay(70L)
+                    }
+                    sendCommand(ControllerCommand.SELECT)
+                    ctx.recordAction()
+                    delay(150L)
+                    withMain { sessionCoordinator.setQuickPanelOpen(false) }
+
+                    ctx.setAction("Opening Unified Global Search via Y tap...")
+                    sendCommand(ControllerCommand.ACTION_Y)
+                    ctx.recordAction()
+                    delay(180L)
+                    if (!sessionCoordinator.isSearchOverlayOpen.value) {
+                        withMain { sessionCoordinator.openSearchOverlay() }
+                        delay(140L)
                     }
 
-                    ctx.setAction("Testing App Drawer live inline filter (Y)...")
-                    withMain { sessionCoordinator.setAppDrawerInlineSearchActive(true) }
-                    for (q in listOf("a", "ar", "s", "")) {
-                        if (SystemClock.elapsedRealtime() >= phaseDeadline - 1_200L) break
-                        withMain { sessionCoordinator.updateAppDrawerInlineSearchQuery(q) }
+                    ctx.setAction("Hammering live Global Search query bursts...")
+                    for (q in listOf("m", "ma", "zel", "")) {
+                        if (SystemClock.elapsedRealtime() >= phaseDeadline - 1_450L) break
+                        withMain { sessionCoordinator.updateSearchQuery(q) }
                         ctx.recordAction()
-                        delay(95L)
+                        delay(85L)
                     }
-                    withMain { sessionCoordinator.setAppDrawerInlineSearchActive(false) }
-                    ctx.recordAction()
-                    delay(110L)
-
-                    ctx.setAction("Testing Hold-X App Options & toggle burst...")
-                    sendCommand(ControllerCommand.HOLD_ACTION_X)
-                    ctx.recordAction()
-                    delay(200L)
-                    sendCommand(ControllerCommand.BACK)
-                    ctx.recordAction()
-                    delay(120L)
-
-                    if (SystemClock.elapsedRealtime() < phaseDeadline - 550L) {
-                        sendCommand(ControllerCommand.ACTION_X)
+                    withMain { sessionCoordinator.updateSearchQuery("ma") }
+                    repeat(3) { idx ->
+                        if (SystemClock.elapsedRealtime() >= phaseDeadline - 1_150L) return@repeat
+                        sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
                         ctx.recordAction()
-                        delay(180L)
-                        sendCommand(ControllerCommand.ACTION_X)
-                        ctx.recordAction()
-                        delay(180L)
+                        delay(60L)
                     }
 
-                    pacePhaseToTarget(ctx, StressPhaseId.APP_DRAWER.targetDurationMs - 200L, "Closing App Drawer...")
+                    ctx.setAction("Console Keyboard cursor torture...")
+                    withMain {
+                        consoleKeyboardController.open(
+                            fieldId = "stress_test_keyboard",
+                            title = "Stress Test Keyboard",
+                            initialText = "ArcDS",
+                            onTextChanged = {},
+                            onSubmit = {}
+                        )
+                    }
+                    ctx.recordAction()
+                    delay(150L)
+                    val kbPattern = listOf(
+                        ControllerCommand.MOVE_RIGHT,
+                        ControllerCommand.MOVE_DOWN,
+                        ControllerCommand.CONFIRM,
+                        ControllerCommand.MOVE_LEFT,
+                        ControllerCommand.MOVE_UP,
+                        ControllerCommand.CONFIRM
+                    )
+                    for (cmd in kbPattern) {
+                        if (SystemClock.elapsedRealtime() >= phaseDeadline - 450L) break
+                        withMain { consoleKeyboardController.handleCommand(cmd) }
+                        ctx.recordAction()
+                        delay(55L)
+                    }
+                    withMain {
+                        consoleKeyboardController.closeKeepingText()
+                        sessionCoordinator.updateSearchQuery("")
+                        sessionCoordinator.closeSearchOverlay()
+                    }
+                    ctx.recordAction()
+                    pacePhaseToTarget(ctx, StressPhaseId.QUICK_PANEL_SEARCH_KB.targetDurationMs, "Overlays & Keyboard clean")
+                    "SELECT Quick Panel, Y Search & Keyboard tortured (${ctx.actions} ops)"
+                }
+            }
+
+            // Phase 8: Dual-Screen Companion Sync (3.5s)
+            if (shouldRunPhase(target, StressPhaseId.DUAL_SCREEN_COMPANION)) {
+                phaseResults += runPhase(
+                    phase = StressPhaseId.DUAL_SCREEN_COMPANION,
+                    recordedIssues = recordedIssues,
+                    tracker = telemetryTracker,
+                    baselineRamMb = baselineRamMb,
+                    clockTicksPerSec = clockTicksPerSec,
+                    skipIf = !isDualScreen,
+                    skipNote = "Single-screen device — Screen 2 checks N/A"
+                ) { ctx ->
+                    val companionVm = companionViewModelProvider()
+                    ctx.setAction("Rapid Screen 1->Screen 2 console dossier sync bursts...")
+                    withMain { sessionCoordinator.selectHub(LauncherHub.LIBRARY) }
+                    repeat(8) { idx ->
+                        sendCommand(
+                            if (idx < 5) ControllerCommand.MOVE_RIGHT else ControllerCommand.MOVE_LEFT,
+                            isRepeat = idx > 0
+                        )
+                        ctx.recordAction()
+                        delay(80L)
+                    }
+
+                    ctx.setAction("Screen 2 Sleep Curtain & Wake cycle...")
+                    withMain { companionVm.sleepCompanionScreen() }
+                    ctx.recordAction()
+                    delay(380L)
+                    withMain { companionVm.wakeCompanionScreen() }
+                    ctx.recordAction()
+                    delay(320L)
+
+                    ctx.setAction("Cycling Screen 2 App Drawer sync...")
+                    withMain { sessionCoordinator.openAppDrawer() }
+                    ctx.recordAction()
+                    delay(350L)
                     withMain { sessionCoordinator.closeAppDrawer() }
                     ctx.recordAction()
-                    delay(120L)
-                    "X App Drawer hammered ($appsCount apps, ${ctx.actions} ops)"
+                    delay(180L)
+
+                    pacePhaseToTarget(ctx, StressPhaseId.DUAL_SCREEN_COMPANION.targetDurationMs, "Screen 2 sync clean")
+                    "Screen 2 dossier sync, Sleep/Wake & App Drawer passed (${ctx.actions} ops)"
                 }
             }
 
-            // Phase 6: SELECT Quick Panel, Y Global Search & Console Keyboard (4s)
-            phaseResults += runPhase(
-                phase = StressPhaseId.QUICK_PANEL_SEARCH_KB,
-                recordedIssues = recordedIssues,
-                tracker = telemetryTracker
-            ) { ctx ->
-                val phaseDeadline = SystemClock.elapsedRealtime() + StressPhaseId.QUICK_PANEL_SEARCH_KB.targetDurationMs
-                ctx.setAction("Opening Right Quick Settings Blade via SELECT...")
-                sendCommand(ControllerCommand.SELECT)
-                ctx.recordAction()
-                delay(200L)
-                if (!sessionCoordinator.isQuickPanelOpen.value) {
-                    withMain { sessionCoordinator.setQuickPanelOpen(true) }
-                    delay(160L)
-                }
+            // Phase 9: 4-Way Parallel Room Database Read-Only Query Storm (3.5s)
+            if (shouldRunPhase(target, StressPhaseId.DATABASE_QUERY_BURST)) {
+                phaseResults += runPhase(
+                    phase = StressPhaseId.DATABASE_QUERY_BURST,
+                    recordedIssues = recordedIssues,
+                    tracker = telemetryTracker,
+                    baselineRamMb = baselineRamMb,
+                    clockTicksPerSec = clockTicksPerSec
+                ) { ctx ->
+                    val waveLatenciesMs = mutableListOf<Long>()
+                    var totalConsoles = 0
+                    var totalGames = 0
+                    var totalQueries = 0
+                    val phaseDeadline = SystemClock.elapsedRealtime() + StressPhaseId.DATABASE_QUERY_BURST.targetDurationMs
 
-                ctx.setAction("Hammering Quick Panel rows & Right-Stick steppers...")
-                repeat(4) { idx ->
-                    sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
-                    ctx.recordAction()
-                    delay(65L)
-                }
-                repeat(2) { idx ->
-                    sendCommand(
-                        if (idx % 2 == 0) ControllerCommand.RIGHT_STICK_UP else ControllerCommand.RIGHT_STICK_DOWN,
-                        isRepeat = idx > 0
-                    )
-                    ctx.recordAction()
-                    delay(70L)
-                }
-                repeat(2) { idx ->
-                    sendCommand(
-                        if (idx % 2 == 0) ControllerCommand.RIGHT_STICK_RIGHT else ControllerCommand.RIGHT_STICK_LEFT,
-                        isRepeat = idx > 0
-                    )
-                    ctx.recordAction()
-                    delay(70L)
-                }
-                sendCommand(ControllerCommand.SELECT)
-                ctx.recordAction()
-                delay(150L)
-                withMain { sessionCoordinator.setQuickPanelOpen(false) }
+                    withContext(Dispatchers.IO) {
+                        var wave = 0
+                        while (isActive && SystemClock.elapsedRealtime() < phaseDeadline - 200L) {
+                            wave++
+                            ctx.setAction("4-way parallel Room DB query storm • wave #$wave...")
+                            val startNs = System.nanoTime()
+                            val results = coroutineScope {
+                                listOf(
+                                    async(Dispatchers.IO) {
+                                        val consoles = database.consoleDao().getAllOnce()
+                                        val localGames = database.gameDao().getLocalCatalogSlimOnce()
+                                        consoles.size to localGames.size
+                                    },
+                                    async(Dispatchers.IO) {
+                                        val allGamesCount = database.gameDao().countAllGamesOnce()
+                                        val cloudIds = database.gameDao().getAllCloudGameIds()
+                                        allGamesCount to cloudIds.size
+                                    },
+                                    async(Dispatchers.IO) {
+                                        val profiles = database.emulatorProfileDao().getAllOnce()
+                                        val customProfiles = database.emulatorProfileDao().getCustomProfilesOnce()
+                                        val downloads = database.downloadQueueDao().getAllOnce()
+                                        profiles.size + customProfiles.size to downloads.size
+                                    },
+                                    async(Dispatchers.IO) {
+                                        val shortcuts = database.shortcutDao().getAppShortcutsOnce()
+                                        val collections = database.collectionDao().getCollectionsOnce()
+                                        val collectionItems = database.collectionDao().getAllItemsOnce()
+                                        shortcuts.size to (collections.size + collectionItems.size)
+                                    }
+                                ).awaitAll()
+                            }
+                            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
 
-                ctx.setAction("Opening Unified Global Search via Y tap...")
-                sendCommand(ControllerCommand.ACTION_Y)
-                ctx.recordAction()
-                delay(180L)
-                if (!sessionCoordinator.isSearchOverlayOpen.value) {
-                    withMain { sessionCoordinator.openSearchOverlay() }
-                    delay(140L)
-                }
-
-                ctx.setAction("Hammering live Global Search query bursts...")
-                for (q in listOf("m", "ma", "zel", "")) {
-                    if (SystemClock.elapsedRealtime() >= phaseDeadline - 1_450L) break
-                    withMain { sessionCoordinator.updateSearchQuery(q) }
-                    ctx.recordAction()
-                    delay(85L)
-                }
-                withMain { sessionCoordinator.updateSearchQuery("ma") }
-                repeat(3) { idx ->
-                    if (SystemClock.elapsedRealtime() >= phaseDeadline - 1_150L) return@repeat
-                    sendCommand(ControllerCommand.MOVE_DOWN, isRepeat = idx > 0)
-                    ctx.recordAction()
-                    delay(60L)
-                }
-
-                ctx.setAction("Console Keyboard cursor torture...")
-                withMain {
-                    consoleKeyboardController.open(
-                        fieldId = "stress_test_keyboard",
-                        title = "Stress Test Keyboard",
-                        initialText = "ArcDS",
-                        onTextChanged = {},
-                        onSubmit = {}
-                    )
-                }
-                ctx.recordAction()
-                delay(150L)
-                val kbPattern = listOf(
-                    ControllerCommand.MOVE_RIGHT,
-                    ControllerCommand.MOVE_DOWN,
-                    ControllerCommand.CONFIRM,
-                    ControllerCommand.MOVE_LEFT,
-                    ControllerCommand.MOVE_UP,
-                    ControllerCommand.CONFIRM
-                )
-                for (cmd in kbPattern) {
-                    if (SystemClock.elapsedRealtime() >= phaseDeadline - 450L) break
-                    withMain { consoleKeyboardController.handleCommand(cmd) }
-                    ctx.recordAction()
-                    delay(55L)
-                }
-                withMain {
-                    consoleKeyboardController.closeKeepingText()
-                    sessionCoordinator.updateSearchQuery("")
-                    sessionCoordinator.closeSearchOverlay()
-                }
-                ctx.recordAction()
-                pacePhaseToTarget(ctx, StressPhaseId.QUICK_PANEL_SEARCH_KB.targetDurationMs, "Overlays & Keyboard clean")
-                "SELECT Quick Panel, Y Search & Keyboard tortured (${ctx.actions} ops)"
-            }
-
-            // Phase 7: Dual-Screen Companion Sync (3.5s)
-            phaseResults += runPhase(
-                phase = StressPhaseId.DUAL_SCREEN_COMPANION,
-                recordedIssues = recordedIssues,
-                tracker = telemetryTracker,
-                skipIf = !isDualScreen,
-                skipNote = "Single-screen device — Screen 2 checks N/A"
-            ) { ctx ->
-                val companionVm = companionViewModelProvider()
-                ctx.setAction("Rapid Screen 1->Screen 2 console dossier sync bursts...")
-                withMain { sessionCoordinator.selectHub(LauncherHub.LIBRARY) }
-                repeat(8) { idx ->
-                    sendCommand(
-                        if (idx < 5) ControllerCommand.MOVE_RIGHT else ControllerCommand.MOVE_LEFT,
-                        isRepeat = idx > 0
-                    )
-                    ctx.recordAction()
-                    delay(80L)
-                }
-
-                ctx.setAction("Screen 2 Sleep Curtain & Wake cycle...")
-                withMain { companionVm.sleepCompanionScreen() }
-                ctx.recordAction()
-                delay(380L)
-                withMain { companionVm.wakeCompanionScreen() }
-                ctx.recordAction()
-                delay(320L)
-
-                ctx.setAction("Cycling Screen 2 App Drawer sync...")
-                withMain { sessionCoordinator.openAppDrawer() }
-                ctx.recordAction()
-                delay(350L)
-                withMain { sessionCoordinator.closeAppDrawer() }
-                ctx.recordAction()
-                delay(180L)
-
-                pacePhaseToTarget(ctx, StressPhaseId.DUAL_SCREEN_COMPANION.targetDurationMs, "Screen 2 sync clean")
-                "Screen 2 dossier sync, Sleep/Wake & App Drawer passed (${ctx.actions} ops)"
-            }
-
-            // Phase 8: 4-Way Parallel Room Database Read-Only Query Storm (3.5s)
-            phaseResults += runPhase(
-                phase = StressPhaseId.DATABASE_QUERY_BURST,
-                recordedIssues = recordedIssues,
-                tracker = telemetryTracker
-            ) { ctx ->
-                val waveLatenciesMs = mutableListOf<Long>()
-                var totalConsoles = 0
-                var totalGames = 0
-                var totalQueries = 0
-                val phaseDeadline = SystemClock.elapsedRealtime() + StressPhaseId.DATABASE_QUERY_BURST.targetDurationMs
-
-                withContext(Dispatchers.IO) {
-                    var wave = 0
-                    while (isActive && SystemClock.elapsedRealtime() < phaseDeadline - 200L) {
-                        wave++
-                        ctx.setAction("4-way parallel Room DB query storm • wave #$wave...")
-                        val startNs = System.nanoTime()
-                        val results = coroutineScope {
-                            listOf(
-                                async(Dispatchers.IO) {
-                                    val consoles = database.consoleDao().getAllOnce()
-                                    val localGames = database.gameDao().getLocalCatalogSlimOnce()
-                                    consoles.size to localGames.size
-                                },
-                                async(Dispatchers.IO) {
-                                    val allGamesCount = database.gameDao().countAllGamesOnce()
-                                    val cloudIds = database.gameDao().getAllCloudGameIds()
-                                    allGamesCount to cloudIds.size
-                                },
-                                async(Dispatchers.IO) {
-                                    val profiles = database.emulatorProfileDao().getAllOnce()
-                                    val customProfiles = database.emulatorProfileDao().getCustomProfilesOnce()
-                                    val downloads = database.downloadQueueDao().getAllOnce()
-                                    profiles.size + customProfiles.size to downloads.size
-                                },
-                                async(Dispatchers.IO) {
-                                    val shortcuts = database.shortcutDao().getAppShortcutsOnce()
-                                    val collections = database.collectionDao().getCollectionsOnce()
-                                    val collectionItems = database.collectionDao().getAllItemsOnce()
-                                    shortcuts.size to (collections.size + collectionItems.size)
-                                }
-                            ).awaitAll()
+                            waveLatenciesMs += elapsedMs
+                            totalConsoles = results[0].first
+                            totalGames = results[1].first
+                            totalQueries += 10
+                            ctx.recordAction()
+                            if (elapsedMs > 300L) {
+                                ctx.recordWarning("Slow 4-way parallel Room wave #$wave: ${elapsedMs}ms")
+                            }
+                            delay(90L)
                         }
-                        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                    }
+                    val sorted = waveLatenciesMs.sorted()
+                    val avgMs = if (sorted.isEmpty()) 0L else sorted.sum() / sorted.size
+                    val p95Ms = if (sorted.isEmpty()) 0L else sorted[((sorted.size - 1) * 0.95f).toInt()]
+                    "${sorted.size} parallel waves ($totalQueries queries) • avg ${avgMs}ms / P95 ${p95Ms}ms ($totalConsoles sys, $totalGames games)"
+                }
+            }
 
-                        waveLatenciesMs += elapsedMs
-                        totalConsoles = results[0].first
-                        totalGames = results[1].first
-                        totalQueries += 10
+            // Phase 10: 2-Cycle Coil Churn & Low-Memory Trim (4s)
+            if (shouldRunPhase(target, StressPhaseId.COIL_AND_MEMORY_TRIM)) {
+                phaseResults += runPhase(
+                    phase = StressPhaseId.COIL_AND_MEMORY_TRIM,
+                    recordedIssues = recordedIssues,
+                    tracker = telemetryTracker,
+                    baselineRamMb = baselineRamMb,
+                    clockTicksPerSec = clockTicksPerSec
+                ) { ctx ->
+                    withMain { sessionCoordinator.selectHub(LauncherHub.LIBRARY) }
+                    val stepCmd = if (isDualScreen) ControllerCommand.MOVE_RIGHT else ControllerCommand.MOVE_DOWN
+                    val revCmd = if (isDualScreen) ControllerCommand.MOVE_LEFT else ControllerCommand.MOVE_UP
+                    var peakCycleRamMb = 0f
+                    var lastRecoveredRamMb = 0f
+                    val totalCycles = 2
+
+                    for (cycle in 1..totalCycles) {
+                        ctx.setAction("Cycle $cycle/$totalCycles: Evicting Coil RAM cache...")
+                        clearCoilRamCacheAction()
                         ctx.recordAction()
-                        if (elapsedMs > 300L) {
-                            ctx.recordWarning("Slow 4-way parallel Room wave #$wave: ${elapsedMs}ms")
+                        delay(140L)
+
+                        ctx.setAction("Cycle $cycle/$totalCycles: Rapid carousel scroll forcing fresh artwork decode...")
+                        val dirCmd = if (cycle % 2 == 1) stepCmd else revCmd
+                        repeat(6) { idx ->
+                            sendCommand(dirCmd, isRepeat = idx > 0)
+                            ctx.recordAction()
+                            delay(65L)
                         }
-                        delay(90L)
+                        val preTrimSample = runCatching { performanceTelemetryRecorder.captureImmediateSample() }.getOrNull()
+                        telemetryTracker.observe(preTrimSample)
+                        peakCycleRamMb = max(peakCycleRamMb, preTrimSample?.totalPssMb ?: 0f)
+
+                        ctx.setAction("Cycle $cycle/$totalCycles: Injecting TRIM_MEMORY_RUNNING_LOW...")
+                        simulateLowMemoryTrimAction()
+                        ctx.recordAction()
+                        delay(260L)
+                        val postTrimSample = runCatching { performanceTelemetryRecorder.captureImmediateSample() }.getOrNull()
+                        telemetryTracker.observe(postTrimSample)
+                        lastRecoveredRamMb = postTrimSample?.totalPssMb ?: lastRecoveredRamMb
+                    }
+
+                    pacePhaseToTarget(ctx, StressPhaseId.COIL_AND_MEMORY_TRIM.targetDurationMs, "2x eviction & trim verified")
+                    "2x Coil evict + decode + TRIM_MEMORY_RUNNING_LOW (peak ${peakCycleRamMb.toInt()}MB -> ${lastRecoveredRamMb.toInt()}MB)"
+                }
+            }
+
+            // Phase 11: Force GC, Leak Check & Final Audit (2s)
+            if (shouldRunPhase(target, StressPhaseId.FINAL_GC_AND_LEAK_CHECK)) {
+                phaseResults += runPhase(
+                    phase = StressPhaseId.FINAL_GC_AND_LEAK_CHECK,
+                    recordedIssues = recordedIssues,
+                    tracker = telemetryTracker,
+                    baselineRamMb = baselineRamMb,
+                    clockTicksPerSec = clockTicksPerSec
+                ) { ctx ->
+                    ctx.setAction("Dismissing overlays & returning to starting hub...")
+                    dismissTransientUiSafely()
+                    withMain { sessionCoordinator.selectHub(startingHub) }
+                    ctx.recordAction()
+                    delay(180L)
+
+                    ctx.setAction("Running Force GC & WeakReference leak audit...")
+                    val gcAudit = performanceTelemetryRecorder.runForceGcAndLeakCheckDetailed()
+                    leakCheckSummary = gcAudit.summaryLine
+                    ctx.recordAction()
+                    leakSuspected = gcAudit.leakSuspected
+                    if (leakSuspected) {
+                        ctx.recordWarning("Leak auditor flagged retained memory: $leakCheckSummary")
+                    }
+                    nativeRamPostGc = withContext(Dispatchers.IO) {
+                        NativeSystemProbes.captureNativeRamBreakdown("Post-GC")
+                    }
+                    pacePhaseToTarget(ctx, StressPhaseId.FINAL_GC_AND_LEAK_CHECK.targetDurationMs, "Compiling pinpoint scorecard...")
+                    leakCheckSummary.ifBlank { "GC cleanup & leak audit complete" }
+                }
+            } else {
+                // Targeted probe: capture end smaps snapshot cleanly without waiting for full GC phase
+                if (nativeRamPeak == null) {
+                    nativeRamPeak = withContext(Dispatchers.IO) {
+                        NativeSystemProbes.captureNativeRamBreakdown("Peak")
                     }
                 }
-                val sorted = waveLatenciesMs.sorted()
-                val avgMs = if (sorted.isEmpty()) 0L else sorted.sum() / sorted.size
-                val p95Ms = if (sorted.isEmpty()) 0L else sorted[((sorted.size - 1) * 0.95f).toInt()]
-                "${sorted.size} parallel waves ($totalQueries queries) • avg ${avgMs}ms / P95 ${p95Ms}ms ($totalConsoles sys, $totalGames games)"
-            }
-
-            // Phase 9: 2-Cycle Coil Churn & Low-Memory Trim (4s)
-            phaseResults += runPhase(
-                phase = StressPhaseId.COIL_AND_MEMORY_TRIM,
-                recordedIssues = recordedIssues,
-                tracker = telemetryTracker
-            ) { ctx ->
-                withMain { sessionCoordinator.selectHub(LauncherHub.LIBRARY) }
-                val stepCmd = if (isDualScreen) ControllerCommand.MOVE_RIGHT else ControllerCommand.MOVE_DOWN
-                val revCmd = if (isDualScreen) ControllerCommand.MOVE_LEFT else ControllerCommand.MOVE_UP
-                var peakCycleRamMb = 0f
-                var lastRecoveredRamMb = 0f
-                val totalCycles = 2
-
-                for (cycle in 1..totalCycles) {
-                    ctx.setAction("Cycle $cycle/$totalCycles: Evicting Coil RAM cache...")
-                    clearCoilRamCacheAction()
-                    ctx.recordAction()
-                    delay(140L)
-
-                    ctx.setAction("Cycle $cycle/$totalCycles: Rapid carousel scroll forcing fresh artwork decode...")
-                    val dirCmd = if (cycle % 2 == 1) stepCmd else revCmd
-                    repeat(6) { idx ->
-                        sendCommand(dirCmd, isRepeat = idx > 0)
-                        ctx.recordAction()
-                        delay(65L)
-                    }
-                    val preTrimSample = runCatching { performanceTelemetryRecorder.captureImmediateSample() }.getOrNull()
-                    telemetryTracker.observe(preTrimSample)
-                    peakCycleRamMb = max(peakCycleRamMb, preTrimSample?.totalPssMb ?: 0f)
-
-                    ctx.setAction("Cycle $cycle/$totalCycles: Injecting TRIM_MEMORY_RUNNING_LOW...")
-                    simulateLowMemoryTrimAction()
-                    ctx.recordAction()
-                    delay(260L)
-                    val postTrimSample = runCatching { performanceTelemetryRecorder.captureImmediateSample() }.getOrNull()
-                    telemetryTracker.observe(postTrimSample)
-                    lastRecoveredRamMb = postTrimSample?.totalPssMb ?: lastRecoveredRamMb
-                }
-
-                pacePhaseToTarget(ctx, StressPhaseId.COIL_AND_MEMORY_TRIM.targetDurationMs, "2x eviction & trim verified")
-                "2x Coil evict + decode + TRIM_MEMORY_RUNNING_LOW (peak ${peakCycleRamMb.toInt()}MB -> ${lastRecoveredRamMb.toInt()}MB)"
-            }
-
-            // Phase 10: Force GC, Leak Check & Final Audit (2s)
-            phaseResults += runPhase(
-                phase = StressPhaseId.FINAL_GC_AND_LEAK_CHECK,
-                recordedIssues = recordedIssues,
-                tracker = telemetryTracker
-            ) { ctx ->
-                ctx.setAction("Dismissing overlays & returning to starting hub...")
-                dismissTransientUiSafely()
-                withMain { sessionCoordinator.selectHub(startingHub) }
-                ctx.recordAction()
-                delay(180L)
-
-                ctx.setAction("Running Force GC & WeakReference leak audit...")
-                val gcAudit = performanceTelemetryRecorder.runForceGcAndLeakCheckDetailed()
-                leakCheckSummary = gcAudit.summaryLine
-                ctx.recordAction()
-                leakSuspected = gcAudit.leakSuspected
-                if (leakSuspected) {
-                    ctx.recordWarning("Leak auditor flagged retained memory: $leakCheckSummary")
-                }
-                pacePhaseToTarget(ctx, StressPhaseId.FINAL_GC_AND_LEAK_CHECK.targetDurationMs, "Compiling resource scorecard...")
-                leakCheckSummary.ifBlank { "GC cleanup & leak audit complete" }
+                leakCheckSummary = "Skipped (targeted ${target.badgeLabel} probe)"
             }
 
             val totalElapsed = SystemClock.elapsedRealtime() - runStartElapsedMs
-            val report = buildReport(
+            val sessionEndThreads = NativeSystemProbes.captureThreadCpuSnapshot()
+            val sessionTopCpuThreads = NativeSystemProbes.computeTopCpuThreads(
+                before = sessionStartThreads,
+                after = sessionEndThreads,
+                wallMs = totalElapsed,
+                clockTicksPerSec = clockTicksPerSec,
+                limit = 8
+            )
+            // End zero-I/O mode before persisting the dated run folder
+            performanceTelemetryRecorder.setDeferredDiskFlush(false)
+            developerLogRecorder.setDeferredDiskFlush(false)
+
+            val rawReport = buildReport(
+                target = target,
                 totalDurationMs = totalElapsed,
                 wasAborted = false,
                 abortReason = null,
@@ -1035,29 +1226,43 @@ class FullAppStressTestRunner(
                 leakSuspected = leakSuspected,
                 phases = phaseResults,
                 issues = recordedIssues,
-                tracker = telemetryTracker
+                tracker = telemetryTracker,
+                nativeRamPreflight = nativeRamPreflight,
+                nativeRamPeak = nativeRamPeak,
+                nativeRamPostGc = nativeRamPostGc,
+                sessionTopCpuThreads = sessionTopCpuThreads
             )
-            val delta = FullAppStressScoring.computeRunDelta(report, previousReport)
-            val savedReportPath = persistReportAndLog(report, delta)
+            val delta = FullAppStressScoring.computeRunDelta(rawReport, previousReport)
+            val (savedReport, savedMessage) = persistReportAndLog(rawReport, delta)
 
             _uiState.update {
                 it.copy(
                     status = FullAppStressStatus.COMPLETED,
+                    selectedTarget = target,
                     elapsedMs = totalElapsed,
                     overallProgressFraction = 1f,
                     phaseProgressFraction = 1f,
                     holdAbortProgress = 0f,
                     completedPhases = phaseResults.toList(),
-                    latestReport = report,
+                    latestReport = savedReport,
                     previousRunDelta = delta,
                     showScorecardModal = true,
-                    exportStatusMessage = savedReportPath
+                    exportStatusMessage = savedMessage
                 )
             }
         } catch (ce: CancellationException) {
             val reason = abortReasonRequested ?: ce.message ?: "Stress test aborted"
             val totalElapsed = SystemClock.elapsedRealtime() - runStartElapsedMs
-            val report = buildReport(
+            val sessionEndThreads = NativeSystemProbes.captureThreadCpuSnapshot()
+            val sessionTopCpuThreads = NativeSystemProbes.computeTopCpuThreads(
+                before = sessionStartThreads,
+                after = sessionEndThreads,
+                wallMs = totalElapsed.coerceAtLeast(1L),
+                clockTicksPerSec = clockTicksPerSec,
+                limit = 8
+            )
+            val rawReport = buildReport(
+                target = target,
                 totalDurationMs = totalElapsed,
                 wasAborted = true,
                 abortReason = reason,
@@ -1065,30 +1270,36 @@ class FullAppStressTestRunner(
                 baselineRamMb = baselineRamMb,
                 leakCheckSummary = "Skipped (aborted early)",
                 leakSuspected = false,
-                phases = fillRemainingPhasesAsAborted(phaseResults),
+                phases = fillRemainingPhasesAsAborted(target, phaseResults),
                 issues = recordedIssues,
-                tracker = telemetryTracker
+                tracker = telemetryTracker,
+                nativeRamPreflight = nativeRamPreflight,
+                nativeRamPeak = nativeRamPeak,
+                nativeRamPostGc = nativeRamPostGc,
+                sessionTopCpuThreads = sessionTopCpuThreads
             )
-            val delta = FullAppStressScoring.computeRunDelta(report, previousReport)
-            // Use NonCancellable cleanup when logging an abort
-            val savedAbortPath = withContext(kotlinx.coroutines.NonCancellable) {
+            val delta = FullAppStressScoring.computeRunDelta(rawReport, previousReport)
+            val (savedReport, savedAbortMsg) = withContext(kotlinx.coroutines.NonCancellable) {
+                performanceTelemetryRecorder.setDeferredDiskFlush(false)
+                developerLogRecorder.setDeferredDiskFlush(false)
                 developerLogRecorder.recordWarning(
                     source = "StressTest",
-                    summary = "FULL_APP_STRESS_ABORTED reason=$reason elapsedMs=$totalElapsed",
-                    details = "completedPhases=${phaseResults.size}/10 issues=${recordedIssues.size}"
+                    summary = "FULL_APP_STRESS_ABORTED target=${target.name} reason=$reason elapsedMs=$totalElapsed",
+                    details = "completedPhases=${phaseResults.size} issues=${recordedIssues.size}"
                 )
-                runCatching { persistReportAndLog(report, delta) }.getOrNull()
+                runCatching { persistReportAndLog(rawReport, delta) }.getOrElse { rawReport to null }
             }
             _uiState.update {
                 it.copy(
                     status = FullAppStressStatus.ABORTED,
+                    selectedTarget = target,
                     elapsedMs = totalElapsed,
                     holdAbortProgress = 0f,
-                    completedPhases = report.phases,
-                    latestReport = report,
+                    completedPhases = savedReport.phases,
+                    latestReport = savedReport,
                     previousRunDelta = delta,
                     showScorecardModal = true,
-                    exportStatusMessage = savedAbortPath
+                    exportStatusMessage = savedAbortMsg
                 )
             }
             sessionCoordinator.postMessage("Stress test stopped: $reason")
@@ -1101,7 +1312,16 @@ class FullAppStressTestRunner(
                 summary = "Runner error: ${t.message ?: t.javaClass.simpleName}",
                 timestampMs = System.currentTimeMillis()
             )
-            val report = buildReport(
+            val sessionEndThreads = NativeSystemProbes.captureThreadCpuSnapshot()
+            val sessionTopCpuThreads = NativeSystemProbes.computeTopCpuThreads(
+                before = sessionStartThreads,
+                after = sessionEndThreads,
+                wallMs = totalElapsed.coerceAtLeast(1L),
+                clockTicksPerSec = clockTicksPerSec,
+                limit = 8
+            )
+            val rawReport = buildReport(
+                target = target,
                 totalDurationMs = totalElapsed,
                 wasAborted = true,
                 abortReason = t.message ?: "Unexpected error",
@@ -1109,29 +1329,36 @@ class FullAppStressTestRunner(
                 baselineRamMb = baselineRamMb,
                 leakCheckSummary = "Interrupted by error",
                 leakSuspected = false,
-                phases = fillRemainingPhasesAsAborted(phaseResults),
+                phases = fillRemainingPhasesAsAborted(target, phaseResults),
                 issues = recordedIssues,
-                tracker = telemetryTracker
+                tracker = telemetryTracker,
+                nativeRamPreflight = nativeRamPreflight,
+                nativeRamPeak = nativeRamPeak,
+                nativeRamPostGc = nativeRamPostGc,
+                sessionTopCpuThreads = sessionTopCpuThreads
             )
-            val delta = FullAppStressScoring.computeRunDelta(report, previousReport)
-            val savedCrashPath = withContext(kotlinx.coroutines.NonCancellable) {
+            val delta = FullAppStressScoring.computeRunDelta(rawReport, previousReport)
+            val (savedReport, savedCrashMsg) = withContext(kotlinx.coroutines.NonCancellable) {
+                performanceTelemetryRecorder.setDeferredDiskFlush(false)
+                developerLogRecorder.setDeferredDiskFlush(false)
                 developerLogRecorder.recordError(
                     source = "StressTest",
                     summary = "FULL_APP_STRESS_CRASH ${t.message ?: t.javaClass.simpleName}",
                     throwable = t
                 )
-                runCatching { persistReportAndLog(report, delta) }.getOrNull()
+                runCatching { persistReportAndLog(rawReport, delta) }.getOrElse { rawReport to null }
             }
             _uiState.update {
                 it.copy(
                     status = FullAppStressStatus.ABORTED,
+                    selectedTarget = target,
                     elapsedMs = totalElapsed,
                     holdAbortProgress = 0f,
-                    completedPhases = report.phases,
-                    latestReport = report,
+                    completedPhases = savedReport.phases,
+                    latestReport = savedReport,
                     previousRunDelta = delta,
                     showScorecardModal = true,
-                    exportStatusMessage = savedCrashPath
+                    exportStatusMessage = savedCrashMsg
                 )
             }
         } finally {
@@ -1139,11 +1366,17 @@ class FullAppStressTestRunner(
             hudTickerJob = null
             holdAbortJob?.cancel()
             holdAbortJob = null
+            PinpointTelemetry.endSession()
+            performanceTelemetryRecorder.setDeferredDiskFlush(false)
+            developerLogRecorder.setDeferredDiskFlush(false)
             StressTestSafetyGuard.deactivate()
             sessionCoordinator.setBackdropStressHold(false)
             withContext(kotlinx.coroutines.NonCancellable) {
                 runCatching { withMain { inputRouter.cancelAxisRepeat() } }
                 dismissTransientUiSafely()
+                savedGamesViewMode?.let { origMode ->
+                    runCatching { preferencesDataSource.setGamesViewMode(origMode) }
+                }
                 runCatching {
                     withMain { sessionCoordinator.selectHub(startingHub) }
                 }
@@ -1212,6 +1445,8 @@ class FullAppStressTestRunner(
         phase: StressPhaseId,
         recordedIssues: MutableList<StressRecordedIssue>,
         tracker: DeviceTelemetryTracker,
+        baselineRamMb: Float = 0f,
+        clockTicksPerSec: Long = 100L,
         skipIf: Boolean = false,
         skipNote: String = "",
         block: suspend (PhaseContext) -> String
@@ -1219,7 +1454,7 @@ class FullAppStressTestRunner(
         val phaseStartMs = SystemClock.elapsedRealtime()
         val ctx = PhaseContext(phase, phaseStartMs, recordedIssues)
         ctx.setAction("Starting ${phase.title}...")
-        developerTelemetryHub.recordBreadcrumb("STRESS_PHASE", "${phase.stepNumber}/10 ${phase.name}")
+        developerTelemetryHub.recordBreadcrumb("STRESS_PHASE", "${phase.stepNumber}/${StressPhaseId.entries.size} ${phase.name}")
 
         if (skipIf) {
             val snap = performanceTelemetryRecorder.snapshot.value.latest
@@ -1239,6 +1474,10 @@ class FullAppStressTestRunner(
             _uiState.update { it.copy(completedPhases = it.completedPhases + skippedResult) }
             return skippedResult
         }
+
+        PinpointTelemetry.markPhaseStart()
+        performanceTelemetryRecorder.resetCompanionWindowStats()
+        val phaseStartThreads = NativeSystemProbes.captureThreadCpuSnapshot()
 
         val beforeSample = runCatching { performanceTelemetryRecorder.captureImmediateSample() }.getOrNull()
         tracker.observe(beforeSample)
@@ -1303,6 +1542,19 @@ class FullAppStressTestRunner(
         tracker.observe(endSample)
         endSample?.let { synchronized(samples) { samples += it } }
 
+        val durationMs = (SystemClock.elapsedRealtime() - phaseStartMs).coerceAtLeast(1L)
+        val companionStats = performanceTelemetryRecorder.consumeCompanionWindowStats()
+        val phaseEndThreads = NativeSystemProbes.captureThreadCpuSnapshot()
+        val phaseTopThreads = NativeSystemProbes.computeTopCpuThreads(
+            before = phaseStartThreads,
+            after = phaseEndThreads,
+            wallMs = durationMs,
+            clockTicksPerSec = clockTicksPerSec,
+            limit = 5
+        )
+        val phaseTopRecomps = PinpointTelemetry.collectPhaseRecompDeltas(limit = 5)
+            .map { RecompositionHotspot(it.first, it.second) }
+
         val snapshotSamples = synchronized(samples) { samples.toList() }
         val fpsSamples = snapshotSamples.map { it.estimatedFps }.filter { it > 0f }
         val avgFps = if (fpsSamples.isEmpty()) 0f else fpsSamples.average().toFloat()
@@ -1312,7 +1564,6 @@ class FullAppStressTestRunner(
         val peakRamMb = snapshotSamples.maxOfOrNull { it.totalPssMb } ?: startRamMb
         val endRamMb = endSample?.totalPssMb ?: peakRamMb
         val ramDeltaMb = endRamMb - startRamMb
-        val durationMs = SystemClock.elapsedRealtime() - phaseStartMs
 
         val cpuSamples = snapshotSamples.filter { it.cpuCoreUsagePercent > 0f }
         val avgCpuPercent = if (cpuSamples.isEmpty()) 0f else cpuSamples.map { it.cpuCoreUsagePercent }.average().toFloat()
@@ -1320,20 +1571,25 @@ class FullAppStressTestRunner(
         val avgCpuTotalCapacityPercent = if (cpuSamples.isEmpty()) 0f else cpuSamples.map { it.cpuTotalCapacityPercent }.average().toFloat()
         val peakThreadCount = snapshotSamples.maxOfOrNull { it.activeThreadCount } ?: 0
 
-        val gpuSamples = snapshotSamples.filter { it.measuredFrames > 0 && it.avgGpuMs > 0f }
+        val framedSamples = snapshotSamples.filter { it.measuredFrames > 0 }
+        val gpuSamples = framedSamples.filter { it.avgGpuMs > 0f }
         val avgGpuMs = if (gpuSamples.isEmpty()) 0f else gpuSamples.map { it.avgGpuMs }.average().toFloat()
         val peakGpuMs = gpuSamples.maxOfOrNull { it.avgGpuMs } ?: 0f
         val refreshHz = tracker.displayRefreshHz.coerceAtLeast(30f)
         val frameBudgetMs = 1000f / refreshHz
         val gpuBudgetPercent = if (avgGpuMs > 0f) (avgGpuMs / frameBudgetMs) * 100f else 0f
         val peakGraphicsMb = snapshotSamples.maxOfOrNull { it.graphicsMemoryMb } ?: 0f
-        val syncSamples = snapshotSamples.filter { it.measuredFrames > 0 && it.avgSyncUploadMs > 0f }
+        val syncSamples = framedSamples.filter { it.avgSyncUploadMs > 0f }
         val avgSyncUploadMs = if (syncSamples.isEmpty()) 0f else syncSamples.map { it.avgSyncUploadMs }.average().toFloat()
-        val uiDrawSamples = snapshotSamples.filter { it.measuredFrames > 0 }.map {
+        val avgAnimMs = if (framedSamples.isEmpty()) 0f else framedSamples.map { it.avgAnimMs }.average().toFloat()
+        val avgLayoutMs = if (framedSamples.isEmpty()) 0f else framedSamples.map { it.avgLayoutMeasureMs }.average().toFloat()
+        val avgDrawMs = if (framedSamples.isEmpty()) 0f else framedSamples.map { it.avgDrawMs }.average().toFloat()
+        val avgCmdIssueMs = if (framedSamples.isEmpty()) 0f else framedSamples.map { it.avgCommandIssueMs }.average().toFloat()
+        val uiDrawSamples = framedSamples.map {
             (it.avgInputMs + it.avgAnimMs + it.avgLayoutMeasureMs + it.avgDrawMs).coerceAtLeast(0f)
         }.filter { it > 0f }
         val avgUiDrawMs = if (uiDrawSamples.isEmpty()) 0f else uiDrawSamples.average().toFloat()
-        val rtSamples = snapshotSamples.filter { it.measuredFrames > 0 }.map {
+        val rtSamples = framedSamples.map {
             (it.avgCommandIssueMs + it.avgSwapBuffersMs).coerceAtLeast(0f)
         }.filter { it > 0f }
         val avgRenderThreadMs = if (rtSamples.isEmpty()) 0f else rtSamples.average().toFloat()
@@ -1355,7 +1611,8 @@ class FullAppStressTestRunner(
             peakGraphicsMb = peakGraphicsMb,
             peakJavaHeapPercent = peakJavaHeapPercent,
             peakRamMb = peakRamMb,
-            deviceTotalRamMb = tracker.deviceTotalRamMb
+            deviceTotalRamMb = tracker.deviceTotalRamMb,
+            baselineRamMb = baselineRamMb
         )
 
         val result = StressPhaseResult(
@@ -1384,7 +1641,16 @@ class FullAppStressTestRunner(
             peakNativeHeapMb = peakNativeHeapMb,
             peakCoilCacheMb = peakCoilCacheMb,
             avgUiDrawMs = avgUiDrawMs,
-            avgRenderThreadMs = avgRenderThreadMs
+            avgRenderThreadMs = avgRenderThreadMs,
+            avgAnimMs = avgAnimMs,
+            avgLayoutMs = avgLayoutMs,
+            avgDrawMs = avgDrawMs,
+            avgCmdIssueMs = avgCmdIssueMs,
+            companionAvgFrameMs = companionStats.avgFrameMs,
+            companionJankPercent = companionStats.jankPercent,
+            companionWorstFrameMs = companionStats.maxFrameMs,
+            topCpuThreads = phaseTopThreads,
+            topRecompositions = phaseTopRecomps
         )
         _uiState.update { it.copy(completedPhases = it.completedPhases + result) }
         return result
@@ -1432,24 +1698,30 @@ class FullAppStressTestRunner(
         preferencesDataSource.setDeveloperTraceVideoEnabled(toggles.traceVideo)
     }
 
-    private fun fillRemainingPhasesAsAborted(completed: List<StressPhaseResult>): List<StressPhaseResult> {
+    private fun fillRemainingPhasesAsAborted(
+        target: StressTestTarget,
+        completed: List<StressPhaseResult>
+    ): List<StressPhaseResult> {
         val byPhase = completed.associateBy { it.phase }
-        return StressPhaseId.entries.map { phase ->
-            byPhase[phase] ?: StressPhaseResult(
-                phase = phase,
-                grade = StressPhaseGrade.ABORTED,
-                durationMs = 0L,
-                avgFps = 0f,
-                jankPercent = 0f,
-                worstFrameMs = 0f,
-                peakRamMb = 0f,
-                ramDeltaMb = 0f,
-                notes = "Not reached (stopped early)"
-            )
-        }
+        return StressPhaseId.entries
+            .filter { shouldRunPhase(target, it) }
+            .map { phase ->
+                byPhase[phase] ?: StressPhaseResult(
+                    phase = phase,
+                    grade = StressPhaseGrade.ABORTED,
+                    durationMs = 0L,
+                    avgFps = 0f,
+                    jankPercent = 0f,
+                    worstFrameMs = 0f,
+                    peakRamMb = 0f,
+                    ramDeltaMb = 0f,
+                    notes = "Not reached (stopped early)"
+                )
+            }
     }
 
     private fun buildReport(
+        target: StressTestTarget,
         totalDurationMs: Long,
         wasAborted: Boolean,
         abortReason: String?,
@@ -1459,7 +1731,11 @@ class FullAppStressTestRunner(
         leakSuspected: Boolean,
         phases: List<StressPhaseResult>,
         issues: List<StressRecordedIssue>,
-        tracker: DeviceTelemetryTracker
+        tracker: DeviceTelemetryTracker,
+        nativeRamPreflight: NativeRamBreakdown?,
+        nativeRamPeak: NativeRamBreakdown?,
+        nativeRamPostGc: NativeRamBreakdown?,
+        sessionTopCpuThreads: List<CpuThreadUsage>
     ): FullAppStressReport {
         val evaluated = phases.filter {
             it.grade != StressPhaseGrade.SKIPPED && it.grade != StressPhaseGrade.ABORTED
@@ -1474,14 +1750,15 @@ class FullAppStressTestRunner(
             listOf(
                 "AGSL Backdrops",
                 "AGSL Card Lighting",
-                "GPU 3D Relief",
+                "Baked 3D Relief",
                 "GPU Logo Outlines",
                 "HW Bitmaps",
-                "Cached Reflections"
+                "Center ±2 Reflections"
             )
         } else {
             listOf(
-                "Cached Reflections",
+                "Baked 3D Relief",
+                "Center ±2 Reflections",
                 "Unit Brushes"
             )
         }
@@ -1500,6 +1777,66 @@ class FullAppStressTestRunner(
             phases = phases,
             leakSuspected = leakSuspected,
             wasAborted = wasAborted
+        )
+        val artworkAudit = PinpointTelemetry.collectArtworkAudit(limit = 5)
+        val artworkOffenders = buildList {
+            artworkAudit.topOversizedDecodes.forEach { rec ->
+                add(
+                    ArtworkDecodeOffender(
+                        key = rec.key,
+                        reason = "OVERSIZED",
+                        detail = "${rec.widthPx}x${rec.heightPx} (${rec.sourceTag}, ${rec.decodeMs}ms)",
+                        decodeMs = rec.decodeMs,
+                        widthPx = rec.widthPx,
+                        heightPx = rec.heightPx
+                    )
+                )
+            }
+            artworkAudit.topDuplicates.forEach { dup ->
+                add(
+                    ArtworkDecodeOffender(
+                        key = dup.key,
+                        reason = "DUPLICATE",
+                        detail = "decoded at ${dup.sizes.size} sizes: ${dup.sizes.joinToString(", ")}"
+                    )
+                )
+            }
+            artworkAudit.topSlowDecodes.forEach { rec ->
+                add(
+                    ArtworkDecodeOffender(
+                        key = rec.key,
+                        reason = "SLOW",
+                        detail = "${rec.decodeMs}ms (${rec.sourceTag}, ${rec.widthPx}x${rec.heightPx})",
+                        decodeMs = rec.decodeMs,
+                        widthPx = rec.widthPx,
+                        heightPx = rec.heightPx
+                    )
+                )
+            }
+        }
+        val recompositionHotspots = PinpointTelemetry.collectSessionRecompLeaderboard(limit = 8)
+            .map { RecompositionHotspot(it.first, it.second) }
+        val qualityInvariants = PinpointTelemetry.snapshotQualityInvariants().summaryBadges()
+        val baselineContaminated = FullAppStressScoring.isBaselineRamContaminated(
+            baselineRamMb = baselineRamMb,
+            deviceTotalRamMb = tracker.deviceTotalRamMb
+        )
+        val baselineContaminationNote = if (baselineContaminated) {
+            val wv = nativeRamPreflight?.webViewChromiumMb?.toInt() ?: 0
+            val wvText = if (wv >= 40) " (includes ~${wv} MB WebView/Chromium)" else ""
+            "Pre-run RAM started at ${baselineRamMb.toInt()} MB$wvText — phases graded on phase RAM delta."
+        } else {
+            null
+        }
+        val culprits = FullAppStressScoring.buildPinpointCulprits(
+            phases = phases,
+            audit = resourceAudit,
+            nativeRamPreflight = nativeRamPreflight,
+            nativeRamPeak = nativeRamPeak,
+            sessionTopCpuThreads = sessionTopCpuThreads,
+            artworkOffenders = artworkOffenders,
+            recompositionHotspots = recompositionHotspots,
+            baselineContaminated = baselineContaminated
         )
         val nowMs = System.currentTimeMillis()
         val formattedTs = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(nowMs))
@@ -1524,7 +1861,21 @@ class FullAppStressTestRunner(
             safetyBlocksTriggered = StressTestSafetyGuard.blockedAttemptCount,
             phases = phases,
             issues = issues.toList(),
-            resourceAudit = resourceAudit
+            resourceAudit = resourceAudit,
+            target = target,
+            baselineContaminated = baselineContaminated,
+            baselineContaminationNote = baselineContaminationNote,
+            nativeRamPreflight = nativeRamPreflight,
+            nativeRamPeak = nativeRamPeak,
+            nativeRamPostGc = nativeRamPostGc,
+            sessionTopCpuThreads = sessionTopCpuThreads,
+            artworkOffenders = artworkOffenders,
+            recompositionHotspots = recompositionHotspots,
+            qualityInvariants = qualityInvariants,
+            culprits = culprits,
+            totalArtworkDecodes = artworkAudit.totalDecodes,
+            artworkDiskDecodes = artworkAudit.diskDecodes,
+            artworkMemoryHits = artworkAudit.memoryHits
         )
     }
 
@@ -1544,6 +1895,32 @@ class FullAppStressTestRunner(
                             severity = item.optString("severity", "WARN"),
                             summary = item.optString("summary", ""),
                             timestampMs = item.optLong("timestampMs", 0L)
+                        )
+                    )
+                }
+            }
+            val phasesArr = obj.optJSONArray("phases") ?: JSONArray()
+            val phases = buildList {
+                for (i in 0 until phasesArr.length()) {
+                    val p = phasesArr.optJSONObject(i) ?: continue
+                    val phaseId = StressPhaseId.entries.firstOrNull { it.name == p.optString("phase") } ?: continue
+                    val grade = StressPhaseGrade.entries.firstOrNull { it.name == p.optString("grade") }
+                        ?: StressPhaseGrade.PASS
+                    add(
+                        StressPhaseResult(
+                            phase = phaseId,
+                            grade = grade,
+                            durationMs = p.optLong("durationMs", 0L),
+                            avgFps = p.optDouble("avgFps", 0.0).toFloat(),
+                            jankPercent = p.optDouble("jankPercent", 0.0).toFloat(),
+                            worstFrameMs = p.optDouble("worstFrameMs", 0.0).toFloat(),
+                            peakRamMb = p.optDouble("peakRamMb", 0.0).toFloat(),
+                            ramDeltaMb = p.optDouble("ramDeltaMb", 0.0).toFloat(),
+                            avgCpuPercent = p.optDouble("avgCpuPercent", 0.0).toFloat(),
+                            peakCpuPercent = p.optDouble("peakCpuPercent", 0.0).toFloat(),
+                            avgGpuMs = p.optDouble("avgGpuMs", 0.0).toFloat(),
+                            peakGpuMs = p.optDouble("peakGpuMs", 0.0).toFloat(),
+                            peakGraphicsMb = p.optDouble("peakGraphicsMb", 0.0).toFloat()
                         )
                     )
                 }
@@ -1589,6 +1966,8 @@ class FullAppStressTestRunner(
                 bottleneckClassification = auditObj?.optString("bottleneckClassification", "Balanced") ?: "Balanced",
                 activeGpuOffloadFeatures = offloadFeatures
             )
+            val savedTarget = StressTestTarget.entries.firstOrNull { it.name == obj.optString("target") }
+                ?: StressTestTarget.FULL_SUITE
             FullAppStressReport(
                 completedAtEpochMs = obj.optLong("completedAtEpochMs", 0L),
                 formattedTimestamp = obj.optString("formattedTimestamp", ""),
@@ -1607,19 +1986,62 @@ class FullAppStressTestRunner(
                 leakCheckSummary = obj.optString("leakCheckSummary", ""),
                 leakSuspected = obj.optBoolean("leakSuspected", false),
                 safetyBlocksTriggered = obj.optInt("safetyBlocksTriggered", 0),
-                phases = emptyList(),
+                phases = phases,
                 issues = issues,
-                resourceAudit = resourceAudit
+                resourceAudit = resourceAudit,
+                target = savedTarget
             )
         }.getOrNull()
     }
 
+    private fun serializeRamBreakdown(snap: NativeRamBreakdown?): JSONObject? {
+        if (snap == null) return null
+        return JSONObject().apply {
+            put("label", snap.label)
+            put("totalPssMb", snap.totalPssMb.toDouble())
+            put("webViewChromiumMb", snap.webViewChromiumMb.toDouble())
+            put("gpuGrallocKgslMb", snap.gpuGrallocKgslMb.toDouble())
+            put("skiaHwuiNativeHeapMb", snap.skiaHwuiNativeHeapMb.toDouble())
+            put("bitmapsAshmemMb", snap.bitmapsAshmemMb.toDouble())
+            put("artDexCodeMb", snap.artDexCodeMb.toDouble())
+            put("sqliteRoomMb", snap.sqliteRoomMb.toDouble())
+            put("otherMb", snap.otherMb.toDouble())
+            put("parsedFromSmaps", snap.parsedFromSmaps)
+        }
+    }
+
     private suspend fun persistReportAndLog(
-        report: FullAppStressReport,
+        rawReport: FullAppStressReport,
         delta: com.kvn92.arcds.data.model.StressRunDelta?
-    ): String? = withContext(Dispatchers.IO) {
+    ): Pair<FullAppStressReport, String?> = withContext(Dispatchers.IO) {
+        val publicLogsDir = runCatching {
+            android.os.Environment.getExternalStorageDirectory()?.let { ext ->
+                File(ext, "${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}").apply {
+                    if (!exists()) mkdirs()
+                }
+            }?.takeIf { it.exists() && it.canWrite() }
+        }.getOrNull() ?: runCatching {
+            appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.apply { mkdirs() }
+        }.getOrNull() ?: privateLogsDir
+
+        val folderName = NativeSystemProbes.formatDatedStressFolderName(
+            epochMs = rawReport.completedAtEpochMs,
+            targetSlug = rawReport.target.folderSlug
+        )
+        val runFolder = File(publicLogsDir, folderName).apply {
+            runCatching { if (!exists()) mkdirs() }
+        }
+        val runDisplayDir = if (publicLogsDir.absolutePath.endsWith("/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}")) {
+            "/${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}/$folderName"
+        } else {
+            runFolder.absolutePath
+        }
+        val report = rawReport.copy(runFolderPath = runDisplayDir)
         val audit = report.resourceAudit
+
         val root = JSONObject().apply {
+            put("target", report.target.name)
+            put("runFolderPath", report.runFolderPath)
             put("completedAtEpochMs", report.completedAtEpochMs)
             put("formattedTimestamp", report.formattedTimestamp)
             put("totalDurationMs", report.totalDurationMs)
@@ -1634,6 +2056,8 @@ class FullAppStressTestRunner(
             put("baselineRamMb", report.baselineRamMb.toDouble())
             put("peakRamMb", report.peakRamMb.toDouble())
             put("finalRamMb", report.finalRamMb.toDouble())
+            put("baselineContaminated", report.baselineContaminated)
+            put("baselineContaminationNote", report.baselineContaminationNote ?: "")
             put("leakCheckSummary", report.leakCheckSummary)
             put("leakSuspected", report.leakSuspected)
             put("safetyBlocksTriggered", report.safetyBlocksTriggered)
@@ -1680,6 +2104,95 @@ class FullAppStressTestRunner(
                     put("optimizationHints", hintsArr)
                 }
             )
+            val phasesJson = JSONArray()
+            report.phases.forEach { p ->
+                phasesJson.put(
+                    JSONObject().apply {
+                        put("phase", p.phase.name)
+                        put("grade", p.grade.name)
+                        put("durationMs", p.durationMs)
+                        put("avgFps", p.avgFps.toDouble())
+                        put("jankPercent", p.jankPercent.toDouble())
+                        put("worstFrameMs", p.worstFrameMs.toDouble())
+                        put("peakRamMb", p.peakRamMb.toDouble())
+                        put("ramDeltaMb", p.ramDeltaMb.toDouble())
+                        put("avgCpuPercent", p.avgCpuPercent.toDouble())
+                        put("peakCpuPercent", p.peakCpuPercent.toDouble())
+                        put("avgGpuMs", p.avgGpuMs.toDouble())
+                        put("peakGpuMs", p.peakGpuMs.toDouble())
+                        put("peakGraphicsMb", p.peakGraphicsMb.toDouble())
+                        put("avgAnimMs", p.avgAnimMs.toDouble())
+                        put("avgLayoutMs", p.avgLayoutMs.toDouble())
+                        put("avgDrawMs", p.avgDrawMs.toDouble())
+                        put("avgSyncUploadMs", p.avgSyncUploadMs.toDouble())
+                        put("avgCmdIssueMs", p.avgCmdIssueMs.toDouble())
+                        put("companionAvgFrameMs", p.companionAvgFrameMs.toDouble())
+                        put("companionJankPercent", p.companionJankPercent.toDouble())
+                        put("companionWorstFrameMs", p.companionWorstFrameMs.toDouble())
+                        put("notes", p.notes)
+                    }
+                )
+            }
+            put("phases", phasesJson)
+
+            val culpritsJson = JSONArray()
+            report.culprits.forEach { c ->
+                culpritsJson.put(
+                    JSONObject().apply {
+                        put("rank", c.rank)
+                        put("category", c.category)
+                        put("severity", c.severity)
+                        put("title", c.title)
+                        put("evidence", c.evidence)
+                        put("actionHint", c.actionHint)
+                    }
+                )
+            }
+            put("culprits", culpritsJson)
+
+            val nativeRamJson = JSONObject().apply {
+                serializeRamBreakdown(report.nativeRamPreflight)?.let { put("preflight", it) }
+                serializeRamBreakdown(report.nativeRamPeak)?.let { put("peak", it) }
+                serializeRamBreakdown(report.nativeRamPostGc)?.let { put("postGc", it) }
+            }
+            put("nativeRamMap", nativeRamJson)
+
+            val threadsJson = JSONArray()
+            report.sessionTopCpuThreads.forEach { t ->
+                threadsJson.put(
+                    JSONObject().apply {
+                        put("tid", t.tid)
+                        put("threadName", t.threadName)
+                        put("cpuCorePercent", t.cpuCorePercent.toDouble())
+                        put("cpuTimeMs", t.cpuTimeMs.toDouble())
+                    }
+                )
+            }
+            put("topCpuThreads", threadsJson)
+
+            val offendersJson = JSONArray()
+            report.artworkOffenders.forEach { o ->
+                offendersJson.put(
+                    JSONObject().apply {
+                        put("key", o.key)
+                        put("reason", o.reason)
+                        put("detail", o.detail)
+                    }
+                )
+            }
+            put("artworkOffenders", offendersJson)
+
+            val recompJson = JSONArray()
+            report.recompositionHotspots.forEach { r ->
+                recompJson.put(
+                    JSONObject().apply {
+                        put("componentName", r.componentName)
+                        put("count", r.count)
+                    }
+                )
+            }
+            put("recompositionHotspots", recompJson)
+
             val issuesJson = JSONArray()
             report.issues.forEach { issue ->
                 issuesJson.put(
@@ -1698,8 +2211,10 @@ class FullAppStressTestRunner(
             lastRunFile.writeText(root.toString(2))
         }
 
+        val pinpointText = FullAppStressScoring.formatPinpointReport(report, delta)
         val details = buildString {
-            appendLine("grade=${report.letterGrade} score=${report.overallScore}/100 durationMs=${report.totalDurationMs}")
+            appendLine("target=${report.target.displayLabel} grade=${report.letterGrade} score=${report.overallScore}/100 durationMs=${report.totalDurationMs}")
+            appendLine("runFolder=$runDisplayDir")
             appendLine("avgFps=${String.format(Locale.US, "%.1f", report.avgFps)} avgJankPct=${String.format(Locale.US, "%.1f", report.avgJankPercent)}% worstFrameMs=${String.format(Locale.US, "%.1f", report.worstFrameMs)}")
             appendLine("ramBaselineMb=${report.baselineRamMb.toInt()} ramPeakMb=${report.peakRamMb.toInt()} ramFinalMb=${report.finalRamMb.toInt()} leakSuspected=${report.leakSuspected}")
             appendLine("CPU [${audit.cpuStatus.label}]: avg=${String.format(Locale.US, "%.1f", audit.avgCpuCorePercent)}% peak=${String.format(Locale.US, "%.1f", audit.peakCpuCorePercent)}% (1-core) | totalAvg=${String.format(Locale.US, "%.1f", audit.avgCpuTotalCapacityPercent)}% (${audit.cpuCores} cores) peakThreads=${audit.peakThreadCount} hotspot=${audit.heaviestCpuPhase?.shortLabel ?: "N/A"}")
@@ -1731,40 +2246,44 @@ class FullAppStressTestRunner(
 
         developerLogRecorder.recordInfo(
             source = "StressTest",
-            summary = "FULL_APP_STRESS_DONE grade=${report.letterGrade} (${report.overallScore}/100) avgFps=${String.format(Locale.US, "%.1f", report.avgFps)} cpu=${audit.avgCpuCorePercent.toInt()}% gpu=${String.format(Locale.US, "%.1f", audit.avgGpuMs)}ms vram=${audit.peakGraphicsMb.toInt()}MB peakRam=${report.peakRamMb.toInt()}MB issues=${report.issues.size}",
-            details = details
+            summary = "FULL_APP_STRESS_DONE target=${report.target.folderSlug} grade=${report.letterGrade} (${report.overallScore}/100) avgFps=${String.format(Locale.US, "%.1f", report.avgFps)} cpu=${audit.avgCpuCorePercent.toInt()}% gpu=${String.format(Locale.US, "%.1f", audit.avgGpuMs)}ms vram=${audit.peakGraphicsMb.toInt()}MB peakRam=${report.peakRamMb.toInt()}MB folder=$folderName",
+            details = pinpointText
         )
 
-        // Always persist complete stress report, performance metrics, issues log, and diagnostic bundle to /ArcDS/logs/
-        val publicLogsDir = runCatching {
-            android.os.Environment.getExternalStorageDirectory()?.let { ext ->
-                File(ext, "${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}").apply {
-                    if (!exists()) mkdirs()
-                }
-            }?.takeIf { it.exists() && it.canWrite() }
-        }.getOrNull() ?: runCatching {
-            appContext.getExternalFilesDir(AppStorageLayout.SUBDIR_LOGS)?.apply { mkdirs() }
-        }.getOrNull() ?: privateLogsDir
-
+        // Write ALL stress test artifacts into the dated & timed subfolder inside /ArcDS/logs/
         runCatching {
-            if (!publicLogsDir.exists()) publicLogsDir.mkdirs()
-            File(publicLogsDir, LAST_RUN_FILE_NAME).writeText(root.toString(2), Charsets.UTF_8)
-            File(publicLogsDir, REPORT_TEXT_FILE_NAME).writeText(
+            if (!runFolder.exists()) runFolder.mkdirs()
+            File(runFolder, PINPOINT_REPORT_FILE_NAME).writeText(pinpointText, Charsets.UTF_8)
+            File(runFolder, RUN_JSON_FILE_NAME).writeText(root.toString(2), Charsets.UTF_8)
+            File(runFolder, RUN_REPORT_TEXT_FILE_NAME).writeText(
                 buildString {
-                    appendLine("# ArcDS 45s Resource & Stress Test Scorecard (${report.formattedTimestamp})")
+                    appendLine("# ArcDS Surgical Stress Test Scorecard (${report.formattedTimestamp})")
                     append(details)
                 },
                 Charsets.UTF_8
             )
         }
-        runCatching { performanceTelemetryRecorder.exportPerformanceReportToFolder(captureIfMissing = false) }
-        val bundlePath = runCatching { exportDiagnosticBundleAction().getOrNull() }.getOrNull()
-        bundlePath?.let { "Auto-saved reports & logs: $it" }
-            ?: "Auto-saved stress report to /${AppStorageLayout.ROOT_FOLDER_NAME}/${AppStorageLayout.SUBDIR_LOGS}"
+        runCatching {
+            performanceTelemetryRecorder.writePerformanceLogToFile(
+                targetFile = File(runFolder, PERF_LOG_FILE_NAME),
+                displayDir = runDisplayDir
+            )
+        }
+        runCatching {
+            exportDiagnosticBundleToFileAction(
+                File(runFolder, DIAGNOSTICS_BUNDLE_FILE_NAME),
+                runDisplayDir
+            )
+        }
+        report to "Saved to $runDisplayDir/"
     }
 
     companion object {
         private const val LAST_RUN_FILE_NAME = "stress_test_last_run.json"
-        private const val REPORT_TEXT_FILE_NAME = "stress_test_report_latest.txt"
+        private const val PINPOINT_REPORT_FILE_NAME = "stress_pinpoint_report.txt"
+        private const val RUN_JSON_FILE_NAME = "stress_test_run.json"
+        private const val RUN_REPORT_TEXT_FILE_NAME = "stress_test_report.txt"
+        private const val PERF_LOG_FILE_NAME = "performance_metrics.log"
+        private const val DIAGNOSTICS_BUNDLE_FILE_NAME = "diagnostics_bundle.txt"
     }
 }

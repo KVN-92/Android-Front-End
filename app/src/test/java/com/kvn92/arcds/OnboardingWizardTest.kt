@@ -49,9 +49,10 @@ class OnboardingWizardTest {
             hasRemovableSdCard = true
         )
 
-        // Step 0: 6 presets + Continue
+        // Step 0: 5 presets (AYN, Nintendo, Xbox, PlayStation, Xbox Icons A-Right) + Continue
+        assertEquals(5, ControllerLayoutPreset.entries.size)
         assertEquals(ControllerLayoutPreset.entries.size, ConsoleOnboardingNavigator.continueIndex(OnboardingStep.WELCOME_CONTROLS, singleCtx))
-        assertEquals(7, ConsoleOnboardingNavigator.rowCount(OnboardingStep.WELCOME_CONTROLS, singleCtx))
+        assertEquals(6, ConsoleOnboardingNavigator.rowCount(OnboardingStep.WELCOME_CONTROLS, singleCtx))
 
         // Step 1: Display topology adapts Swap row & initial focus
         assertEquals(3, ConsoleOnboardingNavigator.continueIndex(OnboardingStep.DISPLAY_TOPOLOGY, singleCtx))
@@ -151,5 +152,66 @@ class OnboardingWizardTest {
         val doneControl = done.control as SettingsControlKind.ModalOrAction
         assertEquals("7 Steps", doneControl.badgeLabel)
         assertFalse(doneControl.isHighlighted)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun onboardingDefersWhatsNewAndReceivesAllControllerCommands() = kotlinx.coroutines.test.runTest {
+        val context = android.content.ContextWrapper(null)
+        val inputRouter = com.kvn92.arcds.core.input.ControllerInputRouter(clockMs = { 100L })
+        val haptics = com.kvn92.arcds.core.input.HapticFeedbackController(context)
+        val bridge = com.kvn92.arcds.core.system.AndroidSystemBridge(context)
+        val scope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
+        )
+        try {
+            val coordinator = com.kvn92.arcds.viewmodel.LauncherSessionCoordinator(
+                inputRouter = inputRouter,
+                haptics = haptics,
+                systemBridge = bridge,
+                scope = scope
+            )
+            // Simulate post-update cold launch: Onboarding opens, then What's New fires right after
+            coordinator.openOnboardingWizard(firstRun = true)
+            val digest = com.kvn92.arcds.core.system.ReleaseSummaryDigest(
+                currentVersionTag = "v0.1.0-alpha.85",
+                previousVersionTag = "v0.1.0-alpha.84",
+                dateText = "2027-01-01",
+                includedVersionCount = 1,
+                isPostUpdate = true,
+                overviewLine = "Bookshelf, Pinpoint Stress Test & Onboarding fixes",
+                addedCount = 3,
+                improvedCount = 2,
+                fixedCount = 2,
+                removedCount = 1,
+                highlights = emptyList(),
+                allEntries = emptyList(),
+                historySections = emptyList()
+            )
+            coordinator.showWhatsNew(digest)
+
+            // What's New MUST be deferred while Onboarding is open (never hidden underneath stealing input!)
+            assertTrue(coordinator.onboardingState.value.isOpen)
+            assertEquals(null, coordinator.whatsNewDigest.value)
+
+            // Controller D-Pad Down moves focus inside Onboarding Step 1
+            coordinator.dispatchCommand(com.kvn92.arcds.core.input.ControllerCommand.MOVE_DOWN)
+            assertEquals(1, coordinator.onboardingState.value.focusedRowIndex)
+            coordinator.dispatchCommand(com.kvn92.arcds.core.input.ControllerCommand.MOVE_DOWN)
+            assertEquals(2, coordinator.onboardingState.value.focusedRowIndex)
+
+            // RB advances to Step 2 (Display), LB returns to Step 1 (Controls)
+            coordinator.dispatchCommand(com.kvn92.arcds.core.input.ControllerCommand.NEXT_HUB)
+            assertEquals(1, coordinator.onboardingState.value.stepIndex)
+            coordinator.dispatchCommand(com.kvn92.arcds.core.input.ControllerCommand.PREV_HUB)
+            assertEquals(0, coordinator.onboardingState.value.stepIndex)
+
+            // SELECT skips/closes Onboarding and automatically surfaces the deferred What's New digest
+            coordinator.dispatchCommand(com.kvn92.arcds.core.input.ControllerCommand.SELECT)
+            assertFalse(coordinator.onboardingState.value.isOpen)
+            assertEquals(digest, coordinator.whatsNewDigest.value)
+        } finally {
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
     }
 }

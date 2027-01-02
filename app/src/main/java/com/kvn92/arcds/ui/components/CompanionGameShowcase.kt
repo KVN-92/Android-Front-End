@@ -1,6 +1,7 @@
 package com.kvn92.arcds.ui.components
 
 import android.annotation.SuppressLint
+import android.content.MutableContextWrapper
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
@@ -11,6 +12,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -90,19 +92,24 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
+import coil.size.Scale
 import com.kvn92.arcds.ArcDsApp
 import com.kvn92.arcds.R
 import com.kvn92.arcds.core.system.DeveloperTelemetryHub
+import com.kvn92.arcds.core.system.PinpointTelemetry
 import com.kvn92.arcds.data.model.DownloadQueueItem
 import com.kvn92.arcds.data.model.DownloadQueueStatus
+import com.kvn92.arcds.data.model.StressTestSafetyGuard
 import com.kvn92.arcds.ui.theme.CollectorDisplayFontFamily
 import com.kvn92.arcds.ui.theme.CollectorHudMonoFontFamily
 import com.kvn92.arcds.ui.theme.LauncherColors
 import com.kvn92.arcds.ui.theme.LocalBatterySaver
 import com.kvn92.arcds.ui.theme.LocalConsoleTheme
+import com.kvn92.arcds.ui.theme.LocalDirectVideosOnly
 import com.kvn92.arcds.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.delay
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /**
@@ -172,10 +179,37 @@ object CompanionShowcaseLogic {
     const val TOP_ROW_GAP_DP: Float = 12f
 
     const val VIDEO_SETTLE_DELAY_MS: Long = 2_000L
+    /** Hold static screenshot while YouTube's initial title overlay auto-hides (~2.6s). */
+    const val YOUTUBE_CHROME_HIDE_WARMUP_MS: Long = 2_600L
+    /** Loop YouTube early before ENDED so pause/replay chrome and end-cards never flash. */
+    const val YOUTUBE_EARLY_LOOP_MARGIN_SEC: Double = 0.65
     const val MARQUEE_TOP_PAUSE_MS: Long = 2200L
     const val MARQUEE_BOTTOM_PAUSE_MS: Long = 2000L
     const val MARQUEE_SPEED_DP_PER_SEC: Float = 18f
     const val MARQUEE_RESET_DURATION_MS: Int = 650
+
+    /**
+     * Computes `TextureView` fit-inside `(scaleX, scaleY)` factors so 100% of the video frame
+     * stays visible with zero crop/zoom over solid `#000000` letterbox/pillarbox bars.
+     * Both scale components are strictly within `(0f, 1f]`.
+     */
+    fun computeFitInsideScale(
+        viewWidth: Int,
+        viewHeight: Int,
+        videoWidth: Int,
+        videoHeight: Int
+    ): Pair<Float, Float> {
+        if (viewWidth <= 0 || viewHeight <= 0 || videoWidth <= 0 || videoHeight <= 0) {
+            return 1f to 1f
+        }
+        val viewRatio = viewWidth.toFloat() / viewHeight.toFloat()
+        val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
+        return if (videoRatio > viewRatio) {
+            1f to (viewRatio / videoRatio).coerceIn(0.05f, 1f)
+        } else {
+            (videoRatio / viewRatio).coerceIn(0.05f, 1f) to 1f
+        }
+    }
 
     /**
      * Resolves Screen 2's top-left media source in strict priority order:
@@ -274,7 +308,7 @@ private val CompanionBoxCardShape8 = RoundedCornerShape(8.dp)
 
 /**
  * Redesigned Screen 2 Game Showcase for Dual Screen mode:
- * - Top Half (~52%): Top-Left muted auto-play video preview (400ms settle, tap to unmute,
+ * - Top Half (~52%): Top-Left muted auto-play video preview (2s settle, tap to unmute,
  *   fallback Video -> Screenshot -> Fan Art -> Box Art -> Console Emblem, plus Box Art card overlay) +
  *   Top-Right Logo/Title, Developer, Release Year, Genre, and color-coded Metacritic / General rating badge.
  * - Bottom Half (~48%): Dedicated game description with slow automatic marquee scroll
@@ -286,6 +320,7 @@ fun CompanionGameShowcasePane(
     modifier: Modifier = Modifier,
     descriptionScrollEvents: kotlinx.coroutines.flow.SharedFlow<Int>? = null
 ) {
+    PinpointTelemetry.recordRecomposition("CompanionGameShowcase")
     val reduceMotion = LocalReduceMotion.current
     val batterySaver = LocalBatterySaver.current
 
@@ -524,6 +559,7 @@ private fun CompanionMediaPreviewFrame(
                     ImageRequest.Builder(context)
                         .data(effectiveStaticArtUrl)
                         .size(720, 440)
+                        .scale(Scale.FIT)
                         .precision(Precision.INEXACT)
                         .allowRgb565(true)
                         .crossfade(false)
@@ -549,8 +585,10 @@ private fun CompanionMediaPreviewFrame(
                 val boxReq = remember(validBoxArtUrl, context) {
                     ImageRequest.Builder(context)
                         .data(validBoxArtUrl)
-                        .size(384, 512)
+                        .size(512, 512)
+                        .scale(Scale.FIT)
                         .precision(Precision.INEXACT)
+                        .allowRgb565(true)
                         .crossfade(false)
                         .build()
                 }
@@ -597,7 +635,7 @@ private fun CompanionMediaPreviewFrame(
             }
         }
 
-        // Hardware-clipped TextureView + MediaPlayer video layer once settled (400ms).
+        // Hardware-clipped TextureView / reused YouTube player once settled (2s idle), fit 100% over solid #000000 bars.
         if (activeVideoUri != null && videoSettled && isLifecycleResumed) {
             val telemetryHub = remember(context) {
                 (context.applicationContext as? ArcDsApp)?.container?.developerTelemetryHub
@@ -608,22 +646,28 @@ private fun CompanionMediaPreviewFrame(
                 !validBoxArtUrl.isNullOrBlank() -> "BOX_ART"
                 else -> "CONSOLE_EMBLEM"
             }
-            CompanionTextureVideoPlayer(
-                gameTitle = title,
-                videoUri = activeVideoUri,
-                isMuted = isMuted,
-                telemetryHub = telemetryHub,
-                fallbackTargetName = fallbackName,
-                onRenderingStarted = { isVideoRendering = true },
-                onError = {
-                    isVideoRendering = false
-                    videoFailed = true
-                },
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(videoAlpha)
-                    .testTag("companion_video_surface")
-            )
+                    .background(Color.Black.copy(alpha = videoAlpha))
+            ) {
+                CompanionTextureVideoPlayer(
+                    gameTitle = title,
+                    videoUri = activeVideoUri,
+                    isMuted = isMuted,
+                    telemetryHub = telemetryHub,
+                    fallbackTargetName = fallbackName,
+                    onRenderingStarted = { isVideoRendering = true },
+                    onError = {
+                        isVideoRendering = false
+                        videoFailed = true
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(videoAlpha)
+                        .testTag("companion_video_surface")
+                )
+            }
         }
 
         // Crisp uncropped Box Art card overlaid bottom-left whenever video or screenshot/fan-art is active.
@@ -634,8 +678,10 @@ private fun CompanionMediaPreviewFrame(
             val overlayBoxReq = remember(validBoxArtUrl, context) {
                 ImageRequest.Builder(context)
                     .data(validBoxArtUrl)
-                    .size(384, 512)
+                    .size(512, 512)
+                    .scale(Scale.FIT)
                     .precision(Precision.INEXACT)
+                    .allowRgb565(true)
                     .crossfade(false)
                     .build()
             }
@@ -776,12 +822,14 @@ fun IdleGameVideoPreviewLayer(
     }
 
     Box(
-        modifier = modifier.clickable(
-            onClickLabel = stringResource(
-                if (isMuted) R.string.companion_preview_unmute else R.string.companion_preview_mute
-            ),
-            onClick = { isMuted = !isMuted }
-        )
+        modifier = modifier
+            .background(Color.Black.copy(alpha = videoAlpha))
+            .clickable(
+                onClickLabel = stringResource(
+                    if (isMuted) R.string.companion_preview_unmute else R.string.companion_preview_mute
+                ),
+                onClick = { isMuted = !isMuted }
+            )
     ) {
         CompanionTextureVideoPlayer(
             gameTitle = title,
@@ -835,10 +883,17 @@ private fun CompanionTextureVideoPlayer(
     onError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val directVideosOnly = LocalDirectVideosOnly.current
     val youTubeVideoId = remember(videoUri) {
         com.kvn92.arcds.data.model.LaunchBoxVideoUrlParser.extractYouTubeVideoId(videoUri)
     }
     if (youTubeVideoId != null) {
+        if (directVideosOnly || StressTestSafetyGuard.isActive) {
+            LaunchedEffect(youTubeVideoId, directVideosOnly) {
+                onError()
+            }
+            return
+        }
         CompanionYouTubeEmbedPlayer(
             youTubeVideoId = youTubeVideoId,
             gameTitle = gameTitle,
@@ -914,9 +969,344 @@ private fun CompanionTextureVideoPlayer(
 }
 
 /**
- * Sandboxed HTTPS YouTube embed player used when LaunchBox `<VideoURL>` resolves to a YouTube
- * gameplay preview. Strictly non-focusable and touch-passthrough so D-Pad navigation and parent
- * tap-to-mute keep working identically to local `TextureView` snaps.
+ * Single process-wide reused YouTube `WebView` host so switching between games swaps videos via
+ * `player.loadVideoById` with zero repeated Chromium startup hitches or memory churn.
+ *
+ * Chrome-free configuration:
+ * - Desktop Chrome User-Agent + `controls: 0` suppresses mobile touch pause/scrubber bars.
+ * - `100%`-fit `#player` over solid `#000000` (zero `124%` zoom/crop).
+ * - Holds the static screenshot visible during a `2.6s` muted warmup after `PLAYING` until
+ *   YouTube's initial title header auto-hides, then crossfades in.
+ * - Early seamless loop (`0.65s` before video duration) prevents `ENDED` end-cards and pause bars.
+ */
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility", "StaticFieldLeak")
+private object ArcDsYouTubeWebViewHost {
+    interface Callback {
+        fun onVideoPlaying(videoId: String)
+        fun onVideoError(videoId: String, code: Int)
+    }
+
+    private const val DESKTOP_CHROME_UA =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+
+    private val tokenCounter = AtomicLong(1L)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var sharedWebView: WebView? = null
+    private var contextWrapper: MutableContextWrapper? = null
+    private var shellReady: Boolean = false
+    private var activeToken: Long = 0L
+    private var activeVideoId: String = ""
+    private var activeMuted: Boolean = true
+    private var activeCallback: Callback? = null
+
+    private val SHELL_HTML: String = """
+        <!doctype html>
+        <html>
+        <head>
+          <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no"/>
+          <style>
+            html, body {
+              margin:0; padding:0; width:100%; height:100%; overflow:hidden;
+              background:#000000;
+            }
+            #stage {
+              position:fixed; inset:0; width:100%; height:100%;
+              display:flex; align-items:center; justify-content:center;
+              background:#000000; pointer-events:none;
+            }
+            #player, #stage iframe {
+              width:100%; height:100%; border:0; pointer-events:none; background:#000000;
+            }
+          </style>
+        </head>
+        <body>
+          <div id="stage"><div id="player"></div></div>
+          <script src="https://www.youtube.com/iframe_api"></script>
+          <script>
+            var apiReady = false;
+            var player = null;
+            var playerReady = false;
+            var activeVideoId = '';
+            var wantMuted = true;
+            var notifiedPlaying = false;
+            var warmupTimer = null;
+            var loopTimer = null;
+            var WARMUP_MS = ${CompanionShowcaseLogic.YOUTUBE_CHROME_HIDE_WARMUP_MS};
+            var EARLY_LOOP_SEC = ${CompanionShowcaseLogic.YOUTUBE_EARLY_LOOP_MARGIN_SEC};
+
+            function clearTimers() {
+              if (warmupTimer) { clearTimeout(warmupTimer); warmupTimer = null; }
+              if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
+            }
+
+            function startLoopWatcher() {
+              if (loopTimer) clearInterval(loopTimer);
+              loopTimer = setInterval(function() {
+                try {
+                  if (!player || !playerReady || !activeVideoId) return;
+                  var dur = player.getDuration ? player.getDuration() : 0;
+                  var cur = player.getCurrentTime ? player.getCurrentTime() : 0;
+                  if (dur > 2.0 && cur >= dur - EARLY_LOOP_SEC) {
+                    player.seekTo(0.15, true);
+                    player.playVideo();
+                  }
+                } catch (_) {}
+              }, 250);
+            }
+
+            function createOrLoadPlayer(videoId) {
+              if (!videoId) return;
+              if (!apiReady) return;
+              if (!player) {
+                try {
+                  player = new YT.Player('player', {
+                    videoId: videoId,
+                    host: 'https://www.youtube-nocookie.com',
+                    playerVars: {
+                      controls: 0,
+                      autoplay: 1,
+                      mute: 1,
+                      playsinline: 1,
+                      modestbranding: 1,
+                      rel: 0,
+                      iv_load_policy: 3,
+                      disablekb: 1,
+                      fs: 0,
+                      showinfo: 0,
+                      enablejsapi: 1,
+                      origin: 'https://www.youtube-nocookie.com'
+                    },
+                    events: {
+                      onReady: function(e) {
+                        playerReady = true;
+                        try {
+                          if (wantMuted) e.target.mute(); else e.target.unMute();
+                          if (activeVideoId) {
+                            e.target.playVideo();
+                          }
+                        } catch (_) {}
+                      },
+                      onStateChange: function(e) {
+                        if (e.data === 1) {
+                          startLoopWatcher();
+                          if (!notifiedPlaying && activeVideoId) {
+                            var capturedId = activeVideoId;
+                            if (warmupTimer) clearTimeout(warmupTimer);
+                            warmupTimer = setTimeout(function() {
+                              warmupTimer = null;
+                              try {
+                                if (activeVideoId === capturedId && player && player.getPlayerState && player.getPlayerState() === 1) {
+                                  notifiedPlaying = true;
+                                  if (window.ArcDsYt) window.ArcDsYt.onVideoPlaying(capturedId);
+                                }
+                              } catch (_) {}
+                            }, WARMUP_MS);
+                          }
+                        } else if (e.data === 0) {
+                          try {
+                            if (activeVideoId) {
+                              e.target.seekTo(0.15, true);
+                              e.target.playVideo();
+                            }
+                          } catch (_) {}
+                        }
+                      },
+                      onError: function(e) {
+                        clearTimers();
+                        if (window.ArcDsYt && activeVideoId) {
+                          window.ArcDsYt.onVideoError(activeVideoId, e.data || -1);
+                        }
+                      }
+                    }
+                  });
+                } catch (err) {
+                  if (window.ArcDsYt && activeVideoId) {
+                    window.ArcDsYt.onVideoError(activeVideoId, -2);
+                  }
+                }
+              } else if (playerReady) {
+                try {
+                  if (wantMuted) player.mute(); else player.unMute();
+                  player.loadVideoById({ videoId: videoId, startSeconds: 0 });
+                  player.playVideo();
+                } catch (err) {
+                  if (window.ArcDsYt) window.ArcDsYt.onVideoError(videoId, -3);
+                }
+              }
+            }
+
+            function onYouTubeIframeAPIReady() {
+              apiReady = true;
+              if (activeVideoId) {
+                createOrLoadPlayer(activeVideoId);
+              }
+            }
+
+            window.__arcdsLoadVideo = function(videoId, muted) {
+              clearTimers();
+              activeVideoId = videoId || '';
+              wantMuted = !!muted;
+              notifiedPlaying = false;
+              createOrLoadPlayer(activeVideoId);
+            };
+
+            window.__arcdsSetMuted = function(muted) {
+              wantMuted = !!muted;
+              try {
+                if (player && playerReady && typeof player.mute === 'function') {
+                  if (wantMuted) player.mute(); else player.unMute();
+                }
+              } catch (_) {}
+            };
+
+            window.__arcdsStopVideo = function() {
+              clearTimers();
+              activeVideoId = '';
+              notifiedPlaying = false;
+              try {
+                if (player && playerReady) {
+                  player.mute();
+                  player.pauseVideo();
+                }
+              } catch (_) {}
+            };
+          </script>
+        </body>
+        </html>
+    """.trimIndent()
+
+    fun nextToken(): Long = tokenCounter.incrementAndGet()
+
+    fun acquire(
+        context: android.content.Context,
+        ownerToken: Long,
+        videoId: String,
+        muted: Boolean,
+        callback: Callback
+    ): WebView {
+        activeToken = ownerToken
+        activeVideoId = videoId
+        activeMuted = muted
+        activeCallback = callback
+
+        val existing = sharedWebView
+        val wv = if (existing != null) {
+            contextWrapper?.baseContext = context.applicationContext
+            (existing.parent as? ViewGroup)?.removeView(existing)
+            existing
+        } else {
+            val wrapper = MutableContextWrapper(context.applicationContext)
+            contextWrapper = wrapper
+            PinpointTelemetry.markWebViewLoaded(reusedSingleton = true)
+            val bridge = object {
+                @JavascriptInterface
+                fun onVideoPlaying(id: String) {
+                    mainHandler.post {
+                        if (id == activeVideoId) {
+                            activeCallback?.onVideoPlaying(id)
+                        }
+                    }
+                }
+
+                @JavascriptInterface
+                fun onVideoError(id: String, code: Int) {
+                    mainHandler.post {
+                        if (id == activeVideoId) {
+                            activeCallback?.onVideoError(id, code)
+                        }
+                    }
+                }
+            }
+            object : WebView(wrapper) {
+                override fun onTouchEvent(event: MotionEvent?): Boolean = false
+                override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean = false
+                override fun performClick(): Boolean = super.performClick()
+            }.apply {
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isClickable = false
+                isLongClickable = false
+                setBackgroundColor(android.graphics.Color.BLACK)
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.cacheMode = WebSettings.LOAD_DEFAULT
+                settings.userAgentString = DESKTOP_CHROME_UA
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        val host = request?.url?.host?.lowercase().orEmpty()
+                        val allowed = host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")
+                        return !allowed
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        shellReady = true
+                        val pendingId = activeVideoId
+                        if (pendingId.isNotEmpty() && view != null) {
+                            dispatchLoad(view, pendingId, activeMuted)
+                        }
+                    }
+                }
+                addJavascriptInterface(bridge, "ArcDsYt")
+                loadDataWithBaseURL(
+                    "https://www.youtube-nocookie.com",
+                    SHELL_HTML,
+                    "text/html",
+                    "UTF-8",
+                    null
+                )
+            }.also { sharedWebView = it }
+        }
+
+        if (shellReady) {
+            dispatchLoad(wv, videoId, muted)
+        }
+        return wv
+    }
+
+    fun setMuted(ownerToken: Long, muted: Boolean) {
+        if (activeToken != ownerToken) return
+        activeMuted = muted
+        val wv = sharedWebView ?: return
+        if (shellReady) {
+            runCatching {
+                wv.evaluateJavascript("window.__arcdsSetMuted && window.__arcdsSetMuted($muted);", null)
+            }
+        }
+    }
+
+    fun release(ownerToken: Long) {
+        if (activeToken != ownerToken) return
+        activeCallback = null
+        activeVideoId = ""
+        val wv = sharedWebView ?: return
+        runCatching {
+            if (shellReady) {
+                wv.evaluateJavascript("window.__arcdsStopVideo && window.__arcdsStopVideo();", null)
+            }
+            (wv.parent as? ViewGroup)?.removeView(wv)
+        }
+    }
+
+    private fun dispatchLoad(webView: WebView, videoId: String, muted: Boolean) {
+        val safeId = videoId.replace("'", "")
+        runCatching {
+            webView.evaluateJavascript(
+                "window.__arcdsLoadVideo && window.__arcdsLoadVideo('$safeId', $muted);",
+                null
+            )
+        }
+    }
+}
+
+/**
+ * Sandboxed HTTPS YouTube embed player backed by the single reused [ArcDsYouTubeWebViewHost].
+ * Strictly non-focusable and touch-passthrough so D-Pad navigation and parent tap-to-mute keep
+ * working identically to local `TextureView` snaps.
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
@@ -933,32 +1323,32 @@ private fun CompanionYouTubeEmbedPlayer(
     val context = LocalContext.current
     val currentOnRenderingStarted by rememberUpdatedState(onRenderingStarted)
     val currentOnError by rememberUpdatedState(onError)
+    val ownerToken = remember(youTubeVideoId) { ArcDsYouTubeWebViewHost.nextToken() }
     var hasStartedPlaying by remember(youTubeVideoId) { mutableStateOf(false) }
     var failed by remember(youTubeVideoId) { mutableStateOf(false) }
     val disposedFlag = remember(youTubeVideoId) { booleanArrayOf(false) }
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
-    val webView = remember(youTubeVideoId, context) {
-        val bridge = object {
-            @JavascriptInterface
-            fun onVideoPlaying() {
-                mainHandler.post {
+    val webView = remember(youTubeVideoId, ownerToken) {
+        ArcDsYouTubeWebViewHost.acquire(
+            context = context,
+            ownerToken = ownerToken,
+            videoId = youTubeVideoId,
+            muted = isMuted,
+            callback = object : ArcDsYouTubeWebViewHost.Callback {
+                override fun onVideoPlaying(videoId: String) {
                     if (!disposedFlag[0]) {
                         hasStartedPlaying = true
                         telemetryHub?.traceVideoEvent(
                             event = "YOUTUBE_PLAYING",
                             gameTitle = gameTitle,
                             uriScheme = "youtube",
-                            detail = "id=$youTubeVideoId"
+                            detail = "id=$videoId reusedSingleton=true"
                         )
                         currentOnRenderingStarted()
                     }
                 }
-            }
 
-            @JavascriptInterface
-            fun onVideoError(code: Int) {
-                mainHandler.post {
+                override fun onVideoError(videoId: String, code: Int) {
                     if (!disposedFlag[0]) {
                         failed = true
                         telemetryHub?.traceVideoEvent(
@@ -967,131 +1357,23 @@ private fun CompanionYouTubeEmbedPlayer(
                             uriScheme = "youtube",
                             whatCode = code,
                             fallbackTarget = fallbackTargetName,
-                            detail = "id=$youTubeVideoId"
+                            detail = "id=$videoId"
                         )
                         currentOnError()
                     }
                 }
             }
-        }
-        val embedHtml = """
-            <!doctype html>
-            <html>
-            <head>
-              <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no"/>
-              <style>
-                html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; }
-                #player { position:fixed; top:-12%; left:-12%; width:124%; height:124%; border:0; pointer-events:none; }
-              </style>
-            </head>
-            <body>
-              <div id="player"></div>
-              <script src="https://www.youtube.com/iframe_api"></script>
-              <script>
-                var player = null;
-                var wantMuted = true;
-                function onYouTubeIframeAPIReady() {
-                  try {
-                    player = new YT.Player('player', {
-                      videoId: '$youTubeVideoId',
-                      host: 'https://www.youtube-nocookie.com',
-                      playerVars: {
-                        controls: 0,
-                        autoplay: 1,
-                        mute: 1,
-                        playsinline: 1,
-                        loop: 1,
-                        playlist: '$youTubeVideoId',
-                        modestbranding: 1,
-                        rel: 0,
-                        iv_load_policy: 3,
-                        disablekb: 1,
-                        fs: 0,
-                        enablejsapi: 1,
-                        origin: 'https://www.youtube-nocookie.com'
-                      },
-                      events: {
-                        onReady: function(e) {
-                          try {
-                            if (wantMuted) e.target.mute(); else e.target.unMute();
-                            e.target.playVideo();
-                          } catch (_) {}
-                        },
-                        onStateChange: function(e) {
-                          if (e.data === 1 && window.ArcDsYt) {
-                            window.ArcDsYt.onVideoPlaying();
-                          } else if (e.data === 0) {
-                            try { e.target.seekTo(0); e.target.playVideo(); } catch (_) {}
-                          }
-                        },
-                        onError: function(e) {
-                          if (window.ArcDsYt) window.ArcDsYt.onVideoError(e.data || -1);
-                        }
-                      }
-                    });
-                  } catch (err) {
-                    if (window.ArcDsYt) window.ArcDsYt.onVideoError(-2);
-                  }
-                }
-                window.__arcdsSetMuted = function(muted) {
-                  wantMuted = !!muted;
-                  try {
-                    if (player && typeof player.mute === 'function') {
-                      if (wantMuted) player.mute(); else player.unMute();
-                    }
-                  } catch (_) {}
-                };
-              </script>
-            </body>
-            </html>
-        """.trimIndent()
-
-        object : WebView(context) {
-            override fun onTouchEvent(event: MotionEvent?): Boolean = false
-            override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean = false
-            override fun performClick(): Boolean = super.performClick()
-        }.apply {
-            isFocusable = false
-            isFocusableInTouchMode = false
-            isClickable = false
-            isLongClickable = false
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.cacheMode = WebSettings.LOAD_DEFAULT
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): Boolean {
-                    val host = request?.url?.host?.lowercase().orEmpty()
-                    val allowed = host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")
-                    return !allowed
-                }
-            }
-            addJavascriptInterface(bridge, "ArcDsYt")
-            loadDataWithBaseURL(
-                "https://www.youtube-nocookie.com",
-                embedHtml,
-                "text/html",
-                "UTF-8",
-                null
-            )
-        }
+        )
     }
 
-    LaunchedEffect(youTubeVideoId, isMuted, webView) {
+    LaunchedEffect(youTubeVideoId, isMuted, ownerToken) {
         if (!failed) {
-            webView.evaluateJavascript(
-                "window.__arcdsSetMuted && window.__arcdsSetMuted($isMuted);",
-                null
-            )
+            ArcDsYouTubeWebViewHost.setMuted(ownerToken, isMuted)
         }
     }
 
-    LaunchedEffect(youTubeVideoId) {
-        delay(9000L)
+    LaunchedEffect(youTubeVideoId, ownerToken) {
+        delay(12_000L)
         if (!hasStartedPlaying && !failed && !disposedFlag[0]) {
             failed = true
             telemetryHub?.traceVideoEvent(
@@ -1105,26 +1387,21 @@ private fun CompanionYouTubeEmbedPlayer(
         }
     }
 
-    DisposableEffect(youTubeVideoId, webView) {
+    DisposableEffect(ownerToken) {
         onDispose {
             disposedFlag[0] = true
-            runCatching {
-                webView.stopLoading()
-                webView.loadUrl("about:blank")
-                webView.removeJavascriptInterface("ArcDsYt")
-                webView.destroy()
-            }
+            ArcDsYouTubeWebViewHost.release(ownerToken)
         }
     }
 
     AndroidView(
-        factory = { webView },
-        update = { view ->
+        factory = {
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView
+        },
+        update = {
             if (!failed) {
-                view.evaluateJavascript(
-                    "window.__arcdsSetMuted && window.__arcdsSetMuted($isMuted);",
-                    null
-                )
+                ArcDsYouTubeWebViewHost.setMuted(ownerToken, isMuted)
             }
         },
         modifier = modifier
@@ -1281,15 +1558,12 @@ private class VideoPlayerHolder(
 
     fun updateTransform(textureView: TextureView, viewWidth: Int, viewHeight: Int) {
         if (viewWidth <= 0 || viewHeight <= 0 || videoWidth <= 0 || videoHeight <= 0) return
-        val viewRatio = viewWidth.toFloat() / viewHeight.toFloat()
-        val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
-        var scaleX = 1f
-        var scaleY = 1f
-        if (videoRatio > viewRatio) {
-            scaleX = videoRatio / viewRatio
-        } else {
-            scaleY = viewRatio / videoRatio
-        }
+        val (scaleX, scaleY) = CompanionShowcaseLogic.computeFitInsideScale(
+            viewWidth = viewWidth,
+            viewHeight = viewHeight,
+            videoWidth = videoWidth,
+            videoHeight = videoHeight
+        )
         val matrix = Matrix().apply {
             setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f)
         }

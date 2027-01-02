@@ -333,11 +333,23 @@ class DeveloperTelemetryHub(
         heightPx: Int,
         decodeMs: Long
     ) {
-        if (!overlayArtworkInfoEnabled && !traceNetworkMediaEnabled) return
+        val pinpointOn = PinpointTelemetry.isActive
+        if (!overlayArtworkInfoEnabled && !traceNetworkMediaEnabled && !pinpointOn) return
         val normalizedKey = key.trim()
         if (normalizedKey.isEmpty()) return
         val pixels = widthPx.toLong() * heightPx.toLong()
         val isOversized = pixels >= 1_200_000L || widthPx > 1400 || heightPx > 1400
+        if (pinpointOn) {
+            PinpointTelemetry.recordArtworkDecode(
+                key = normalizedKey,
+                sourceTag = sourceTag,
+                widthPx = widthPx,
+                heightPx = heightPx,
+                decodeMs = decodeMs,
+                oversized = isOversized
+            )
+        }
+        if (!overlayArtworkInfoEnabled && !traceNetworkMediaEnabled) return
         val meta = ArtworkDebugMeta(
             sourceTag = sourceTag,
             widthPx = widthPx,

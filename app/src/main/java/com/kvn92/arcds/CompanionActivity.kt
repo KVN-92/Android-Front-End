@@ -163,7 +163,8 @@ class CompanionActivity : ComponentActivity() {
                                 profileMode = prefs.optimizationProfileMode,
                                 wallpaperMode = prefs.wallpaperPerformanceMode,
                                 batterySaverMode = prefs.batterySaverMode
-                            )
+                            ),
+                            directVideosOnlyLowRam = prefs.launchBoxScraperConfig.directVideosOnlyLowRam
                         )
                     }
                     .distinctUntilChanged()
@@ -182,7 +183,8 @@ class CompanionActivity : ComponentActivity() {
                 buttonGlyphStyle = themePrefs.buttonGlyphStyle,
                 batterySaverMode = themePrefs.batterySaverMode,
                 consoleLogoVariant = themePrefs.consoleLogoVariant,
-                performanceConfig = themePrefs.performanceConfig
+                performanceConfig = themePrefs.performanceConfig,
+                directVideosOnlyLowRam = themePrefs.directVideosOnlyLowRam
             ) {
                 BackHandler(enabled = true) {
                     if (!container.isStressTestRunning) {
@@ -227,6 +229,7 @@ class CompanionActivity : ComponentActivity() {
         if (hasCommittedFirstFrame) {
             ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
             applyPreferredRefreshRate(activeRefreshRateLockMode)
+            container.performanceTelemetryRecorder.attachCompanionWindow(window)
         } else {
             Choreographer.getInstance().postFrameCallback {
                 window.decorView.post {
@@ -234,6 +237,7 @@ class CompanionActivity : ComponentActivity() {
                         hasCommittedFirstFrame = true
                         ImmersiveModeController.reapplySystemBarsIfNeeded(window, immersiveModeEnabled)
                         applyPreferredRefreshRate(activeRefreshRateLockMode)
+                        container.performanceTelemetryRecorder.attachCompanionWindow(window)
                     }
                 }
             }
@@ -244,6 +248,7 @@ class CompanionActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        container.performanceTelemetryRecorder.detachCompanionWindow(window)
         container.appUpdater.setSecondaryActivityStarter(null)
         container.dualScreenEngine.onCompanionActivityPaused(resolveCurrentDisplayId())
         super.onPause()
@@ -270,6 +275,7 @@ class CompanionActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        container.performanceTelemetryRecorder.detachCompanionWindow(window)
         container.dualScreenEngine.onCompanionWindowFocusChanged(false)
         container.developerTelemetryHub.watchForLeak(this, "CompanionActivity")
         container.dualScreenEngine.onCompanionActivityStopped(resolveCurrentDisplayId())

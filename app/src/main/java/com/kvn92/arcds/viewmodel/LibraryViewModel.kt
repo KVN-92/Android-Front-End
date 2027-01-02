@@ -163,6 +163,7 @@ data class LibraryUiState(
     val raVerificationByGameId: Map<String, RomRaVerificationResult> = emptyMap(),
     val nonRaLaunchWarning: NonRaLaunchWarningState? = null,
     val runningEmulatorSwitchPrompt: RunningEmulatorSwitchPromptState? = null,
+    val pulledOutGameId: String? = null,
     val runningGameIds: Set<String> = emptySet(),
     val previewCoverUrlsByDeckId: Map<String, List<String>> = emptyMap(),
     val bestGamesByConsoleId: Map<String, List<com.kvn92.arcds.ui.components.ConsoleBestGameShowcase>> = emptyMap(),
@@ -258,6 +259,9 @@ class LibraryViewModel(
         com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
     @Volatile
     private var latestGamesListDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
+        com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
+    @Volatile
+    private var latestGamesBookshelfDensity: com.kvn92.arcds.data.model.LibraryDisplayDensity =
         com.kvn92.arcds.data.model.LibraryDisplayDensity.MEDIUM
     @Volatile
     private var latestOptimizationMode: EmulatorOptimizationMode = EmulatorOptimizationMode.RETRO_ACHIEVEMENTS
@@ -442,7 +446,8 @@ class LibraryViewModel(
                     isSingleScreen = isSingleMode,
                     viewMode = prefs.gamesViewMode,
                     gridDensity = prefs.gamesGridDensity,
-                    listDensity = prefs.gamesListDensity
+                    listDensity = prefs.gamesListDensity,
+                    bookshelfDensity = prefs.gamesBookshelfDensity
                 )
                 val deckItems = com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath.sortAndOrderConsoleDeck(
                     items = rawDeckItems,
@@ -495,6 +500,7 @@ class LibraryViewModel(
                     latestGamesViewMode = snap.prefs.gamesViewMode
                     latestGamesGridDensity = snap.prefs.gamesGridDensity
                     latestGamesListDensity = snap.prefs.gamesListDensity
+                    latestGamesBookshelfDensity = snap.prefs.gamesBookshelfDensity
                     latestOptimizationMode = snap.prefs.emulatorOptimizationMode
                     latestSkippedNonRaWarningGameIds = snap.skippedNonRaIds
                     latestObtainiumByPackage = snap.obtainiumByPackage
@@ -855,6 +861,10 @@ class LibraryViewModel(
             haptics.tick()
             return true
         }
+        if (state.isInDetailView && state.pulledOutGameId != null) {
+            returnPulledOutBoxToShelf()
+            return true
+        }
         if (state.isBatchMode) {
             exitBatchMode()
             return true
@@ -864,6 +874,13 @@ class LibraryViewModel(
             true
         } else {
             false
+        }
+    }
+
+    fun returnPulledOutBoxToShelf() {
+        if (_uiState.value.pulledOutGameId != null) {
+            _uiState.update { it.copy(pulledOutGameId = null) }
+            haptics.tick()
         }
     }
 
@@ -967,6 +984,45 @@ class LibraryViewModel(
         pendingTouchScrollVisibleIndex = null
         val isSingleForDetail = dualScreenEngine.state.value.activeMode == ActiveScreenMode.SINGLE_LANDSCAPE
         val activeGamesCfg = resolveActiveGamesConfig(isSingleForDetail, state.selectedConsole?.id)
+        if (state.collectionApps.isEmpty() && activeGamesCfg.viewEngine == com.kvn92.arcds.data.model.LibraryViewEngine.BOOKSHELF) {
+            if (command == ControllerCommand.CONFIRM) {
+                val game = state.gamesInConsole.getOrNull(idx) ?: return
+                if (state.isBatchMode) {
+                    toggleBatchSelection(game.id)
+                    return
+                }
+                when (com.kvn92.arcds.ui.components.BookshelfLayoutMath.resolveConfirm(game.id, state.pulledOutGameId)) {
+                    com.kvn92.arcds.ui.components.BookshelfConfirmActionType.PULL_OUT -> {
+                        _uiState.update { it.copy(pulledOutGameId = game.id) }
+                        haptics.confirm()
+                    }
+                    com.kvn92.arcds.ui.components.BookshelfConfirmActionType.LAUNCH -> {
+                        _uiState.update { it.copy(pulledOutGameId = null) }
+                        activateGame(game)
+                    }
+                }
+                return
+            }
+            val shelves = com.kvn92.arcds.ui.components.BookshelfLayoutMath.buildShelves(state.gamesInConsole)
+            val nextTarget = com.kvn92.arcds.ui.components.BookshelfLayoutMath.navigate(
+                shelves = shelves,
+                currentGameIndex = idx,
+                command = command,
+                isPulledOut = state.pulledOutGameId != null
+            )
+            if (nextTarget != null) {
+                if (nextTarget == idx) {
+                    haptics.boundaryThud()
+                } else {
+                    moveTo(nextTarget, totalCount)
+                    if (state.pulledOutGameId != null) {
+                        val nextGameId = state.gamesInConsole.getOrNull(nextTarget)?.id
+                        _uiState.update { it.copy(pulledOutGameId = nextGameId) }
+                    }
+                }
+            }
+            return
+        }
         if (state.collectionApps.isEmpty() && activeGamesCfg.viewEngine != com.kvn92.arcds.data.model.LibraryViewEngine.LIST && command != ControllerCommand.CONFIRM) {
             val nextTarget = com.kvn92.arcds.ui.components.InterchangeableLibraryLayoutMath.moveFocus(
                 currentIndex = idx,
@@ -1378,7 +1434,8 @@ class LibraryViewModel(
             isSingleScreen = isSingleScreen,
             viewMode = latestGamesViewMode,
             gridDensity = latestGamesGridDensity,
-            listDensity = latestGamesListDensity
+            listDensity = latestGamesListDensity,
+            bookshelfDensity = latestGamesBookshelfDensity
         )
 
     private fun handleTopLevelInput(state: LibraryUiState, command: ControllerCommand) {
@@ -2082,6 +2139,7 @@ class LibraryViewModel(
                 topSectionRow = 1,
                 savedConsoleDeckIndex = restoredDeckIndex,
                 focusedIndex = restoredDeckIndex,
+                pulledOutGameId = null,
                 alphabetBar = AlphabetBarState()
             )
         }
@@ -2751,6 +2809,17 @@ class LibraryViewModel(
         publishCurrentFocus()
         if (state.isBatchMode) {
             toggleBatchSelection(game.id)
+        } else if (state.collectionApps.isEmpty() && latestGamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF) {
+            when (com.kvn92.arcds.ui.components.BookshelfLayoutMath.resolveConfirm(game.id, state.pulledOutGameId)) {
+                com.kvn92.arcds.ui.components.BookshelfConfirmActionType.PULL_OUT -> {
+                    _uiState.update { it.copy(pulledOutGameId = game.id) }
+                    haptics.confirm()
+                }
+                com.kvn92.arcds.ui.components.BookshelfConfirmActionType.LAUNCH -> {
+                    _uiState.update { it.copy(pulledOutGameId = null) }
+                    activateGame(game)
+                }
+            }
         } else {
             activateGame(game)
         }
@@ -3922,6 +3991,24 @@ class LibraryViewModel(
         val totalCount = state.gamesInConsole.size + state.collectionApps.size
         if (totalCount == 0) {
             haptics.boundaryThud()
+            return
+        }
+        if (state.collectionApps.isEmpty() && latestGamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF) {
+            val shelves = com.kvn92.arcds.ui.components.BookshelfLayoutMath.buildShelves(state.gamesInConsole)
+            val target = com.kvn92.arcds.ui.components.BookshelfLayoutMath.navigate(
+                shelves = shelves,
+                currentGameIndex = state.focusedIndex,
+                command = if (forward) ControllerCommand.NEXT_HUB else ControllerCommand.PREV_HUB,
+                isPulledOut = state.pulledOutGameId != null
+            )
+            if (target != null && target != state.focusedIndex) {
+                jumpTo(target, totalCount)
+                if (state.pulledOutGameId != null) {
+                    _uiState.update { it.copy(pulledOutGameId = state.gamesInConsole.getOrNull(target)?.id) }
+                }
+            } else {
+                haptics.boundaryThud()
+            }
             return
         }
         if (state.alphabetBar.showLetters) {

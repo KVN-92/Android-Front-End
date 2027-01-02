@@ -53,7 +53,8 @@ internal data class RootThemePreferences(
     val batterySaverMode: Boolean = false,
     val consoleLogoVariant: ConsoleLogoVariant = ConsoleLogoVariant.AUTO,
     val performanceConfig: com.kvn92.arcds.core.system.EffectiveOptimizationConfig =
-        com.kvn92.arcds.core.system.EffectiveOptimizationConfig()
+        com.kvn92.arcds.core.system.EffectiveOptimizationConfig(),
+    val directVideosOnlyLowRam: Boolean = false
 )
 
 private data class CompanionAudioPrefs(
@@ -313,7 +314,7 @@ fun BoundPrimarySurface(
             onGameClick = container.libraryViewModel::onGameTapped,
             onCollectionAppClick = container.libraryViewModel::onCollectionAppTapped,
             onSelectAlphabetBucket = container.libraryViewModel::selectAlphabetBucket,
-            onBack = container.libraryViewModel::closeDetailView,
+            onBack = { container.libraryViewModel.onBack() },
             onCycleSort = { container.libraryViewModel.cycleSort() },
             onCycleFilter = container.libraryViewModel::cycleFilter,
             onToggleBatchMode = container.libraryViewModel::toggleBatchMode,
@@ -408,7 +409,7 @@ fun BoundPrimarySurface(
             onGameClick = { container.rommViewModel.onGameTapped(it) },
             onDeckItemFocus = { container.rommViewModel.onDeckItemFocused(it) },
             onDeckItemClick = { container.rommViewModel.onDeckItemTapped(it) },
-            onBack = { container.rommViewModel.closeDetailView() },
+            onBack = { container.rommViewModel.onBack() },
             onCycleSort = { container.rommViewModel.cycleSort() },
             onCycleFilter = { container.rommViewModel.cycleInstallFilter() },
             onSelectSystemFilter = { container.rommViewModel.selectSystemFilter(it) },
@@ -550,10 +551,14 @@ fun BoundPrimarySurface(
     val isGamesCarouselActive = (
         (activeHub == com.kvn92.arcds.data.model.LauncherHub.LIBRARY &&
             libraryState.isInDetailView &&
-            settingsState.preferences.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL) ||
+            (settingsState.preferences.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL ||
+                (settingsState.preferences.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF &&
+                    libraryState.pulledOutGameId != null))) ||
             (activeHub == com.kvn92.arcds.data.model.LauncherHub.ROMM &&
                 rommState.isInDetailView &&
-                settingsState.preferences.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL)
+                (settingsState.preferences.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.CAROUSEL ||
+                    (settingsState.preferences.gamesViewMode == com.kvn92.arcds.data.model.LibraryViewMode.BOOKSHELF &&
+                        rommState.pulledOutGameId != null)))
         )
     val latestIsGamesCarouselActive by androidx.compose.runtime.rememberUpdatedState(isGamesCarouselActive)
     androidx.compose.runtime.DisposableEffect(container) {
@@ -622,12 +627,16 @@ fun BoundPrimarySurface(
             )
             if (stressTestActive) {
                 val stressTestState by container.fullAppStressTestRunner.uiState.collectAsStateWithLifecycle()
+                val scorecardTabIndex by container.fullAppStressTestRunner.scorecardTabIndex.collectAsStateWithLifecycle()
                 com.kvn92.arcds.ui.components.FullAppStressTestOverlays(
                     state = stressTestState,
                     scorecardScrollEvents = container.fullAppStressTestRunner.scorecardScrollEvents,
+                    activeScorecardTab = scorecardTabIndex,
+                    onSelectScorecardTab = { container.fullAppStressTestRunner.selectScorecardTab(it) },
                     onDismissScorecard = { container.fullAppStressTestRunner.dismissScorecard() },
                     onExportBundleClick = { container.fullAppStressTestRunner.exportDiagnosticBundleFromScorecard() },
                     onOpenDiagnosticsClick = { container.fullAppStressTestRunner.openDiagnosticsFromScorecard() },
+                    onRetestWorstPhaseClick = { container.fullAppStressTestRunner.retestWorstPhase() },
                     modifier = Modifier.fillMaxSize()
                 )
             }
