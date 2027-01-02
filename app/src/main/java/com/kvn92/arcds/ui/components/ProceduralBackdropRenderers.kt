@@ -48,7 +48,7 @@ data class BackdropThemePalette(
                 secondaryDrawColor = secondaryAccent,
                 highlightColor = OLED_HIGHLIGHT,
                 washMultiplier = 0f,
-                elementIntensity = 0.82f
+                elementIntensity = 1.18f
             )
             ConsoleThemePack.DARK -> BackdropThemePalette(
                 themePack = themePack,
@@ -56,7 +56,7 @@ data class BackdropThemePalette(
                 secondaryDrawColor = secondaryAccent,
                 highlightColor = Color.White,
                 washMultiplier = 1.0f,
-                elementIntensity = 1.05f
+                elementIntensity = 1.38f
             )
             ConsoleThemePack.LIGHT -> {
                 val primaryInk = deepenForLightCanvas(primaryAccent)
@@ -67,7 +67,7 @@ data class BackdropThemePalette(
                     secondaryDrawColor = secondaryInk,
                     highlightColor = LIGHT_INK_ANCHOR,
                     washMultiplier = 0.58f,
-                    elementIntensity = 1.24f
+                    elementIntensity = 1.50f
                 )
             }
         }
@@ -540,18 +540,18 @@ internal fun DrawScope.drawDualSpotlights(
     val twoPi = (2.0 * PI).toFloat()
     val breath = 0.5f + 0.5f * sin(phase * twoPi)
     val maxDim = maxOf(w, h)
-    val r1 = maxDim * (0.44f + 0.03f * breath)
-    val r2 = maxDim * (0.40f + 0.03f * (1f - breath))
+    val r1 = maxDim * (0.48f + 0.035f * breath)
+    val r2 = maxDim * (0.42f + 0.035f * (1f - breath))
     val alpha1 = (when {
-        isOled -> 0.17f
-        isLight -> 0.34f
-        else -> 0.22f
-    } * safeScale).coerceIn(0.08f, if (isLight) 0.44f else 0.27f)
+        isOled -> 0.27f
+        isLight -> 0.44f
+        else -> 0.34f
+    } * safeScale).coerceIn(0.14f, if (isLight) 0.56f else 0.42f)
     val alpha2 = (when {
-        isOled -> 0.14f
-        isLight -> 0.28f
-        else -> 0.18f
-    } * safeScale).coerceIn(0.06f, if (isLight) 0.38f else 0.23f)
+        isOled -> 0.21f
+        isLight -> 0.36f
+        else -> 0.26f
+    } * safeScale).coerceIn(0.11f, if (isLight) 0.48f else 0.34f)
 
     withTransform({
         translate(left = w * pos.x1, top = h * pos.y1)

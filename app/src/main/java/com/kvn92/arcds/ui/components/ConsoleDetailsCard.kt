@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -707,7 +708,7 @@ internal class AlphaTrimAndOutlineTransformation(
     private val applyDarkInkLift: Boolean = false
 ) : Transformation {
     override val cacheKey: String =
-        "console_logo_alpha_trim_outline_v2_out=${Integer.toHexString(outlineColorArgb)}_tint=${foregroundTintArgb ?: "none"}_lift=$applyDarkInkLift"
+        "console_logo_alpha_trim_outline_v3_out=${Integer.toHexString(outlineColorArgb)}_tint=${foregroundTintArgb ?: "none"}_lift=$applyDarkInkLift"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val trimmed = AlphaTrimTransformation.transform(input, size)
@@ -725,8 +726,8 @@ internal class AlphaTrimAndOutlineTransformation(
         }
 
         return try {
-            // Subtle ~1.0-1.3dp contour scaled proportionally to decoded bitmap height
-            val radiusPx = (h * 0.020f).roundToInt().coerceIn(2, 4).toFloat()
+            // Razor-thin ~1px anti-aliased contrast contour scaled gently to bitmap height
+            val radiusPx = (h * 0.013f).coerceIn(1.4f, 2.6f)
             val pad = radiusPx.roundToInt() + 2
             val outW = w + pad * 2
             val outH = h + pad * 2
@@ -735,7 +736,7 @@ internal class AlphaTrimAndOutlineTransformation(
 
             val outlinePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
                 colorFilter = PorterDuffColorFilter(outlineColorArgb, PorterDuff.Mode.SRC_IN)
-                alpha = AndroidColor.alpha(outlineColorArgb).coerceIn(180, 255)
+                alpha = AndroidColor.alpha(outlineColorArgb).coerceIn(180, 238)
             }
             val sampleCount = 12
             val stepRad = (2.0 * PI) / sampleCount
@@ -770,12 +771,12 @@ internal class AlphaTrimAndOutlineTransformation(
 }
 
 /**
- * Pure-Kotlin policy toggling GPU AGSL logo contrast outlines on Android 13+ (API 33+)
- * so trimmed console logos share a single RAM-cached bitmap across themes.
+ * Pure-Kotlin policy keeping ultra-thin logo contrast outlines baked once on Coil worker threads
+ * (`AlphaTrimAndOutlineTransformation`) so zero per-frame GPU `RenderEffect` FBOs are allocated and
+ * hardware/software captures stay 100% pixel-identical.
  */
 object ConsoleLogoGpuOffloadPolicy {
-    fun shouldUseGpuOutline(sdkInt: Int): Boolean =
-        sdkInt >= Build.VERSION_CODES.TIRAMISU
+    fun shouldUseGpuOutline(sdkInt: Int): Boolean = false
 }
 
 @Immutable
@@ -1140,12 +1141,13 @@ object ConsoleDetailsViewportBudget {
         val numItems = (if (hideLogoHeader) 3 else 4) + (if (showStats) 1 else 0) + (if (clampedBestCount > 0) 1 else 0)
 
         val metaFontSp = when {
-            isFullScreenShowcase && safeH >= 420f -> 17f
-            isFullScreenShowcase -> 14.5f
-            safeH < 360f -> 11f
-            else -> 12.5f
+            isFullScreenShowcase && safeH >= 420f -> 19.5f
+            isFullScreenShowcase -> 16.5f
+            safeH < 360f -> 13f
+            else -> 15f
         }
-        val metaH = metaFontSp + 6f
+        val metaLabelSp = if (isFullScreenShowcase) 10.5f else 9.5f
+        val metaH = metaLabelSp + metaFontSp + (if (isFullScreenShowcase) 16f else 13f)
         val statsFontSp = if (showStats) (if (safeH >= 420f) 14f else 12.5f) else 0f
         val statsH = if (showStats) statsFontSp + 6f else 0f
         val dividerH = 1f
@@ -1496,43 +1498,29 @@ fun ConsoleDetailsCard(
             val logoWidth: Dp = (boxW * budget.logoScaleFactor).dp
             val logoHeight: Dp = (boxH * budget.logoScaleFactor).dp
 
-            val metaTextColor = theme.textPrimary.copy(alpha = 0.94f)
-            val metaSepColor = theme.textMuted.copy(alpha = 0.78f)
+            val metaTextColor = theme.textPrimary.copy(alpha = 0.96f)
             val dividerEdgeColor = theme.hairlineBorder
-            val metadataAnnotated = remember(active.manufacturer, active.releaseYear, active.gameCountLabel, readableAccent, metaTextColor, metaSepColor) {
-                val leadingParts = listOfNotNull(
-                    active.manufacturer?.takeIf { it.isNotBlank() },
-                    active.releaseYear?.takeIf { it > 0 }?.toString()
+            val verticalAccentHairline = remember(readableAccent) {
+                Brush.verticalGradient(
+                    listOf(
+                        Color.Transparent,
+                        readableAccent.copy(alpha = 0.42f),
+                        Color.Transparent
+                    )
                 )
-                buildAnnotatedString {
-                    leadingParts.forEachIndexed { idx, part ->
-                        if (idx > 0) {
-                            withStyle(SpanStyle(color = metaSepColor)) {
-                                append(DetailsLogoSizing.METADATA_SEPARATOR)
-                            }
-                        }
-                        withStyle(
-                            SpanStyle(
-                                color = metaTextColor,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        ) {
-                            append(part)
-                        }
+            }
+            val telemetryColumns = remember(active.manufacturer, active.releaseYear, active.gameCountLabel, readableAccent, metaTextColor) {
+                val mfg = active.manufacturer?.takeIf { it.isNotBlank() }
+                val year = active.releaseYear?.takeIf { it > 0 }?.toString()
+                val hasMfgOrYear = mfg != null || year != null
+                buildList {
+                    if (mfg != null) {
+                        add(Triple("MANUFACTURER", mfg, metaTextColor))
                     }
-                    if (leadingParts.isNotEmpty()) {
-                        withStyle(SpanStyle(color = metaSepColor)) {
-                            append(DetailsLogoSizing.METADATA_SEPARATOR)
-                        }
+                    if (year != null) {
+                        add(Triple("RELEASED", year, metaTextColor))
                     }
-                    withStyle(
-                        SpanStyle(
-                            color = readableAccent,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    ) {
-                        append(active.gameCountLabel)
-                    }
+                    add(Triple(if (hasMfgOrYear) "GAMES" else "LIBRARY", active.gameCountLabel, readableAccent))
                 }
             }
 
@@ -1599,20 +1587,59 @@ fun ConsoleDetailsCard(
                         )
                     }
 
-                    SingleLineAutoFitMetadataText(
-                        text = metadataAnnotated,
-                        baseStyle = (if (isFullScreenShowcase) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall).copy(
-                            fontFamily = CollectorHudMonoFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = if (isFullScreenShowcase) 0.42.sp else 0.28.sp,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        baseFontSizeSp = budget.metaFontSp,
-                        minFontSizeSp = DetailsLogoSizing.MIN_SINGLE_LINE_META_FONT_SP,
+                    // Frameless 3-column stylized telemetry (no cards, boxes, pills, or backgrounds)
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("console_details_meta_line")
-                    )
+                            .testTag("console_details_meta_line"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        telemetryColumns.forEachIndexed { idx, (label, value, valueColor) ->
+                            if (idx > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(if (isFullScreenShowcase) 28.dp else 22.dp)
+                                        .background(verticalAccentHairline)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = if (isFullScreenShowcase) 8.dp else 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(if (isFullScreenShowcase) 3.dp else 2.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = CollectorHudMonoFontFamily,
+                                        fontSize = (if (isFullScreenShowcase) 10.5f else 9.5f).sp,
+                                        lineHeight = (if (isFullScreenShowcase) 12.5f else 11.5f).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.4.sp
+                                    ),
+                                    color = readableAccent.copy(alpha = 0.80f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                SingleLineAutoFitMetadataText(
+                                    text = AnnotatedString(value),
+                                    baseStyle = (if (isFullScreenShowcase) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium).copy(
+                                        fontFamily = CollectorDisplayFontFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.35.sp,
+                                        fontFeatureSettings = "tnum",
+                                        color = valueColor
+                                    ),
+                                    baseFontSizeSp = budget.metaFontSp,
+                                    minFontSizeSp = if (isFullScreenShowcase) 11.5f else 10f,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
 
                     if (isFullScreenShowcase) {
                         val statsLine = active.statsLineText

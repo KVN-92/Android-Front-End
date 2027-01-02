@@ -212,7 +212,7 @@ class RommAuthAndNewSettingsTest {
             consoleId = "nes"
         )
         assertEquals(com.kvn92.arcds.data.model.ConsoleLogoVariant.COLORED, autoDark.effectiveVariant)
-        assertEquals(com.kvn92.arcds.ui.components.ConsoleBundledArtwork.LogoContrastOutline.NONE, autoDark.outline)
+        assertEquals(com.kvn92.arcds.ui.components.ConsoleBundledArtwork.LogoContrastOutline.THIN_WHITE, autoDark.outline)
 
         val autoDarkInk = com.kvn92.arcds.ui.components.ConsoleBundledArtwork.resolveLogoRenderSpec(
             variant = com.kvn92.arcds.data.model.ConsoleLogoVariant.AUTO,

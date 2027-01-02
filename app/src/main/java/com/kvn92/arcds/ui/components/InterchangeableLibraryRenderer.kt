@@ -1534,7 +1534,18 @@ private fun ConsoleTileCard(
                         drawContent()
                     }
                 }
-                .background(solidConsoleBg)
+                .drawWithCache {
+                    val tintBrush = ConsoleSimpleCardFinish.buildTintBrush(
+                        baseColor = solidConsoleBg,
+                        width = size.width,
+                        height = size.height,
+                        isLightTheme = theme.isLight
+                    )
+                    onDrawBehind {
+                        drawRect(brush = tintBrush)
+                        ConsoleSimpleCardFinish.drawGrainOverlay(this)
+                    }
+                }
                 .then(
                     if (isPopped) {
                         Modifier.border(
@@ -1570,7 +1581,18 @@ private fun ConsoleTileCard(
                     spotColor = tileAccent.copy(alpha = 0.55f)
                 )
                 .clip(shape)
-                .background(solidConsoleBg)
+                .drawWithCache {
+                    val tintBrush = ConsoleSimpleCardFinish.buildTintBrush(
+                        baseColor = solidConsoleBg,
+                        width = size.width,
+                        height = size.height,
+                        isLightTheme = theme.isLight
+                    )
+                    onDrawBehind {
+                        drawRect(brush = tintBrush)
+                        ConsoleSimpleCardFinish.drawGrainOverlay(this)
+                    }
+                }
                 .focusBorderOverlay(
                     isFocused = isPopped,
                     borderStyle = config.focusBorderStyle,
@@ -1810,9 +1832,9 @@ private fun ConsoleTileCard(
 
             // Deep theater unfocused & moving dimming scrim (lifts to 0% when spotlight blooms on stop)
             val unfocusedBaseDim = if (exactMetrics != null) {
-                maxOf(if (theme.isLight) 0.34f else 0.65f, (config.unfocusedDimPercent / 100f * 0.85f).coerceIn(0f, 0.85f))
+                maxOf(if (theme.isLight) 0.34f else 0.78f, (config.unfocusedDimPercent / 100f * 0.88f).coerceIn(0f, 0.88f))
             } else {
-                (config.unfocusedDimPercent / 100f * 0.72f).coerceIn(0f, 0.72f)
+                (config.unfocusedDimPercent / 100f * 0.78f).coerceIn(0f, 0.78f)
             }
             val movingFocusDim = if (exactMetrics != null) {
                 if (theme.isLight) 0.28f else 0.55f
@@ -2217,7 +2239,9 @@ private fun GameCoverTileCard(
     val artUrl = remember(game, config.tileArtSource, stageContext.prefer3dBoxArt) {
         if (isFrameless3dBox) game.box3dArtUrl else resolveGameTileArtUrl(game, config.tileArtSource, stageContext.prefer3dBoxArt)
     }
-    var loadedImageAspect by remember(artUrl) { mutableStateOf<Float?>(null) }
+    var loadedImageAspect by remember(artUrl) {
+        mutableStateOf(com.kvn92.arcds.data.model.GameCoverAspectCache.get(artUrl))
+    }
     val cornerDp = if (exactMetrics != null) boxSpec.cornerRadiusDp else config.cornerRadiusDp
     val cornerPx = with(density) { cornerDp.dp.toPx() }
     val shape = RoundedCornerShape(cornerDp.dp)
@@ -2228,9 +2252,9 @@ private fun GameCoverTileCard(
     val gridReflectionLayer = if (exactMetrics != null && focusProgress > 0.02f) rememberGraphicsLayer() else null
     val shadowBaseDp = (config.cardDropShadowPercent / 100f * 14f).coerceIn(0f, 22f)
     val unfocusedBaseDim = if (exactMetrics != null) {
-        maxOf(if (tileTheme.isLight) 0.34f else 0.65f, (config.unfocusedDimPercent / 100f * 0.85f).coerceIn(0f, 0.85f))
+        maxOf(if (tileTheme.isLight) 0.34f else 0.78f, (config.unfocusedDimPercent / 100f * 0.88f).coerceIn(0f, 0.88f))
     } else {
-        (config.unfocusedDimPercent / 100f * 0.72f).coerceIn(0f, 0.72f)
+        (config.unfocusedDimPercent / 100f * 0.78f).coerceIn(0f, 0.78f)
     }
     val movingFocusDim = if (exactMetrics != null) {
         if (tileTheme.isLight) 0.28f else 0.55f
@@ -2380,9 +2404,21 @@ private fun GameCoverTileCard(
                 isBatchSelected -> LauncherColors.StatusGreen
                 else -> tileTheme.hairlineBorder
             }
+            val morphedCoverAr = remember(boxSpec, loadedImageAspect) {
+                com.kvn92.arcds.data.model.ConsolePhysicalCatalog.resolveMorphedBoxAspect(boxSpec, loadedImageAspect)
+            }
+            val wrappedWidthDp = remember(exactMetrics.artHeightDp, exactMetrics.tileWidthDp, morphedCoverAr) {
+                (exactMetrics.artHeightDp * morphedCoverAr)
+                    .coerceIn(exactMetrics.tileWidthDp * 0.45f, exactMetrics.tileWidthDp)
+            }
+            val wrappedHeightDp = remember(exactMetrics.artHeightDp, wrappedWidthDp, morphedCoverAr) {
+                val maxH = exactMetrics.artHeightDp
+                val naturalH = wrappedWidthDp / morphedCoverAr.coerceAtLeast(0.35f)
+                naturalH.coerceIn(maxH * 0.48f, maxH)
+            }
             Modifier
-                .fillMaxWidth()
-                .height(exactMetrics.artHeightDp.dp)
+                .width(wrappedWidthDp.dp)
+                .height(wrappedHeightDp.dp)
                 .drawBehind {
                     lightingRenderer.drawGridStageHaloAndShadow(
                         scope = this,
@@ -2414,7 +2450,7 @@ private fun GameCoverTileCard(
                     }
                 }
                 .background(tileFinishBrush(config.cardFinish, tileAccent, style.secondaryAccent, tileTheme))
-                .then(if (isPopped) Modifier.background(tileAccent.copy(alpha = 0.10f * gridSpotlightIntensity)) else Modifier)
+                .then(if (isPopped) Modifier.background(tileAccent.copy(alpha = 0.06f * gridSpotlightIntensity)) else Modifier)
                 .border(if (isPopped || isBatchSelected) 2.dp else 1.dp, borderColor, shape)
         } else {
             Modifier
@@ -2455,38 +2491,41 @@ private fun GameCoverTileCard(
 
         val resolvedScale = when {
             isFrameless3dBox -> ContentScale.Fit
-            exactMetrics != null && stageContext.singleConsoleId == null -> ContentScale.Fit
-            exactMetrics != null -> {
-                if (com.kvn92.arcds.data.model.ConsolePhysicalCatalog.shouldUseCropSmartFit(
-                        imageAspectRatio = loadedImageAspect,
-                        boxAspectRatio = boxSpec.aspectRatio,
-                        tolerance = 0.15f
-                    )
-                ) ContentScale.Crop else ContentScale.Fit
-            }
+            exactMetrics != null -> ContentScale.Fit
             config.boxArtFitMode == BoxArtFitMode.FILL_CROP -> ContentScale.Crop
             else -> ContentScale.Fit
         }
 
+        // Keep exact grid row height aligned while centering tightly-wrapped cover boxes inside the cell
         Box(
-            modifier = artBoxModifier,
+            modifier = if (exactMetrics != null && !isFrameless3dBox) {
+                Modifier.fillMaxWidth().height(exactMetrics.artHeightDp.dp)
+            } else {
+                Modifier.fillMaxWidth()
+            },
             contentAlignment = Alignment.Center
         ) {
-            if (!artUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).data(artUrl).crossfade(true).build(),
-                    contentDescription = game.displayTitle,
-                    contentScale = resolvedScale,
-                    onSuccess = { state ->
-                        val sz = state.painter.intrinsicSize
-                        if (sz.width > 0f && sz.height > 0f) {
-                            loadedImageAspect = sz.width / sz.height
-                        }
-                    },
-                    colorFilter = unfocusedFilter,
-                    modifier = if (isFrameless3dBox) Modifier.fillMaxSize().padding(bottom = 4.dp) else Modifier.fillMaxSize()
-                )
-            } else {
+            Box(
+                modifier = artBoxModifier,
+                contentAlignment = Alignment.Center
+            ) {
+                if (!artUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current).data(artUrl).crossfade(true).build(),
+                        contentDescription = game.displayTitle,
+                        contentScale = resolvedScale,
+                        onSuccess = { state ->
+                            val sz = state.painter.intrinsicSize
+                            if (sz.width > 0f && sz.height > 0f) {
+                                val ar = sz.width / sz.height
+                                loadedImageAspect = ar
+                                com.kvn92.arcds.data.model.GameCoverAspectCache.put(artUrl, ar)
+                            }
+                        },
+                        colorFilter = unfocusedFilter,
+                        modifier = if (isFrameless3dBox) Modifier.fillMaxSize().padding(bottom = 4.dp) else Modifier.fillMaxSize()
+                    )
+                } else {
                 MissingArtPlaceholder(
                     game = game,
                     accent = tileAccent,
@@ -2587,6 +2626,7 @@ private fun GameCoverTileCard(
                     StyledTileTitle(text = game.displayTitle, isFocused = isFocused, config = config, textAlign = TextAlign.Start)
                 }
             }
+        }
         }
 
         if (exactMetrics != null) {

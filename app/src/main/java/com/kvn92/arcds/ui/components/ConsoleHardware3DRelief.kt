@@ -135,12 +135,12 @@ object ConsoleHardware3DReliefMath {
             (0.36f + 0.16f * centerFocus + 0.08f * normTilt).coerceIn(0f, 0.62f)
         }
 
-        // Gate specular catchlight rim strictly under spotlight & ±1 inner spill so outer wings stay zero-grey.
-        val litFactor = (centerFocus + 0.42f * spillFocus * (1f - centerFocus)) * spot
+        // Softened catchlight rim so console plastics keep true deep color without chalky white glare
+        val litFactor = (centerFocus + 0.30f * spillFocus * (1f - centerFocus)) * spot
         val specularRimAlpha = if (isLightTheme) {
-            (0.14f + 0.18f * centerFocus).coerceIn(0f, 0.36f)
+            (0.07f + 0.09f * centerFocus).coerceIn(0f, 0.18f)
         } else {
-            (0.46f * litFactor).coerceIn(0f, 0.48f)
+            (0.20f * litFactor).coerceIn(0f, 0.22f)
         }
         val specularRimOffsetXDp = if (reduceMotion) {
             -0.6f
@@ -206,9 +206,9 @@ object ConsoleHardware3DReliefMath {
             specularRimOffsetXDp = -0.55f,
             specularRimOffsetYDp = -0.95f,
             specularRimAlpha = if (isLightTheme) {
-                (0.10f + 0.16f * fp).coerceIn(0f, 0.28f)
+                (0.05f + 0.08f * fp).coerceIn(0f, 0.14f)
             } else {
-                (0.42f * lit).coerceIn(0f, 0.44f)
+                (0.18f * lit).coerceIn(0f, 0.20f)
             },
             parallaxXDp = 0f,
             parallaxYDp = if (reduceMotion) 0f else -1.1f * fp,
@@ -224,7 +224,7 @@ object ConsoleHardware3DReliefMath {
  * cartridge slots, and D-pads gain subtle embossed relief while preserving true hue and alpha).
  */
 object ConsoleHardware3DReliefTransformation : Transformation {
-    override val cacheKey: String = "arcds_console_hw_3d_relief_v1"
+    override val cacheKey: String = "arcds_console_hw_3d_relief_v2"
 
     private const val LIGHT_X = -0.22f
     private const val LIGHT_Y = -0.68f
@@ -357,9 +357,9 @@ object ConsoleHardware3DReliefTransformation : Transformation {
                 var g = ((c ushr 8) and 0xFF) * factor
                 var b = (c and 0xFF) * factor
 
-                // Gentle specular crest lift on strong upward-facing ridges (preserves hue cleanly)
-                if (delta > 0.08f) {
-                    val specLift = ((delta - 0.08f) * 28f).coerceAtMost(14f)
+                // Subtle crest lift on upward ridges without washing plastic into chalky white
+                if (delta > 0.10f) {
+                    val specLift = ((delta - 0.10f) * 14f).coerceAtMost(5.5f)
                     r += specLift
                     g += specLift
                     b += specLift

@@ -410,10 +410,10 @@ fun AtmosphericBackdrop(
                         }
                     } else {
                         Brush.verticalGradient(
-                            0.0f to theme.background.copy(alpha = when { isOled -> 0.52f; isLight -> 0.10f; else -> 0.36f }),
-                            0.20f to theme.background.copy(alpha = if (isLight) 0.03f else 0.12f),
-                            0.65f to theme.background.copy(alpha = if (isLight) 0.04f else 0.18f),
-                            1.0f to theme.background.copy(alpha = when { isOled -> 0.68f; isLight -> 0.14f; else -> 0.48f })
+                            0.0f to theme.background.copy(alpha = when { isOled -> 0.38f; isLight -> 0.07f; else -> 0.24f }),
+                            0.20f to theme.background.copy(alpha = if (isLight) 0.02f else 0.05f),
+                            0.65f to theme.background.copy(alpha = if (isLight) 0.03f else 0.08f),
+                            1.0f to theme.background.copy(alpha = when { isOled -> 0.52f; isLight -> 0.10f; else -> 0.34f })
                         )
                     }
                     val radialScrim = if (addReadabilityVignette && !debouncedArt.isNullOrBlank() && w > 0f && h > 0f) {
@@ -467,7 +467,7 @@ fun AnimatedBackgroundLayer(
     val selectivelyScaledStyle = perfConfig.resolveEffectiveAnimatedBackground(style, backgroundMotion)
     val resolvedStyle = BackdropLayerPolicy.resolveStyle(selectivelyScaledStyle) ?: return
 
-    val safeScale = intensityScale.coerceIn(0.15f, 1.4f)
+    val safeScale = intensityScale.coerceIn(0.15f, 1.75f)
     val particleScale = perfConfig.particleDensityScale.coerceIn(0.25f, 1.0f)
     val rawEffectiveFps = BackgroundFramePacing.smartTargetFps(
         style = resolvedStyle,
@@ -607,8 +607,8 @@ fun AnimatedBackgroundLayer(
         Brush.radialGradient(
             colorStops = arrayOf(
                 0.00f to drawPrimary.copy(alpha = 1f),
-                0.32f to drawPrimary.copy(alpha = 0.56f),
-                0.66f to drawPrimary.copy(alpha = 0.17f),
+                0.34f to drawPrimary.copy(alpha = 0.62f),
+                0.68f to drawPrimary.copy(alpha = 0.22f),
                 1.00f to Color.Transparent
             ),
             center = Offset.Zero,
@@ -616,24 +616,13 @@ fun AnimatedBackgroundLayer(
         )
     }
     val dualSpot2UnitBrush = remember(drawPrimary, drawSecondary) {
-        val companion = androidx.compose.ui.graphics.lerp(drawPrimary, drawSecondary, 0.38f)
+        val companion = androidx.compose.ui.graphics.lerp(drawPrimary, drawSecondary, 0.88f)
         Brush.radialGradient(
             colorStops = arrayOf(
                 0.00f to companion.copy(alpha = 1f),
-                0.32f to companion.copy(alpha = 0.56f),
-                0.66f to companion.copy(alpha = 0.17f),
+                0.34f to companion.copy(alpha = 0.62f),
+                0.68f to companion.copy(alpha = 0.22f),
                 1.00f to Color.Transparent
-            ),
-            center = Offset.Zero,
-            radius = 1f
-        )
-    }
-    val obsidianCoreBrush = remember(safeScale) {
-        Brush.radialGradient(
-            colorStops = arrayOf(
-                0.0f to Color(0xFF0C1018).copy(alpha = (0.34f * safeScale).coerceAtMost(0.42f)),
-                0.55f to Color(0xFF06080D).copy(alpha = (0.16f * safeScale).coerceAtMost(0.24f)),
-                1.0f to Color.Transparent
             ),
             center = Offset.Zero,
             radius = 1f
@@ -643,19 +632,8 @@ fun AnimatedBackgroundLayer(
         Brush.radialGradient(
             colorStops = arrayOf(
                 0.0f to drawPrimary.copy(alpha = 1f),
-                0.45f to drawPrimary.copy(alpha = 0.42f),
-                0.80f to drawPrimary.copy(alpha = 0.08f),
-                1.0f to Color.Transparent
-            ),
-            center = Offset.Zero,
-            radius = 1f
-        )
-    }
-    val primaryVeilUnitBrush = remember(drawPrimary) {
-        Brush.radialGradient(
-            colorStops = arrayOf(
-                0.0f to drawPrimary.copy(alpha = 1f),
-                0.55f to drawPrimary.copy(alpha = 0.28f),
+                0.45f to drawPrimary.copy(alpha = 0.46f),
+                0.80f to drawPrimary.copy(alpha = 0.10f),
                 1.0f to Color.Transparent
             ),
             center = Offset.Zero,
@@ -750,33 +728,17 @@ fun AnimatedBackgroundLayer(
                 )
             }
             AnimatedBackgroundStyle.OBSIDIAN_MIST -> {
-                // Serene OLED-native soft obsidian radial mist with slow ambient breathe.
-                // Uses ONLY the focused console's single primary hue (no competing violet wash).
+                // Serene OLED-native dual-color mist strictly over pure #000000 black (no grey core wash).
                 val breath = 0.5f + 0.5f * sin(phase * twoPi)
                 val driftX = cos(phase * twoPi) * 0.045f
                 val driftY = sin(phase * twoPi * 0.75f) * 0.032f
                 val maxDim = maxOf(w, h)
-
                 val isOledMist = theme.isOled
-                if (isOledMist) {
-                    val coreRadius = maxDim * 0.78f
-                    withTransform({
-                        translate(left = w * (0.50f + driftX * 0.4f), top = h * (0.48f + driftY * 0.4f))
-                        scale(scaleX = coreRadius, scaleY = coreRadius, pivot = Offset.Zero)
-                    }) {
-                        drawCircle(
-                            brush = obsidianCoreBrush,
-                            radius = 1f,
-                            center = Offset.Zero
-                        )
-                    }
-                }
 
-                // Luminous console mist bloom in standard themes; rich ink wash in Light; whisper-quiet in OLED
                 val primaryMistAlpha = when {
-                    isOledMist -> ((0.088f + 0.030f * breath) * safeScale).coerceIn(0.03f, 0.14f)
-                    isLight -> ((0.28f + 0.08f * breath) * safeScale).coerceIn(0.18f, 0.42f)
-                    else -> ((0.22f + 0.07f * breath) * safeScale).coerceIn(0.14f, 0.36f)
+                    isOledMist -> ((0.16f + 0.05f * breath) * safeScale).coerceIn(0.08f, 0.28f)
+                    isLight -> ((0.36f + 0.10f * breath) * safeScale).coerceIn(0.24f, 0.52f)
+                    else -> ((0.30f + 0.09f * breath) * safeScale).coerceIn(0.20f, 0.46f)
                 }
                 val mistRadius = maxDim * (0.68f + 0.05f * breath)
                 withTransform({
@@ -792,9 +754,9 @@ fun AnimatedBackgroundLayer(
                 }
 
                 val veilAlpha = when {
-                    isOledMist -> ((0.042f + 0.016f * (1f - breath)) * safeScale).coerceIn(0.015f, 0.075f)
-                    isLight -> ((0.24f + 0.07f * (1f - breath)) * safeScale).coerceIn(0.14f, 0.38f)
-                    else -> ((0.15f + 0.05f * (1f - breath)) * safeScale).coerceIn(0.08f, 0.26f)
+                    isOledMist -> ((0.12f + 0.04f * (1f - breath)) * safeScale).coerceIn(0.06f, 0.22f)
+                    isLight -> ((0.30f + 0.09f * (1f - breath)) * safeScale).coerceIn(0.20f, 0.46f)
+                    else -> ((0.22f + 0.07f * (1f - breath)) * safeScale).coerceIn(0.14f, 0.36f)
                 }
                 val veilRadius = maxDim * (0.58f + 0.04f * (1f - breath))
                 withTransform({
@@ -802,7 +764,7 @@ fun AnimatedBackgroundLayer(
                     scale(scaleX = veilRadius, scaleY = veilRadius, pivot = Offset.Zero)
                 }) {
                     drawCircle(
-                        brush = if (isOledMist) primaryVeilUnitBrush else orbSecondaryUnitBrush,
+                        brush = orbSecondaryUnitBrush,
                         radius = 1f,
                         center = Offset.Zero,
                         alpha = veilAlpha
@@ -830,7 +792,7 @@ fun AnimatedBackgroundLayer(
                         if (step == 0) reusablePath.moveTo(x, y) else reusablePath.lineTo(x, y)
                     }
                     val waveColor = if (wave % 2 == 0) drawPrimary else drawSecondary
-                    val alpha = ((0.12f - wave * 0.012f) * waveStrength).coerceIn(0.02f, 0.28f)
+                    val alpha = ((0.16f - wave * 0.015f) * waveStrength).coerceIn(0.03f, 0.38f)
                     drawPath(
                         path = reusablePath,
                         color = waveColor.copy(alpha = alpha),
@@ -846,7 +808,7 @@ fun AnimatedBackgroundLayer(
                         val radius = (1.6f + (i % 3) * 1.1f).dp.toPx()
                         val moteTint = if (i % 2 == 0) drawPrimary else highlightColor
                         drawCircle(
-                            color = moteTint.copy(alpha = ((0.09f + (i % 3) * 0.025f) * safeScale).coerceAtMost(0.24f)),
+                            color = moteTint.copy(alpha = ((0.12f + (i % 3) * 0.032f) * safeScale).coerceAtMost(0.32f)),
                             radius = radius,
                             center = Offset(x, y)
                         )
@@ -856,7 +818,7 @@ fun AnimatedBackgroundLayer(
 
             AnimatedBackgroundStyle.AMBIENT_ORBS -> {
                 val orbs = 4
-                val orbAlpha = ((if (isLight) 0.34f else 0.22f) * safeScale).coerceAtMost(if (isLight) 0.46f else 0.32f)
+                val orbAlpha = ((if (isLight) 0.36f else 0.25f) * safeScale).coerceAtMost(if (isLight) 0.56f else 0.42f)
                 for (i in 0 until orbs) {
                     val speed = 1f + (i % 2) * 0.4f
                     val angle = phase * twoPi * speed + i * 1.57f
@@ -894,7 +856,7 @@ fun AnimatedBackgroundLayer(
                         else -> highlightColor
                     }
                     drawCircle(
-                        color = color.copy(alpha = ((if (isLight) 0.30f else 0.24f) * twinkle * safeScale).coerceAtMost(if (isLight) 0.46f else 0.34f)),
+                        color = color.copy(alpha = ((if (isLight) 0.34f else 0.28f) * twinkle * safeScale).coerceAtMost(if (isLight) 0.54f else 0.44f)),
                         radius = radius,
                         center = Offset(x, y)
                     )
@@ -906,7 +868,7 @@ fun AnimatedBackgroundLayer(
                     val r = (28f + (b % 3) * 16f).dp.toPx()
                     val tint = if (b % 2 == 0) drawPrimary else drawSecondary
                     drawCircle(
-                        color = tint.copy(alpha = ((if (isLight) 0.11f else 0.055f) * safeScale).coerceAtMost(if (isLight) 0.20f else 0.11f)),
+                        color = tint.copy(alpha = ((if (isLight) 0.14f else 0.08f) * safeScale).coerceAtMost(if (isLight) 0.26f else 0.16f)),
                         radius = r,
                         center = Offset(x, y)
                     )
@@ -915,7 +877,7 @@ fun AnimatedBackgroundLayer(
 
             AnimatedBackgroundStyle.AURORA_CURTAINS -> {
                 val bands = 4
-                val bandAlpha = ((if (isLight) 0.24f else 0.14f) * safeScale).coerceAtMost(if (isLight) 0.36f else 0.24f)
+                val bandAlpha = ((if (isLight) 0.28f else 0.18f) * safeScale).coerceAtMost(if (isLight) 0.46f else 0.34f)
                 for (i in 0 until bands) {
                     val baseY = h * (0.14f + i * 0.16f)
                     val curtainH = h * 0.24f
@@ -952,7 +914,7 @@ fun AnimatedBackgroundLayer(
                 val horizonY = h * 0.56f
                 val glowStart = horizonY - h * 0.14f
                 val glowSpan = (h * 0.32f).coerceAtLeast(1f)
-                val glowAlpha = ((if (isLight) 0.24f else 0.16f) * safeScale).coerceAtMost(if (isLight) 0.34f else 0.24f)
+                val glowAlpha = ((if (isLight) 0.28f else 0.21f) * safeScale).coerceAtMost(if (isLight) 0.44f else 0.34f)
                 // Soft horizon glow using hoisted unit brush
                 withTransform({
                     translate(left = 0f, top = glowStart)
@@ -965,7 +927,7 @@ fun AnimatedBackgroundLayer(
                         alpha = glowAlpha
                     )
                 }
-                val gridAlpha = ((if (isLight) 0.30f else 0.24f) * safeScale).coerceAtMost(if (isLight) 0.42f else 0.32f)
+                val gridAlpha = ((if (isLight) 0.34f else 0.28f) * safeScale).coerceAtMost(if (isLight) 0.52f else 0.42f)
                 val stroke = 1.1.dp.toPx()
                 // Horizontal receding lines
                 val rows = 10
@@ -1008,7 +970,7 @@ fun AnimatedBackgroundLayer(
                         i % 2 == 0 -> drawPrimary
                         else -> drawSecondary
                     }
-                    val alpha = ((if (isLight) 0.22f else 0.16f) * safeScale).coerceAtMost(if (isLight) 0.34f else 0.26f)
+                    val alpha = ((if (isLight) 0.27f else 0.21f) * safeScale).coerceAtMost(if (isLight) 0.44f else 0.34f)
                     rotate(degrees = angleDeg, pivot = Offset(cx, cy)) {
                         when (i % 3) {
                             0 -> drawCircle(
@@ -1087,8 +1049,8 @@ fun AnimatedBackgroundLayer(
 
             AnimatedBackgroundStyle.CIRCUIT_PULSE -> {
                 val traceCount = 7
-                val baseAlpha = (0.10f * safeScale).coerceAtMost(0.18f)
-                val pulseAlpha = (0.34f * safeScale).coerceAtMost(0.45f)
+                val baseAlpha = (0.14f * safeScale).coerceAtMost(0.24f)
+                val pulseAlpha = (0.40f * safeScale).coerceAtMost(0.54f)
                 val stroke = 1.3.dp.toPx()
                 for (i in 0 until traceCount) {
                     val y0 = h * (0.12f + i * 0.13f)
@@ -1135,7 +1097,7 @@ fun AnimatedBackgroundLayer(
                     val radius = (1.5f + (i % 3) * 1.2f).dp.toPx()
                     val color = if (i % 2 == 0) drawSecondary else drawPrimary
                     drawCircle(
-                        color = color.copy(alpha = (0.30f * fade * safeScale).coerceAtMost(0.42f)),
+                        color = color.copy(alpha = (0.36f * fade * safeScale).coerceAtMost(0.52f)),
                         radius = radius,
                         center = Offset(x, y)
                     )
@@ -1149,7 +1111,7 @@ fun AnimatedBackgroundLayer(
                     drawLine(
                         brush = Brush.verticalGradient(
                             0.0f to Color.Transparent,
-                            1.0f to drawPrimary.copy(alpha = (0.14f * safeScale).coerceAtMost(0.24f)),
+                            1.0f to drawPrimary.copy(alpha = (0.19f * safeScale).coerceAtMost(0.32f)),
                             startY = yHead - len,
                             endY = yHead
                         ),

@@ -927,7 +927,22 @@ fun PrimaryLauncherSurface(
                     (activeHub == LauncherHub.LIBRARY && libraryUiState.isInDetailView) ||
                         (activeHub == LauncherHub.ROMM && rommUiState.isInDetailView)
                     )
-                val backdropArtUrl = if (isSingleScreenGameLibrary) activeArtUrl else null
+                val focusedGameBoxArtUrl = when {
+                    activeHub == LauncherHub.LIBRARY && libraryUiState.isInDetailView -> {
+                        val game = libraryUiState.gamesInConsole.getOrNull(libraryUiState.focusedIndex)
+                        game?.boxArtUrl?.takeIf { it.isNotBlank() }
+                            ?: game?.heroArtUrl?.takeIf { it.isNotBlank() }
+                    }
+                    activeHub == LauncherHub.ROMM && rommUiState.isInDetailView -> {
+                        val game = rommUiState.cloudGames.getOrNull(rommUiState.focusedIndex)
+                        game?.boxArtUrl?.takeIf { it.isNotBlank() }
+                            ?: game?.heroArtUrl?.takeIf { it.isNotBlank() }
+                    }
+                    else -> null
+                }
+                val useStaticArtBackdrop = isSingleScreenGameLibrary &&
+                    settingsUiState.preferences.animatedBackground == com.kvn92.arcds.data.model.AnimatedBackgroundStyle.OFF
+                val backdropArtUrl = if (useStaticArtBackdrop) activeArtUrl else null
                 val focusedConsoleIdForSpotlights = resolveFocusedConsoleIdForSpotlights(
                     activeHub = activeHub,
                     libraryUiState = libraryUiState,
@@ -935,13 +950,18 @@ fun PrimaryLauncherSurface(
                     visualLibraryDeckIndex = visualLibraryDeckIndex,
                     visualRommDeckIndex = visualRommDeckIndex
                 )
-                val backdropPlatformStyle = if (
+                val rawBackdropStyle = if (
                     settingsUiState.preferences.animatedBackground == com.kvn92.arcds.data.model.AnimatedBackgroundStyle.DUAL_SPOTLIGHTS
                 ) {
                     ConsolePlatformPalette.spotlightStyleForConsoleOrSignature(focusedConsoleIdForSpotlights)
                 } else {
                     activeStyle
                 }
+                val backdropPlatformStyle = com.kvn92.arcds.ui.theme.rememberConsoleAndGameBackdropStyle(
+                    baseStyle = rawBackdropStyle,
+                    gameArtUrl = focusedGameBoxArtUrl,
+                    reduceMotion = reduceMotion
+                )
                 AtmosphericBackdrop(
                     artUrl = backdropArtUrl,
                     platformStyle = backdropPlatformStyle,
@@ -952,8 +972,8 @@ fun PrimaryLauncherSurface(
                     lowResHint = activeHub == LauncherHub.ROMM,
                     pauseAnimation = isBackdropOccluded,
                     backdropBrightnessPercent = com.kvn92.arcds.data.model.CarouselCustomizationConfig.Default.backdropBrightnessPercent,
-                    artAlphaOverride = if (isSingleScreenGameLibrary) 0.38f else null,
-                    addReadabilityVignette = isSingleScreenGameLibrary
+                    artAlphaOverride = if (useStaticArtBackdrop) 0.38f else null,
+                    addReadabilityVignette = useStaticArtBackdrop
                 )
 
                 AnimatedContent(

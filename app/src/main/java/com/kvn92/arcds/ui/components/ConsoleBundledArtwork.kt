@@ -197,9 +197,14 @@ object ConsoleBundledArtwork {
                     foregroundTintArgb = stealthBlackArgb,
                     colorFilter = null
                 )
+                onLightSurface -> ConsoleLogoRenderSpec(
+                    effectiveVariant = effective,
+                    outline = LogoContrastOutline.THIN_BLACK,
+                    colorFilter = null
+                )
                 else -> ConsoleLogoRenderSpec(
                     effectiveVariant = effective,
-                    outline = LogoContrastOutline.NONE,
+                    outline = LogoContrastOutline.THIN_WHITE,
                     colorFilter = null
                 )
             }
@@ -222,18 +227,21 @@ object ConsoleBundledArtwork {
                 ConsoleLogoVariant.AUTO -> when {
                     isFolderWordmark -> ConsoleLogoRenderSpec(
                         effectiveVariant = ConsoleLogoVariant.COLORED,
-                        outline = LogoContrastOutline.NONE,
-                        colorFilter = ColorFilter.tint(accent, BlendMode.SrcIn)
-                    )
-                    normalizedId in LIGHT_INK_COLORED_LOGO_IDS -> ConsoleLogoRenderSpec(
-                        effectiveVariant = ConsoleLogoVariant.COLORED,
                         outline = LogoContrastOutline.THIN_BLACK,
-                        foregroundTintArgb = null,
+                        foregroundTintArgb = accent.copy(alpha = 1f).let { c ->
+                            android.graphics.Color.argb(
+                                255,
+                                (c.red * 255f).toInt().coerceIn(0, 255),
+                                (c.green * 255f).toInt().coerceIn(0, 255),
+                                (c.blue * 255f).toInt().coerceIn(0, 255)
+                            )
+                        },
                         colorFilter = null
                     )
                     else -> ConsoleLogoRenderSpec(
                         effectiveVariant = ConsoleLogoVariant.COLORED,
-                        outline = LogoContrastOutline.NONE,
+                        outline = LogoContrastOutline.THIN_BLACK,
+                        foregroundTintArgb = null,
                         colorFilter = null
                     )
                 }
@@ -256,19 +264,22 @@ object ConsoleBundledArtwork {
             ConsoleLogoVariant.AUTO -> when {
                 isFolderWordmark -> ConsoleLogoRenderSpec(
                     effectiveVariant = ConsoleLogoVariant.COLORED,
-                    outline = LogoContrastOutline.NONE,
-                    colorFilter = ColorFilter.tint(accent, BlendMode.SrcIn)
-                )
-                normalizedId in DARK_INK_COLORED_LOGO_IDS -> ConsoleLogoRenderSpec(
-                    effectiveVariant = ConsoleLogoVariant.COLORED,
                     outline = LogoContrastOutline.THIN_WHITE,
-                    foregroundTintArgb = null,
-                    applyDarkInkLift = false,
+                    foregroundTintArgb = accent.copy(alpha = 1f).let { c ->
+                        android.graphics.Color.argb(
+                            255,
+                            (c.red * 255f).toInt().coerceIn(0, 255),
+                            (c.green * 255f).toInt().coerceIn(0, 255),
+                            (c.blue * 255f).toInt().coerceIn(0, 255)
+                        )
+                    },
                     colorFilter = null
                 )
                 else -> ConsoleLogoRenderSpec(
                     effectiveVariant = ConsoleLogoVariant.COLORED,
-                    outline = LogoContrastOutline.NONE,
+                    outline = LogoContrastOutline.THIN_WHITE,
+                    foregroundTintArgb = null,
+                    applyDarkInkLift = false,
                     colorFilter = null
                 )
             }

@@ -63,25 +63,25 @@ data class CardShadowSample(
  * 3-layer directional shadows, capped ambient crease shading, and integer-only visible window culling.
  */
 object CardSurfaceLightingMath {
-    const val MAX_CREASE_SHADE_ALPHA = 0.34f
-    const val MAX_TILT_REFERENCE_DEG = 50f
+    const val MAX_CREASE_SHADE_ALPHA = 0.36f
+    const val MAX_TILT_REFERENCE_DEG = 68f
 
     val WARM_STAGE_WHITE = Color(0xFFFFF4E6)
-    const val STAGE_ACCENT_MIX_CARD_SPOT = 0.60f
-    const val STAGE_ACCENT_MIX_SHEEN = 0.58f
-    const val STAGE_ACCENT_MIX_BEAM = 0.58f
-    const val STAGE_ACCENT_MIX_POOL = 0.62f
-    const val STAGE_ACCENT_MIX_RIM = 0.55f
+    const val STAGE_ACCENT_MIX_CARD_SPOT = 0.72f
+    const val STAGE_ACCENT_MIX_SHEEN = 0.74f
+    const val STAGE_ACCENT_MIX_BEAM = 0.64f
+    const val STAGE_ACCENT_MIX_POOL = 0.68f
+    const val STAGE_ACCENT_MIX_RIM = 0.68f
 
-    // Tight theatrical stage spotlight geometry (~1.05x focused card width, crisp defined edge cutoff, zero neighbor spill)
-    const val STAGE_BEAM_TOP_HALF_FRAC = 0.24f
-    const val STAGE_BEAM_BOTTOM_HALF_FRAC = 0.54f
-    const val STAGE_POOL_RADIUS_X_FRAC = 0.56f
-    const val STAGE_EDGE_INNER_STOP = 0.76f
-    const val STAGE_EDGE_OUTER_STOP = 1.04f
-    const val GRID_CONE_TOP_HALF_FRAC = 0.24f
-    const val GRID_CONE_BOTTOM_HALF_FRAC = 0.53f
-    const val GRID_POOL_RADIUS_X_FRAC = 0.54f
+    // Balanced wider theatrical stage spotlight (~1.38x focused card width with smooth penumbra)
+    const val STAGE_BEAM_TOP_HALF_FRAC = 0.32f
+    const val STAGE_BEAM_BOTTOM_HALF_FRAC = 0.70f
+    const val STAGE_POOL_RADIUS_X_FRAC = 0.74f
+    const val STAGE_EDGE_INNER_STOP = 0.56f
+    const val STAGE_EDGE_OUTER_STOP = 1.05f
+    const val GRID_CONE_TOP_HALF_FRAC = 0.31f
+    const val GRID_CONE_BOTTOM_HALF_FRAC = 0.68f
+    const val GRID_POOL_RADIUS_X_FRAC = 0.70f
 
     fun computeStageLightTint(accent: Color, accentWeight: Float): Color =
         lerp(WARM_STAGE_WHITE, accent, accentWeight.coerceIn(0f, 1f))
@@ -97,16 +97,16 @@ object CardSurfaceLightingMath {
         lightLeanY: Float = 0f
     ): CardLightSample {
         val absOffset = abs(offset)
-        val focusRaw = (1f - (absOffset / 1.10f)).coerceIn(0f, 1f)
+        val focusRaw = (1f - (absOffset / 1.15f)).coerceIn(0f, 1f)
         val focus = focusRaw * focusRaw * (3f - 2f * focusRaw)
 
-        // Tight center spotlight locked strictly to the focused card (zero spill onto ±1..±4 neighbor cards).
-        val centerRaw = (1f - (absOffset / 0.78f)).coerceIn(0f, 1f)
+        // Hero-centered light cone with subtle inner-edge grazing spill into ±1
+        val centerRaw = (1f - (absOffset / 0.92f)).coerceIn(0f, 1f)
         val centerFocus = centerRaw * centerRaw * (3f - 2f * centerRaw)
 
         val spotPower = if (isLightTheme) 0f else focusSpotlightIntensity.coerceIn(0f, 1f)
-        val peakSpot = if (isLightTheme) 0f else 0.115f
-        val spotlightAlpha = (peakSpot * centerFocus * spotPower).coerceIn(0f, 0.125f)
+        val peakSpot = if (isLightTheme) 0f else 0.042f
+        val spotlightAlpha = (peakSpot * centerFocus * spotPower).coerceIn(0f, 0.050f)
 
         val spotCenterX: Float
         val spotCenterY: Float
@@ -131,16 +131,16 @@ object CardSurfaceLightingMath {
         } else {
             (0.50f - offset.coerceIn(-2.0f, 2.0f) * 0.14f + signedTilt * 0.14f).coerceIn(0.14f, 0.86f)
         }
-        val sheenScale = if (isLightTheme) 0.85f else 1f
-        // Gate specular sheen strictly under the focused stage spotlight (zero spill onto unfocused wings).
-        val sheenAlpha = (0.072f * centerFocus * spotPower * sheenScale)
-            .coerceIn(0f, 0.12f)
+        val sheenScale = if (isLightTheme) 0.75f else 1f
+        // ~60% softer specular sheen so cards keep rich saturated artwork without chalky glare
+        val sheenAlpha = (0.026f * centerFocus * spotPower * sheenScale)
+            .coerceIn(0f, 0.032f)
 
-        val rimScale = if (isLightTheme) 0.80f else 1f
-        val rimEdgeAlpha = ((0.05f + 0.36f * centerFocus * spotPower) * rimScale)
-            .coerceIn(0f, 0.44f)
+        val rimScale = if (isLightTheme) 0.70f else 1f
+        val rimEdgeAlpha = ((0.03f + 0.19f * centerFocus * spotPower) * rimScale)
+            .coerceIn(0f, 0.26f)
 
-        val creaseShadeAlpha = ((0.08f + 0.24f * normTilt) * (0.55f + 0.45f * (1f - focus)))
+        val creaseShadeAlpha = ((0.08f + 0.26f * normTilt) * (0.55f + 0.45f * (1f - focus)))
             .coerceIn(0f, MAX_CREASE_SHADE_ALPHA)
 
         val tiltSign = when {
@@ -356,9 +356,9 @@ private const val CARD_SURFACE_LIGHTING_AGSL = """
         float darkAlpha = clamp(shadeCombined + crease * (1.0 - shadeCombined * 0.45), 0.0, 0.95);
         float lightScale = uIsLight > 0.5 ? 0.88 : 1.0;
         float lightShadowAtten = 1.0 - darkAlpha * 0.88;
-        float lightAlpha = clamp((spot + sheen) * lightScale * lightShadowAtten, 0.0, 0.26);
+        float lightAlpha = clamp((spot + sheen) * lightScale * lightShadowAtten, 0.0, 0.12);
         float3 warmWhite = float3(1.0, 0.957, 0.902);
-        float3 lightCol = mix(warmWhite, uAccent, 0.60);
+        float3 lightCol = mix(warmWhite, uAccent, 0.72);
         float3 darkCol = uDimColor;
 
         float3 outRgb = lightCol * lightAlpha + darkCol * darkAlpha * (1.0 - lightAlpha);
@@ -1158,41 +1158,41 @@ private const val STAGE_SPOTLIGHT_BEAM_AGSL = """
         float beamPeak = uIsLight > 0.5 ? 0.16 : 0.28;
         float poolPeak = uIsLight > 0.5 ? 0.22 : 0.42;
 
-        // 1. Tight focused overhead theater cone (~1.05x card width, crisp defined edge cutoff)
-        float sourceY = -uSize.y * 0.06;
-        float targetY = max(uHeroBottomY + uSize.y * 0.03, uSize.y * 0.40);
+        // 1. Balanced wider overhead theater cone (~1.38x card width with smooth penumbra)
+        float sourceY = -uSize.y * 0.08;
+        float targetY = max(uHeroBottomY + uSize.y * 0.04, uSize.y * 0.44);
         float ty = clamp((p.y - sourceY) / max(targetY - sourceY, 1.0), 0.0, 1.20);
-        float halfBeamW = mix(max(uHeroWidth * 0.24, 24.0), max(uHeroWidth * 0.54, 52.0), clamp(ty, 0.0, 1.05));
+        float halfBeamW = mix(max(uHeroWidth * 0.32, 32.0), max(uHeroWidth * 0.70, 68.0), clamp(ty, 0.0, 1.05));
         float absDx = abs(p.x - uHeroCenterX) / halfBeamW;
-        float edgeMask = 1.0 - smoothstep(0.76, 1.04, absDx);
-        float coreFill = 0.84 + 0.16 * (1.0 - smoothstep(0.0, 0.78, absDx));
+        float edgeMask = 1.0 - smoothstep(0.56, 1.05, absDx);
+        float coreFill = 0.80 + 0.20 * (1.0 - smoothstep(0.0, 0.68, absDx));
         float angularFalloff = edgeMask * coreFill;
         float vertFadeIn = smoothstep(-0.02, 0.16, ty);
         float vertFadeOut = 1.0 - smoothstep(0.84, 1.12, ty);
         float beam = angularFalloff * vertFadeIn * vertFadeOut * beamPeak * intensity;
 
-        // 2. Crisp focused stage floor pool (~1.08x hero width, steep defined rim, zero neighbor spill)
+        // 2. Wider smooth stage floor pool (~1.44x hero width)
         float pool = 0.0;
         if (uIsHorizontal > 0.5) {
-            float poolCy = uHeroBottomY + uSize.y * 0.022;
-            float rx = max(uHeroWidth * 0.56, 48.0);
-            float ry = max(uSize.y * 0.068, 22.0);
+            float poolCy = uHeroBottomY + uSize.y * 0.024;
+            float rx = max(uHeroWidth * 0.74, 62.0);
+            float ry = max(uSize.y * 0.074, 24.0);
             float2 d = float2((p.x - uHeroCenterX) / rx, (p.y - poolCy) / ry);
             float r = length(d);
-            float poolEdge = 1.0 - smoothstep(0.72, 1.04, r);
-            float poolCore = 0.86 + 0.14 * (1.0 - min(r, 1.0));
+            float poolEdge = 1.0 - smoothstep(0.52, 1.05, r);
+            float poolCore = 0.82 + 0.18 * (1.0 - min(r, 1.0));
             pool = poolEdge * poolCore * poolPeak * intensity;
         } else {
             float haloCy = (uHeroTopY + uHeroBottomY) * 0.5;
-            float rx = max(uHeroWidth * 0.56, 52.0);
-            float ry = max((uHeroBottomY - uHeroTopY) * 0.56, 52.0);
+            float rx = max(uHeroWidth * 0.74, 66.0);
+            float ry = max((uHeroBottomY - uHeroTopY) * 0.68, 62.0);
             float2 d = float2((p.x - uHeroCenterX) / rx, (p.y - haloCy) / ry);
             float r = length(d);
-            float poolEdge = 1.0 - smoothstep(0.72, 1.04, r);
+            float poolEdge = 1.0 - smoothstep(0.54, 1.05, r);
             pool = poolEdge * (poolPeak * 0.76) * intensity;
         }
 
-        float totalAlpha = clamp(beam + pool - beam * pool, 0.0, 0.50);
+        float totalAlpha = clamp(beam + pool - beam * pool, 0.0, 0.48);
         return half4(half3(uTint * totalAlpha), half(totalAlpha));
     }
 """
@@ -1230,19 +1230,19 @@ private class AgslStageSpotlightBackend(
         activeShader.setFloatUniform("uIsLight", isLightFlag)
         activeShader.setFloatUniform("uTint", beamTint.red, beamTint.green, beamTint.blue)
         paint.shader = activeShader
-        // Tightened draw bounds strictly around the focused ~1.05x beam & pool (halves fragment shader overdraw!)
-        val maxHalfW = (heroWidth * 0.72f).coerceAtLeast(88f)
+        // Bounds match the wider ~1.38x stage cone & floor pool cleanly without clipping penumbra
+        val maxHalfW = (heroWidth * 1.04f).coerceAtLeast(116f)
         val drawLeft = (heroCenterX - maxHalfW).coerceAtLeast(0f)
         val drawRight = (heroCenterX + maxHalfW).coerceAtMost(w)
-        val drawBottom = (heroBottomY + h * 0.14f).coerceAtMost(h)
+        val drawBottom = (heroBottomY + h * 0.16f).coerceAtMost(h)
         scope.drawContext.canvas.nativeCanvas.drawRect(drawLeft, 0f, drawRight, drawBottom, paint)
     }
 }
 
 /**
- * Zero-allocation theater stage spotlight renderer drawing a tight, crisp-edged volumetric
- * overhead beam (~1.05x card width) and defined lit elliptical floor pool strictly behind the
- * focused Carousel card, Bookshelf spine/box, or Cylinder row.
+ * Zero-allocation theater stage spotlight renderer drawing a balanced wider volumetric overhead
+ * beam (~1.38x card width) and smooth elliptical floor pool strictly behind the focused Carousel
+ * card, Bookshelf box, or Cylinder row.
  */
 @Immutable
 class StageSpotlightBackdropRenderer internal constructor(
@@ -1256,8 +1256,8 @@ class StageSpotlightBackdropRenderer internal constructor(
     private val fallbackConeBrush = Brush.verticalGradient(
         colorStops = arrayOf(
             0.00f to Color.Transparent,
-            0.16f to beamTint.copy(alpha = 0.88f),
-            0.80f to beamTint.copy(alpha = 0.56f),
+            0.16f to beamTint.copy(alpha = 0.84f),
+            0.80f to beamTint.copy(alpha = 0.48f),
             1.00f to Color.Transparent
         ),
         startY = 0f,
@@ -1266,8 +1266,8 @@ class StageSpotlightBackdropRenderer internal constructor(
     private val unitPoolBrush = Brush.radialGradient(
         colorStops = arrayOf(
             0.00f to poolTint,
-            0.70f to poolTint.copy(alpha = 0.84f),
-            0.90f to poolTint.copy(alpha = 0.22f),
+            0.54f to poolTint.copy(alpha = 0.72f),
+            0.84f to poolTint.copy(alpha = 0.22f),
             1.00f to Color.Transparent
         ),
         center = Offset.Zero,
@@ -1296,12 +1296,12 @@ class StageSpotlightBackdropRenderer internal constructor(
             return
         }
 
-        // Zero-allocation crisp cone + tight pool fallback (API 29–32)
-        val beamAlpha = (if (isLightTheme) 0.16f else 0.28f) * safeIntensity
-        val poolAlpha = (if (isLightTheme) 0.22f else 0.42f) * safeIntensity
+        // Zero-allocation wider cone + smooth floor pool fallback (API 29–32 & software canvas)
+        val beamAlpha = (if (isLightTheme) 0.14f else 0.26f) * safeIntensity
+        val poolAlpha = (if (isLightTheme) 0.20f else 0.38f) * safeIntensity
 
-        val topHalfW = (heroWidth * CardSurfaceLightingMath.STAGE_BEAM_TOP_HALF_FRAC).coerceAtLeast(24f)
-        val botHalfW = (heroWidth * CardSurfaceLightingMath.STAGE_BEAM_BOTTOM_HALF_FRAC).coerceAtLeast(52f)
+        val topHalfW = (heroWidth * CardSurfaceLightingMath.STAGE_BEAM_TOP_HALF_FRAC).coerceAtLeast(32f)
+        val botHalfW = (heroWidth * CardSurfaceLightingMath.STAGE_BEAM_BOTTOM_HALF_FRAC).coerceAtLeast(68f)
         val coneHeight = (heroBottomY + h * 0.06f).coerceAtLeast(64f)
         fallbackConePath.rewind()
         fallbackConePath.moveTo(heroCenterX - topHalfW, 0f)
@@ -1321,10 +1321,10 @@ class StageSpotlightBackdropRenderer internal constructor(
 
         if (isHorizontal) {
             scope.withTransform({
-                translate(left = heroCenterX, top = heroBottomY + h * 0.022f)
+                translate(left = heroCenterX, top = heroBottomY + h * 0.024f)
                 scale(
-                    scaleX = (heroWidth * CardSurfaceLightingMath.STAGE_POOL_RADIUS_X_FRAC).coerceAtLeast(48f),
-                    scaleY = (h * 0.068f).coerceAtLeast(22f),
+                    scaleX = (heroWidth * CardSurfaceLightingMath.STAGE_POOL_RADIUS_X_FRAC).coerceAtLeast(62f),
+                    scaleY = (h * 0.074f).coerceAtLeast(24f),
                     pivot = Offset.Zero
                 )
             }) {
@@ -1339,8 +1339,8 @@ class StageSpotlightBackdropRenderer internal constructor(
             scope.withTransform({
                 translate(left = heroCenterX, top = (heroTopY + heroBottomY) * 0.5f)
                 scale(
-                    scaleX = (heroWidth * CardSurfaceLightingMath.STAGE_POOL_RADIUS_X_FRAC).coerceAtLeast(52f),
-                    scaleY = ((heroBottomY - heroTopY) * 0.56f).coerceAtLeast(52f),
+                    scaleX = (heroWidth * CardSurfaceLightingMath.STAGE_POOL_RADIUS_X_FRAC).coerceAtLeast(66f),
+                    scaleY = ((heroBottomY - heroTopY) * 0.68f).coerceAtLeast(62f),
                     pivot = Offset.Zero
                 )
             }) {
@@ -1371,5 +1371,68 @@ fun rememberStageSpotlightRenderer(
             isLightTheme = isLightTheme,
             agslBackend = backend
         )
+    }
+}
+
+/**
+ * Clean, uncomplicated console card background finish: a smooth console-color tint fade
+ * (richer center fading softly to darker-tinted edges) paired with a barely-there cached
+ * `64x64` fine matte grain — zero lines, weaves, patterns, or extra inner frames.
+ */
+object ConsoleSimpleCardFinish {
+    private val grainPaint: Paint by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val size = 64
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(size * size)
+        var seed = 0x5A17C3D1
+        for (i in pixels.indices) {
+            seed = seed * 1664525 + 1013904223
+            val n = (seed ushr 24) and 0xFF
+            // Subtle monochrome matte grain (±5 luminance, low alpha)
+            val shade = if (n > 127) 255 else 0
+            val alpha = ((kotlin.math.abs(n - 128) * 14) / 128).coerceIn(0, 14)
+            pixels[i] = (alpha shl 24) or (shade shl 16) or (shade shl 8) or shade
+        }
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.BitmapShader(
+                bmp,
+                android.graphics.Shader.TileMode.REPEAT,
+                android.graphics.Shader.TileMode.REPEAT
+            )
+            alpha = 200
+        }
+    }
+
+    fun buildTintBrush(
+        baseColor: Color,
+        width: Float,
+        height: Float,
+        isLightTheme: Boolean
+    ): Brush {
+        val centerTint = if (isLightTheme) {
+            lerp(baseColor, Color.White, 0.14f)
+        } else {
+            lerp(baseColor, Color.White, 0.06f)
+        }
+        val edgeTint = if (isLightTheme) {
+            lerp(baseColor, Color(0xFF0A0C10), 0.24f)
+        } else {
+            lerp(baseColor, Color(0xFF05070B), 0.44f)
+        }
+        return Brush.radialGradient(
+            0.00f to centerTint,
+            0.62f to baseColor,
+            1.00f to edgeTint,
+            center = Offset(width * 0.50f, height * 0.44f),
+            radius = (maxOf(width, height) * 0.78f).coerceAtLeast(1f)
+        )
+    }
+
+    fun drawGrainOverlay(scope: DrawScope) {
+        val w = scope.size.width
+        val h = scope.size.height
+        if (w < 2f || h < 2f) return
+        scope.drawContext.canvas.nativeCanvas.drawRect(0f, 0f, w, h, grainPaint)
     }
 }

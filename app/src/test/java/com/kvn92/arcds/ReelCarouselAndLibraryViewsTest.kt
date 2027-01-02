@@ -48,7 +48,7 @@ class ReelCarouselAndLibraryViewsTest {
     fun coverFlowShowsNineVisibleSlotsWithFourPerSideAndWrapsCircularly() {
         assertEquals(4, ReelCarouselMath.FLANKS_PER_SIDE)
         assertEquals(6, ReelCarouselMath.MAX_RENDER_OFFSET)
-        assertEquals(50f, ReelCarouselMath.MAX_TILT_DEG, 0.0001f)
+        assertEquals(68f, ReelCarouselMath.MAX_TILT_DEG, 0.0001f)
         assertEquals(0.80f, ReelCarouselMath.GAME_CARD_ASPECT, 0.0001f)
         assertEquals(0.62f, ReelCarouselMath.COVER_FLOW_SPRING_DAMPING, 0.0001f)
         assertEquals(195f, ReelCarouselMath.COVER_FLOW_SPRING_STIFFNESS, 0.0001f)
@@ -90,19 +90,22 @@ class ReelCarouselAndLibraryViewsTest {
         assertTrue("scale at wing 1 should be ~0.48 (Z_STEP_FIRST_RATIO=2.15f), got ${ReelCarouselMath.scaleFor(1f)}", ReelCarouselMath.scaleFor(1f) in 0.46f..0.51f)
         assertTrue("scale at wing 4 should be ~0.36, got ${ReelCarouselMath.scaleFor(4f)}", ReelCarouselMath.scaleFor(4f) in 0.34f..0.39f)
 
-        // Uniform inward amphitheater tilt facing center (+-50 deg)
-        assertEquals(50f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = true), 0.0001f)
-        assertEquals(-50f, ReelCarouselMath.tiltAngleDegrees(+1f, isHorizontal = true), 0.0001f)
-        assertEquals(-50f, ReelCarouselMath.tiltAngleDegrees(+4f, isHorizontal = true), 0.0001f)
-        assertEquals(-50f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = false), 0.0001f)
-        assertEquals(50f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = false), 0.0001f)
+        // Progressive inward amphitheater tilt facing center (0 -> 38 -> 50 -> 60 -> 68 deg)
+        assertEquals(38f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = true), 0.001f)
+        assertEquals(-38f, ReelCarouselMath.tiltAngleDegrees(+1f, isHorizontal = true), 0.001f)
+        assertEquals(-50f, ReelCarouselMath.tiltAngleDegrees(+2f, isHorizontal = true), 0.001f)
+        assertEquals(-60f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = true), 0.001f)
+        assertEquals(-68f, ReelCarouselMath.tiltAngleDegrees(+4f, isHorizontal = true), 0.001f)
+        assertEquals(-38f, ReelCarouselMath.tiltAngleDegrees(-1f, isHorizontal = false), 0.001f)
+        assertEquals(60f, ReelCarouselMath.tiltAngleDegrees(+3f, isHorizontal = false), 0.001f)
         assertEquals(0f, ReelCarouselMath.tiltAngleDegrees(3f, isHorizontal = true, reduceMotion = true), 0.0001f)
 
-        // Zero-grey real-life distance spotlight falloff & scroll dimming
+        // Zero-grey real-life distance spotlight falloff & deeper scroll dimming
         assertEquals(0f, ReelCarouselMath.shadeAlphaFor(0f), 0.0001f)
-        assertEquals(0.30f, ReelCarouselMath.shadeAlphaFor(1f), 0.001f)
-        assertEquals(0.58f, ReelCarouselMath.shadeAlphaFor(2f), 0.001f)
-        assertEquals(0.88f, ReelCarouselMath.shadeAlphaFor(4f), 0.001f)
+        assertEquals(0.58f, ReelCarouselMath.shadeAlphaFor(1f), 0.001f)
+        assertEquals(0.78f, ReelCarouselMath.shadeAlphaFor(2f), 0.001f)
+        assertEquals(0.87f, ReelCarouselMath.shadeAlphaFor(3f), 0.001f)
+        assertTrue(ReelCarouselMath.shadeAlphaFor(4f) > 0.90f)
         assertEquals(0.52f, ReelCarouselMath.stageShadeAlphaFor(0f, 0f), 0.001f)
         assertEquals(0f, ReelCarouselMath.stageShadeAlphaFor(0f, 1f), 0.0001f)
         assertTrue(ReelCarouselMath.stageShadeAlphaFor(2f, 0f) > ReelCarouselMath.stageShadeAlphaFor(2f, 1f))
@@ -280,7 +283,7 @@ class ReelCarouselAndLibraryViewsTest {
         val s3 = ReelCarouselMath.shadeAlphaFor(3f, isConsoleDeck = true)
         val s4 = ReelCarouselMath.shadeAlphaFor(4f, isConsoleDeck = true)
         assertTrue(s0 == 0f && s0 < s1 && s1 < s2 && s2 < s3 && s3 < s4)
-        assertEquals(0.88f, s4, 0.001f)
+        assertEquals(0.93f, s4, 0.001f)
         assertEquals(0f, ReelCarouselMath.shadeAlphaFor(4f, isLightTheme = true, isConsoleDeck = true), 0.0001f)
         assertEquals(1f, ReelCarouselMath.alphaFor(5f, isConsoleDeck = true), 0.0001f)
         assertEquals(0f, ReelCarouselMath.alphaFor(ReelCarouselMath.CONSOLE_VISIBLE_CUTOFF, isConsoleDeck = true), 0.0001f)
@@ -679,9 +682,9 @@ class ReelCarouselAndLibraryViewsTest {
             focusSpotlightIntensity = 1f
         )
 
-        // Tight overhead spotlight lights ONLY the center focused card (0.115f) with zero neighbor spill
+        // Softened overhead spotlight lights ONLY the center focused card (0.042f) with zero neighbor spill
         // onto ±1..±4 cards, while remaining off in Light mode and while spinning.
-        assertEquals(0.115f, centerDark.spotlightAlpha, 0.001f)
+        assertEquals(0.042f, centerDark.spotlightAlpha, 0.001f)
         assertEquals(0f, centerLight.spotlightAlpha, 0.001f)
         assertEquals(0f, centerSpinning.spotlightAlpha, 0.0001f)
         assertEquals("±1 neighbor should have zero spotlight spill", 0f, innerLeft.spotlightAlpha, 0.0001f)
@@ -956,7 +959,8 @@ class ReelCarouselAndLibraryViewsTest {
 
         // Smart Fit +-15% boundary
         assertTrue(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.shouldUseCropSmartFit(1.40f, 1.40f))
-        assertTrue(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.shouldUseCropSmartFit(1.25f, 1.40f))
+        assertFalse(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.shouldUseCropSmartFit(1.25f, 1.40f))
+        assertFalse(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.shouldUseCropSmartFit(null, 1.40f))
         assertFalse(com.kvn92.arcds.data.model.ConsolePhysicalCatalog.shouldUseCropSmartFit(0.70f, 1.40f))
     }
 

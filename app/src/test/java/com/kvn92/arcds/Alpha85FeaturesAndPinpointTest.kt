@@ -153,9 +153,9 @@ class Alpha85FeaturesAndPinpointTest {
 
     @Test
     fun tightStageSpotlightHasCrispCutoffAndZeroNeighborSpill() {
-        assertTrue(CardSurfaceLightingMath.STAGE_BEAM_BOTTOM_HALF_FRAC <= 0.56f)
-        assertTrue(CardSurfaceLightingMath.GRID_CONE_BOTTOM_HALF_FRAC <= 0.55f)
-        assertTrue(CardSurfaceLightingMath.STAGE_EDGE_INNER_STOP >= 0.72f)
+        assertTrue(CardSurfaceLightingMath.STAGE_BEAM_BOTTOM_HALF_FRAC in 0.65f..0.75f)
+        assertTrue(CardSurfaceLightingMath.GRID_CONE_BOTTOM_HALF_FRAC in 0.63f..0.73f)
+        assertTrue(CardSurfaceLightingMath.STAGE_EDGE_INNER_STOP in 0.50f..0.62f)
 
         val focused = CardSurfaceLightingMath.sampleFor(
             offset = 0f,
@@ -178,7 +178,7 @@ class Alpha85FeaturesAndPinpointTest {
             isLightTheme = false,
             focusSpotlightIntensity = 1f
         )
-        assertTrue(focused.spotlightAlpha > 0.10f)
+        assertTrue(focused.spotlightAlpha in 0.035f..0.050f)
         assertEquals(0f, neighborLeft.spotlightAlpha, 0.0001f)
         assertEquals(0f, neighborRight.spotlightAlpha, 0.0001f)
         assertEquals(0f, neighborLeft.sheenAlpha, 0.0001f)

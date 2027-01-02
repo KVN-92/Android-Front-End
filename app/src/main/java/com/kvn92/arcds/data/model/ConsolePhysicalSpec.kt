@@ -1,5 +1,6 @@
 package com.kvn92.arcds.data.model
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /**
@@ -693,17 +694,92 @@ object ConsolePhysicalCatalog {
     }
 
     /**
-     * Smart Fit decision for 2D cover artwork inside a console-native slot:
-     * crops only when the loaded image aspect ratio matches the physical box ratio
-     * within [tolerance] (default +-15%); otherwise falls back to zero-crop Fit.
+     * Resolves the morphed front-face aspect ratio so regional cover shapes (e.g. square JP PS1
+     * vs tall NA PS1 longbox, or wide SNES vs vertical SFC) fill edge-to-edge with zero cropping.
+     */
+    fun resolveMorphedBoxAspect(
+        spec: PhysicalBoxSpec,
+        imageAspectRatio: Float?
+    ): Float {
+        val img = imageAspectRatio?.takeIf { it.isFinite() && it > 0.25f }
+        return if (img != null) {
+            img.coerceIn(0.45f, 2.05f)
+        } else {
+            spec.aspectRatio
+        }
+    }
+
+    /**
+     * Returns true when real-world retail packaging frames its paper cover sleeve inside a thin
+     * molded outer plastic shell lip (DVD, Blu-ray, Switch, DS, Jewel, UMD, Clamshell, Snap-lock).
+     * Cardboard boxes stay 100% full-bleed paperboard with zero outer lip.
+     */
+    fun hasOuterPlasticCaseLip(material: BoxCaseMaterial): Boolean = when (material) {
+        BoxCaseMaterial.CARDBOARD,
+        BoxCaseMaterial.LONGBOX_CARDBOARD -> false
+        BoxCaseMaterial.JEWEL_CASE,
+        BoxCaseMaterial.LONGBOX_PLASTIC,
+        BoxCaseMaterial.SNAP_LOCK,
+        BoxCaseMaterial.CLAMSHELL,
+        BoxCaseMaterial.DVD_KEEP_CASE,
+        BoxCaseMaterial.BLU_RAY_CASE,
+        BoxCaseMaterial.SWITCH_CASE,
+        BoxCaseMaterial.DS_CLAMSHELL,
+        BoxCaseMaterial.UMD_CASE -> true
+    }
+
+    /**
+     * Real-world molded polypropylene / acrylic / paperboard shell color for a console's case lips
+     * and opening/top/bottom physical 3D edges.
+     */
+    fun authenticCasePlasticArgb(
+        consoleId: String?,
+        material: BoxCaseMaterial
+    ): Int {
+        val id = normalizeConsoleId(consoleId)
+        return when (id) {
+            "xbox", "xbox360", "xboxone", "xboxseries" -> 0xFF16692C.toInt()
+            "ps4", "ps5" -> 0xFF0E459E.toInt()
+            "ps3" -> 0xFF8EA4BF.toInt()
+            "switch", "switch2" -> 0xFF7D202A.toInt()
+            "wii", "3ds", "n3ds" -> 0xFFE9EEF5.toInt()
+            "wiiu" -> 0xFF008AD8.toInt()
+            "ps2" -> 0xFF131929.toInt()
+            "gc", "gamecube" -> 0xFF252830.toInt()
+            "nds", "ds", "dsi" -> 0xFF22262F.toInt()
+            "psx", "ps1", "dreamcast", "dc", "pce", "pcecd", "tg16", "tgcd", "neogeocd", "saturn_jp" ->
+                0xFFB8C7D9.toInt()
+            "psp" -> 0xFFB5C4D4.toInt()
+            "genesis", "megadrive", "sms", "mastersystem", "neogeo", "neogeoaes", "segacd", "saturn", "32x" ->
+                0xFF16181E.toInt()
+            else -> when (material) {
+                BoxCaseMaterial.CARDBOARD,
+                BoxCaseMaterial.LONGBOX_CARDBOARD -> 0xFF7E766A.toInt()
+                BoxCaseMaterial.JEWEL_CASE -> 0xFFB8C7D9.toInt()
+                BoxCaseMaterial.UMD_CASE -> 0xFFB5C4D4.toInt()
+                BoxCaseMaterial.CLAMSHELL,
+                BoxCaseMaterial.SNAP_LOCK,
+                BoxCaseMaterial.LONGBOX_PLASTIC -> 0xFF16181E.toInt()
+                BoxCaseMaterial.SWITCH_CASE -> 0xFF7D202A.toInt()
+                BoxCaseMaterial.BLU_RAY_CASE -> 0xFF0E459E.toInt()
+                BoxCaseMaterial.DS_CLAMSHELL -> 0xFF22262F.toInt()
+                BoxCaseMaterial.DVD_KEEP_CASE -> 0xFF1A1E28.toInt()
+            }
+        }
+    }
+
+    /**
+     * Zero-crop cover policy: never blindly crops unknown covers (`imageAspectRatio == null`)
+     * and only permits sub-pixel rounding crop within [tolerance] (default 1.5%) so retail
+     * banners, ratings, and publisher logos are always preserved.
      */
     fun shouldUseCropSmartFit(
         imageAspectRatio: Float?,
         boxAspectRatio: Float,
-        tolerance: Float = 0.15f
+        tolerance: Float = 0.015f
     ): Boolean {
-        val img = imageAspectRatio?.takeIf { it.isFinite() && it > 0.05f } ?: return true
-        val box = boxAspectRatio.takeIf { it.isFinite() && it > 0.05f } ?: return true
+        val img = imageAspectRatio?.takeIf { it.isFinite() && it > 0.05f } ?: return false
+        val box = boxAspectRatio.takeIf { it.isFinite() && it > 0.05f } ?: return false
         val relDiff = abs(img - box) / box
         return relDiff <= tolerance
     }
@@ -723,4 +799,31 @@ object ConsolePhysicalCatalog {
 
     /** All registered console specs for unit tests and diagnostics. */
     fun allSpecs(): Collection<PhysicalBoxSpec> = SPECS_BY_ID.values
+}
+
+/**
+ * Thread-safe bounded cache of decoded game cover aspect ratios keyed by image URL so
+ * Carousel cards, Grid tiles, and 3D inspection boxes morph cleanly to each cover's true shape.
+ */
+object GameCoverAspectCache {
+    private const val MAX_ENTRIES = 1024
+    private val cache = ConcurrentHashMap<String, Float>()
+
+    fun get(url: String?): Float? {
+        val key = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return cache[key]
+    }
+
+    fun put(url: String?, aspectRatio: Float) {
+        val key = url?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        if (!aspectRatio.isFinite() || aspectRatio <= 0.2f || aspectRatio >= 4.0f) return
+        if (cache.size >= MAX_ENTRIES && !cache.containsKey(key)) {
+            cache.clear()
+        }
+        cache[key] = aspectRatio
+    }
+
+    fun clear() {
+        cache.clear()
+    }
 }

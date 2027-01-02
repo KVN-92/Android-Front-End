@@ -158,7 +158,11 @@ data class RightStickVector(val x: Float = 0f, val y: Float = 0f) {
     val magnitude: Float
         get() = kotlin.math.hypot(x.toDouble(), y.toDouble()).toFloat()
     val isActive: Boolean
-        get() = magnitude > 0.12f
+        get() = magnitude > STICK_DEADZONE
+
+    companion object {
+        const val STICK_DEADZONE: Float = 0.14f
+    }
 }
 
 data class TriggerZoomVector(
@@ -734,7 +738,7 @@ class ControllerInputRouter(
         val clampedX = x.coerceIn(-1f, 1f)
         val clampedY = y.coerceIn(-1f, 1f)
         val radialMag = kotlin.math.hypot(clampedX.toDouble(), clampedY.toDouble()).toFloat()
-        val vector = if (radialMag < 0.10f) RightStickVector() else RightStickVector(clampedX, clampedY)
+        val vector = if (radialMag < RightStickVector.STICK_DEADZONE) RightStickVector() else RightStickVector(clampedX, clampedY)
         _rightStickVector.value = vector
 
         val deflection = maxOf(abs(clampedX), abs(clampedY)).coerceIn(0f, 1f)

@@ -110,7 +110,7 @@ class Alpha79FeaturesTest {
         val wing3 = ConsoleHardware3DReliefMath.sampleForCarousel(
             offset = 3f, tiltDeg = -50f, spotlightIntensity = 1f, isHorizontal = true, isLightTheme = false, reduceMotion = false
         )
-        assertTrue(heroLit.specularRimAlpha > 0.35f)
+        assertTrue(heroLit.specularRimAlpha in 0.18f..0.22f)
         assertEquals(0f, heroSpinning.specularRimAlpha, 0.0001f)
         assertEquals(0f, wing3.specularRimAlpha, 0.0001f)
         assertTrue(heroLit.foregroundScale > wing3.foregroundScale)
@@ -460,7 +460,8 @@ class Alpha79FeaturesTest {
         assertFalse(ConsoleHardware3DReliefMath.shouldUseGpuHardwareRelief(33))
         assertFalse(ConsoleHardware3DReliefMath.shouldUseGpuHardwareRelief(32))
 
-        assertTrue(com.kvn92.arcds.ui.components.ConsoleLogoGpuOffloadPolicy.shouldUseGpuOutline(33))
+        // Contrast borders are baked once in Coil worker transformation (zero per-frame GPU FBOs).
+        assertFalse(com.kvn92.arcds.ui.components.ConsoleLogoGpuOffloadPolicy.shouldUseGpuOutline(33))
         assertFalse(com.kvn92.arcds.ui.components.ConsoleLogoGpuOffloadPolicy.shouldUseGpuOutline(32))
     }
 }

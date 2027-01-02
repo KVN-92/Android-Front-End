@@ -25,8 +25,22 @@ import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import coil.size.Precision
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint as AndroidPaint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.os.Build
+import coil.size.Size as CoilSize
+import coil.transform.Transformation
+import com.kvn92.arcds.ui.theme.LocalConsoleTheme
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -55,18 +69,18 @@ enum class GameClearLogoPreset(
         slotHeightDp = 62f
     ),
     COMPANION_DOSSIER(
-        targetAreaDp2 = 5_600f,
-        minHeightDp = 28f,
-        maxHeightDp = 50f,
-        maxWidthDp = 260f,
-        slotHeightDp = 50f
+        targetAreaDp2 = 16_200f,
+        minHeightDp = 52f,
+        maxHeightDp = 98f,
+        maxWidthDp = 420f,
+        slotHeightDp = 94f
     ),
     SPLIT_PANE_HEADER(
-        targetAreaDp2 = 4_200f,
-        minHeightDp = 24f,
-        maxHeightDp = 44f,
-        maxWidthDp = 232f,
-        slotHeightDp = 44f
+        targetAreaDp2 = 7_400f,
+        minHeightDp = 34f,
+        maxHeightDp = 58f,
+        maxWidthDp = 280f,
+        slotHeightDp = 58f
     ),
     TILE_OVERLAY(
         targetAreaDp2 = 2_100f,
@@ -154,7 +168,112 @@ object GameLogoAspectCache {
 }
 
 /**
- * Shared alpha-trimmed, equal-area Game Clear Logo renderer.
+ * Pure-Kotlin smart logo contrast analyzer: skips outlining logos that are already 100% pure
+ * high-contrast white (on Dark/OLED) or 100% pure black (on Light), and outlines all colored,
+ * dark-ink, light-ink, or multi-tone logos with a razor-thin ~1px opposite-contrast border.
+ */
+object GameLogoOutlinePolicy {
+    fun needsThinContrastOutline(
+        minOpaqueLuma: Float,
+        maxOpaqueLuma: Float,
+        isLightSurface: Boolean
+    ): Boolean = if (isLightSurface) {
+        // Pure dark/black wordmarks on Light stay sharp & unbloated; anything lighter gets a thin black edge.
+        maxOpaqueLuma > 0.16f
+    } else {
+        // Pure white wordmarks on Dark/OLED stay sharp & unbloated; anything darker/colored gets a thin white edge.
+        minOpaqueLuma < 0.88f
+    }
+}
+
+internal class GameLogoSmartTrimAndOutlineTransformation(
+    private val isLightSurface: Boolean
+) : Transformation {
+    override val cacheKey: String = "arcds_game_logo_smart_outline_v1_light=$isLightSurface"
+
+    override suspend fun transform(input: Bitmap, size: CoilSize): Bitmap {
+        val trimmed = AlphaTrimTransformation.transform(input, size)
+        val w = trimmed.width
+        val h = trimmed.height
+        if (w <= 4 || h <= 4) return trimmed
+
+        val isHardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            trimmed.config == Bitmap.Config.HARDWARE
+        val needsSoftwareCopy = isHardware || trimmed.config != Bitmap.Config.ARGB_8888
+        val src = if (needsSoftwareCopy) {
+            trimmed.copy(Bitmap.Config.ARGB_8888, false) ?: return trimmed
+        } else {
+            trimmed
+        }
+
+        return try {
+            // Fast stride-sampled luminance range check across opaque pixels
+            val stepX = (w / 48).coerceAtLeast(1)
+            val stepY = (h / 24).coerceAtLeast(1)
+            val rowBuf = IntArray(w)
+            var minLuma = 1f
+            var maxLuma = 0f
+            var sawOpaque = false
+            var y = 0
+            while (y < h) {
+                src.getPixels(rowBuf, 0, w, 0, y, w, 1)
+                var x = 0
+                while (x < w) {
+                    val c = rowBuf[x]
+                    val a = (c ushr 24) and 0xFF
+                    if (a >= 140) {
+                        sawOpaque = true
+                        val r = ((c ushr 16) and 0xFF) / 255f
+                        val g = ((c ushr 8) and 0xFF) / 255f
+                        val b = (c and 0xFF) / 255f
+                        val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                        if (luma < minLuma) minLuma = luma
+                        if (luma > maxLuma) maxLuma = luma
+                    }
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (!sawOpaque || !GameLogoOutlinePolicy.needsThinContrastOutline(minLuma, maxLuma, isLightSurface)) {
+                return if (needsSoftwareCopy && src !== trimmed) src.copy(Bitmap.Config.ARGB_8888, false) ?: trimmed else trimmed
+            }
+
+            val outlineColorArgb = if (isLightSurface) 0xDC0B0F19.toInt() else 0xDCFFFFFF.toInt()
+            val radiusPx = (h * 0.013f).coerceIn(1.3f, 2.3f)
+            val pad = radiusPx.roundToInt() + 2
+            val outW = w + pad * 2
+            val outH = h + pad * 2
+            val output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            val canvas = AndroidCanvas(output)
+
+            val outlinePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG).apply {
+                colorFilter = PorterDuffColorFilter(outlineColorArgb, PorterDuff.Mode.SRC_IN)
+                alpha = AndroidColor.alpha(outlineColorArgb)
+            }
+            val sampleCount = 12
+            val stepRad = (2.0 * PI) / sampleCount
+            for (i in 0 until sampleCount) {
+                val angle = i * stepRad
+                val dx = (cos(angle) * radiusPx).toFloat()
+                val dy = (sin(angle) * radiusPx).toFloat()
+                canvas.drawBitmap(src, pad + dx, pad + dy, outlinePaint)
+            }
+            val fgPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG or AndroidPaint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(src, pad.toFloat(), pad.toFloat(), fgPaint)
+            output
+        } finally {
+            if (needsSoftwareCopy && src !== trimmed) {
+                src.recycle()
+            }
+            if (trimmed !== input) {
+                trimmed.recycle()
+            }
+        }
+    }
+}
+
+/**
+ * Shared alpha-trimmed, equal-area Game Clear Logo renderer with smart ultra-thin 1px contrast borders.
  * Reads the trimmed intrinsic size synchronously on `Success` so the first drawn frame
  * immediately renders at the normalized `(widthDp, heightDp)` with zero 1-frame size pop.
  */
@@ -179,26 +298,27 @@ fun NormalizedGameClearLogo(
     }
 
     val context = LocalContext.current
+    val isLightTheme = LocalConsoleTheme.current.isLight
     var loadFailed by remember(cleanUrl) { mutableStateOf(false) }
     val cachedAspect = remember(cleanUrl) { GameLogoAspectCache.get(cleanUrl) }
 
     val (decodeW, decodeH) = when (preset) {
         GameClearLogoPreset.CAROUSEL_TOP_HORIZONTAL -> 720 to 270
         GameClearLogoPreset.CAROUSEL_TOP_VERTICAL -> 576 to 216
-        GameClearLogoPreset.COMPANION_DOSSIER,
+        GameClearLogoPreset.COMPANION_DOSSIER -> 640 to 260
         GameClearLogoPreset.SPLIT_PANE_HEADER -> 512 to 200
         GameClearLogoPreset.TILE_OVERLAY,
         GameClearLogoPreset.COMPACT_HUD -> 320 to 128
     }
 
-    val request = remember(cleanUrl, context, decodeW, decodeH) {
+    val request = remember(cleanUrl, context, decodeW, decodeH, isLightTheme) {
         ImageRequest.Builder(context)
             .data(cleanUrl)
             .size(decodeW, decodeH)
             .precision(Precision.INEXACT)
             .allowRgb565(false)
             .allowHardware(false)
-            .transformations(AlphaTrimTransformation)
+            .transformations(GameLogoSmartTrimAndOutlineTransformation(isLightSurface = isLightTheme))
             .crossfade(false)
             .build()
     }

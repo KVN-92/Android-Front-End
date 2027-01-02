@@ -32,7 +32,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -86,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -183,8 +187,11 @@ object CompanionShowcaseLogic {
     const val YOUTUBE_CHROME_HIDE_WARMUP_MS: Long = 2_600L
     /** Loop YouTube early before ENDED so pause/replay chrome and end-cards never flash. */
     const val YOUTUBE_EARLY_LOOP_MARGIN_SEC: Double = 0.65
+    /** Require active playback time past 0.62s AND advancing across polls before revealing WebView. */
+    const val YOUTUBE_MIN_ADVANCE_SEC: Double = 0.62
     const val MARQUEE_TOP_PAUSE_MS: Long = 2200L
     const val MARQUEE_BOTTOM_PAUSE_MS: Long = 2000L
+    const val TOUCH_RESUME_PAUSE_MS: Long = 8_000L
     const val MARQUEE_SPEED_DP_PER_SEC: Float = 18f
     const val MARQUEE_RESET_DURATION_MS: Int = 650
 
@@ -552,90 +559,8 @@ private fun CompanionMediaPreviewFrame(
         modifier = containerModifier,
         contentAlignment = Alignment.Center
     ) {
-        // Static poster / fallback layer (instant on scroll, seamless fallback on video error).
-        when {
-            effectiveStaticArtUrl != null -> {
-                val posterReq = remember(effectiveStaticArtUrl, context) {
-                    ImageRequest.Builder(context)
-                        .data(effectiveStaticArtUrl)
-                        .size(720, 440)
-                        .scale(Scale.FIT)
-                        .precision(Precision.INEXACT)
-                        .allowRgb565(true)
-                        .crossfade(false)
-                        .build()
-                }
-                AsyncImage(
-                    model = posterReq,
-                    contentDescription = "$title preview",
-                    contentScale = ContentScale.Crop,
-                    onError = {
-                        if (effectiveStaticArtUrl == screenshotUrl?.trim()) {
-                            screenshotFailed = true
-                        } else {
-                            fanArtFailed = true
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("companion_media_poster_image")
-                )
-            }
-            validBoxArtUrl != null -> {
-                val boxReq = remember(validBoxArtUrl, context) {
-                    ImageRequest.Builder(context)
-                        .data(validBoxArtUrl)
-                        .size(512, 512)
-                        .scale(Scale.FIT)
-                        .precision(Precision.INEXACT)
-                        .allowRgb565(true)
-                        .crossfade(false)
-                        .build()
-                }
-                AsyncImage(
-                    model = boxReq,
-                    contentDescription = "$title box art",
-                    contentScale = ContentScale.Fit,
-                    onError = { boxArtFailed = true },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(8.dp)
-                        .testTag("companion_media_box_art_primary")
-                )
-            }
-            else -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp)
-                        .testTag("companion_media_emblem_fallback"),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    if (!consoleId.isNullOrBlank()) {
-                        ConsoleHardwareEmblem(
-                            consoleId = consoleId,
-                            primaryAccent = accent,
-                            strokeAlpha = 0.88f,
-                            modifier = Modifier.size(64.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = LauncherColors.TextSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
         // Hardware-clipped TextureView / reused YouTube player once settled (2s idle), fit 100% over solid #000000 bars.
+        // Layered BEHIND the opaque static poster shield so YouTube's red play button can never flash before advancing frames.
         if (activeVideoUri != null && videoSettled && isLifecycleResumed) {
             val telemetryHub = remember(context) {
                 (context.applicationContext as? ArcDsApp)?.container?.developerTelemetryHub
@@ -649,6 +574,7 @@ private fun CompanionMediaPreviewFrame(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .zIndex(0f)
                     .background(Color.Black.copy(alpha = videoAlpha))
             ) {
                 CompanionTextureVideoPlayer(
@@ -657,6 +583,7 @@ private fun CompanionMediaPreviewFrame(
                     isMuted = isMuted,
                     telemetryHub = telemetryHub,
                     fallbackTargetName = fallbackName,
+                    isVisible = videoSettled && isVideoRendering && !videoFailed,
                     onRenderingStarted = { isVideoRendering = true },
                     onError = {
                         isVideoRendering = false
@@ -667,6 +594,104 @@ private fun CompanionMediaPreviewFrame(
                         .alpha(videoAlpha)
                         .testTag("companion_video_surface")
                 )
+            }
+        }
+
+        // Opaque poster shield sitting ABOVE the video WebView until advancing frames confirm playback.
+        val shieldAlpha = if (activeVideoUri != null && videoSettled && isVideoRendering && !videoFailed) {
+            (1f - videoAlpha).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+        if (shieldAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(2f)
+                    .graphicsLayer { alpha = shieldAlpha }
+                    .background(Color(0xFF07090F))
+            ) {
+                when {
+                    effectiveStaticArtUrl != null -> {
+                        val posterReq = remember(effectiveStaticArtUrl, context) {
+                            ImageRequest.Builder(context)
+                                .data(effectiveStaticArtUrl)
+                                .size(720, 440)
+                                .scale(Scale.FIT)
+                                .precision(Precision.INEXACT)
+                                .allowRgb565(true)
+                                .crossfade(false)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = posterReq,
+                            contentDescription = "$title preview",
+                            contentScale = ContentScale.Crop,
+                            onError = {
+                                if (effectiveStaticArtUrl == screenshotUrl?.trim()) {
+                                    screenshotFailed = true
+                                } else {
+                                    fanArtFailed = true
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("companion_media_poster_image")
+                        )
+                    }
+                    validBoxArtUrl != null -> {
+                        val boxReq = remember(validBoxArtUrl, context) {
+                            ImageRequest.Builder(context)
+                                .data(validBoxArtUrl)
+                                .size(512, 512)
+                                .scale(Scale.FIT)
+                                .precision(Precision.INEXACT)
+                                .allowRgb565(true)
+                                .crossfade(false)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = boxReq,
+                            contentDescription = "$title box art",
+                            contentScale = ContentScale.Fit,
+                            onError = { boxArtFailed = true },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(8.dp)
+                                .testTag("companion_media_box_art_primary")
+                        )
+                    }
+                    else -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp)
+                                .testTag("companion_media_emblem_fallback"),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            if (!consoleId.isNullOrBlank()) {
+                                ConsoleHardwareEmblem(
+                                    consoleId = consoleId,
+                                    primaryAccent = accent,
+                                    strokeAlpha = 0.88f,
+                                    modifier = Modifier.size(64.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = CollectorDisplayFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = LauncherColors.TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -688,6 +713,7 @@ private fun CompanionMediaPreviewFrame(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
+                    .zIndex(4f)
                     .padding(8.dp)
                     .fillMaxHeight(0.62f)
                     .aspectRatio(0.72f)
@@ -720,6 +746,7 @@ private fun CompanionMediaPreviewFrame(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
+                    .zIndex(4f)
                     .padding(8.dp)
                     .clip(ConsolePlateShapes.Badge)
                     .background(Color.Black.copy(alpha = 0.68f))
@@ -837,6 +864,7 @@ fun IdleGameVideoPreviewLayer(
             isMuted = isMuted,
             telemetryHub = telemetryHub,
             fallbackTargetName = fallbackTargetName,
+            isVisible = videoSettled && isVideoRendering && !videoFailed,
             onRenderingStarted = { isVideoRendering = true },
             onError = {
                 isVideoRendering = false
@@ -879,6 +907,7 @@ private fun CompanionTextureVideoPlayer(
     isMuted: Boolean,
     telemetryHub: DeveloperTelemetryHub?,
     fallbackTargetName: String,
+    isVisible: Boolean,
     onRenderingStarted: () -> Unit,
     onError: () -> Unit,
     modifier: Modifier = Modifier
@@ -898,6 +927,7 @@ private fun CompanionTextureVideoPlayer(
             youTubeVideoId = youTubeVideoId,
             gameTitle = gameTitle,
             isMuted = isMuted,
+            isVisible = isVisible,
             telemetryHub = telemetryHub,
             fallbackTargetName = fallbackTargetName,
             onRenderingStarted = onRenderingStarted,
@@ -1031,13 +1061,64 @@ private object ArcDsYouTubeWebViewHost {
             var wantMuted = true;
             var notifiedPlaying = false;
             var warmupTimer = null;
+            var readyPoller = null;
             var loopTimer = null;
+            var lastPlayingTime = -1;
             var WARMUP_MS = ${CompanionShowcaseLogic.YOUTUBE_CHROME_HIDE_WARMUP_MS};
             var EARLY_LOOP_SEC = ${CompanionShowcaseLogic.YOUTUBE_EARLY_LOOP_MARGIN_SEC};
+            var MIN_ADVANCE_SEC = ${CompanionShowcaseLogic.YOUTUBE_MIN_ADVANCE_SEC};
 
             function clearTimers() {
               if (warmupTimer) { clearTimeout(warmupTimer); warmupTimer = null; }
+              if (readyPoller) { clearInterval(readyPoller); readyPoller = null; }
               if (loopTimer) { clearInterval(loopTimer); loopTimer = null; }
+              lastPlayingTime = -1;
+            }
+
+            function startReadyPoller(capturedId) {
+              if (readyPoller) clearInterval(readyPoller);
+              var nudgeCount = 0;
+              readyPoller = setInterval(function() {
+                try {
+                  if (activeVideoId !== capturedId || !player || !playerReady || notifiedPlaying) {
+                    if (readyPoller) { clearInterval(readyPoller); readyPoller = null; }
+                    return;
+                  }
+                  var st = player.getPlayerState ? player.getPlayerState() : -1;
+                  if (st === 5 || st === -1) {
+                    nudgeCount++;
+                    if (nudgeCount <= 6) {
+                      if (wantMuted) player.mute();
+                      player.playVideo();
+                    }
+                    lastPlayingTime = -1;
+                    return;
+                  }
+                  if (st === 1) {
+                    var cur = player.getCurrentTime ? player.getCurrentTime() : 0;
+                    if (lastPlayingTime >= 0 && cur >= MIN_ADVANCE_SEC && cur > lastPlayingTime + 0.08) {
+                      clearInterval(readyPoller);
+                      readyPoller = null;
+                      if (!warmupTimer) {
+                        warmupTimer = setTimeout(function() {
+                          warmupTimer = null;
+                          try {
+                            if (activeVideoId === capturedId && player && player.getPlayerState && player.getPlayerState() === 1) {
+                              var tNow = player.getCurrentTime ? player.getCurrentTime() : 0;
+                              if (tNow >= MIN_ADVANCE_SEC) {
+                                notifiedPlaying = true;
+                                if (window.ArcDsYt) window.ArcDsYt.onVideoPlaying(capturedId);
+                              }
+                            }
+                          } catch (_) {}
+                        }, WARMUP_MS);
+                      }
+                    } else if (lastPlayingTime < 0 || cur > lastPlayingTime) {
+                      lastPlayingTime = cur;
+                    }
+                  }
+                } catch (_) {}
+              }, 200);
             }
 
             function startLoopWatcher() {
@@ -1058,6 +1139,7 @@ private object ArcDsYouTubeWebViewHost {
             function createOrLoadPlayer(videoId) {
               if (!videoId) return;
               if (!apiReady) return;
+              startReadyPoller(videoId);
               if (!player) {
                 try {
                   player = new YT.Player('player', {
@@ -1084,6 +1166,7 @@ private object ArcDsYouTubeWebViewHost {
                           if (wantMuted) e.target.mute(); else e.target.unMute();
                           if (activeVideoId) {
                             e.target.playVideo();
+                            startReadyPoller(activeVideoId);
                           }
                         } catch (_) {}
                       },
@@ -1091,18 +1174,15 @@ private object ArcDsYouTubeWebViewHost {
                         if (e.data === 1) {
                           startLoopWatcher();
                           if (!notifiedPlaying && activeVideoId) {
-                            var capturedId = activeVideoId;
-                            if (warmupTimer) clearTimeout(warmupTimer);
-                            warmupTimer = setTimeout(function() {
-                              warmupTimer = null;
-                              try {
-                                if (activeVideoId === capturedId && player && player.getPlayerState && player.getPlayerState() === 1) {
-                                  notifiedPlaying = true;
-                                  if (window.ArcDsYt) window.ArcDsYt.onVideoPlaying(capturedId);
-                                }
-                              } catch (_) {}
-                            }, WARMUP_MS);
+                            startReadyPoller(activeVideoId);
                           }
+                        } else if (e.data === 5 || e.data === -1) {
+                          try {
+                            if (activeVideoId) {
+                              if (wantMuted) e.target.mute();
+                              e.target.playVideo();
+                            }
+                          } catch (_) {}
                         } else if (e.data === 0) {
                           try {
                             if (activeVideoId) {
@@ -1194,6 +1274,7 @@ private object ArcDsYouTubeWebViewHost {
         val wv = if (existing != null) {
             contextWrapper?.baseContext = context.applicationContext
             (existing.parent as? ViewGroup)?.removeView(existing)
+            existing.alpha = 0f
             existing
         } else {
             val wrapper = MutableContextWrapper(context.applicationContext)
@@ -1223,6 +1304,7 @@ private object ArcDsYouTubeWebViewHost {
                 override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean = false
                 override fun performClick(): Boolean = super.performClick()
             }.apply {
+                alpha = 0f
                 isFocusable = false
                 isFocusableInTouchMode = false
                 isClickable = false
@@ -1285,6 +1367,7 @@ private object ArcDsYouTubeWebViewHost {
         activeVideoId = ""
         val wv = sharedWebView ?: return
         runCatching {
+            wv.alpha = 0f
             if (shellReady) {
                 wv.evaluateJavascript("window.__arcdsStopVideo && window.__arcdsStopVideo();", null)
             }
@@ -1293,6 +1376,7 @@ private object ArcDsYouTubeWebViewHost {
     }
 
     private fun dispatchLoad(webView: WebView, videoId: String, muted: Boolean) {
+        webView.alpha = 0f
         val safeId = videoId.replace("'", "")
         runCatching {
             webView.evaluateJavascript(
@@ -1314,6 +1398,7 @@ private fun CompanionYouTubeEmbedPlayer(
     youTubeVideoId: String,
     gameTitle: String,
     isMuted: Boolean,
+    isVisible: Boolean,
     telemetryHub: DeveloperTelemetryHub?,
     fallbackTargetName: String,
     onRenderingStarted: () -> Unit,
@@ -1397,9 +1482,11 @@ private fun CompanionYouTubeEmbedPlayer(
     AndroidView(
         factory = {
             (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.alpha = if (isVisible && hasStartedPlaying && !failed) 1f else 0f
             webView
         },
-        update = {
+        update = { wv ->
+            wv.alpha = if (isVisible && hasStartedPlaying && !failed) 1f else 0f
             if (!failed) {
                 ArcDsYouTubeWebViewHost.setMuted(ownerToken, isMuted)
             }
@@ -1594,6 +1681,7 @@ private class VideoPlayerHolder(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CompanionMetadataDossierColumn(
     data: CompanionGameShowcaseData,
@@ -1631,192 +1719,167 @@ private fun CompanionMetadataDossierColumn(
             )
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(vertical = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.Start
-        ) {
-            // Game Clear Logo or crisp Display Title at top of metadata block.
-            NormalizedGameClearLogo(
-                logoUrl = target.clearLogoUrl,
-                contentDescription = "${target.title} logo",
-                preset = GameClearLogoPreset.COMPANION_DOSSIER,
-                alignment = Alignment.CenterStart,
-                fillSlotWidth = true,
-                imageTestTag = "companion_dossier_clear_logo",
-                fallback = {
-                    Text(
-                        text = target.title,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = CollectorDisplayFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            lineHeight = 25.sp
-                        ),
-                        color = LauncherColors.TextPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("companion_dossier_title")
-                    )
-                }
-            )
-
-            // Structured Developer / Release Year / Genre metadata rows.
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val logoCapHeightDp = (maxHeight.value * 0.50f).coerceIn(54f, 112f)
+            val logoCapWidthDp = maxWidth.value.coerceAtLeast(120f)
             Column(
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (developerLabel != null) {
-                    MetadataKeyValueRow(
-                        label = developerLabel.first,
-                        value = developerLabel.second,
-                        accent = target.accent
-                    )
-                }
-                if (releaseYearText != null) {
-                    MetadataKeyValueRow(
-                        label = "RELEASE",
-                        value = releaseYearText,
-                        accent = target.accent
-                    )
-                }
-                if (genreText != null) {
-                    MetadataKeyValueRow(
-                        label = "GENRE",
-                        value = genreText,
-                        accent = target.accent
-                    )
-                }
-            }
-
-            // Color-coded Metacritic badge (Green >= 75, Amber 50-74, Red < 50) or General Rating fallback.
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                when (ratingBadge) {
-                    is CompanionRatingBadge.Metacritic -> {
-                        MetacriticScoreBadge(
-                            score = ratingBadge.score,
-                            tier = ratingBadge.tier
+                // Large Game Clear Logo filling the upper ~50% of Screen 2's top-right dossier pane.
+                NormalizedGameClearLogo(
+                    logoUrl = target.clearLogoUrl,
+                    contentDescription = "${target.title} logo",
+                    preset = GameClearLogoPreset.COMPANION_DOSSIER,
+                    alignment = Alignment.Center,
+                    fillSlotWidth = true,
+                    reserveSlotHeight = true,
+                    maxWidthCapDp = logoCapWidthDp,
+                    maxHeightCapDp = logoCapHeightDp,
+                    imageTestTag = "companion_dossier_clear_logo",
+                    fallback = {
+                        Text(
+                            text = target.title,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                lineHeight = 27.sp
+                            ),
+                            color = LauncherColors.TextPrimary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("companion_dossier_title")
                         )
                     }
-                    is CompanionRatingBadge.General -> {
-                        GeneralRatingFallbackBadge(
-                            formattedScore = ratingBadge.formattedScore
-                        )
-                    }
-                    CompanionRatingBadge.None -> Unit
-                }
+                )
 
-                if (target.discCount > 1) {
-                    ShowcaseMiniTag(
-                        text = "${target.discCount} DISCS",
-                        color = LauncherColors.FocusCyan
-                    )
-                }
-                if (target.hasRa) {
-                    ShowcaseMiniTag(
-                        text = "RA",
-                        color = LauncherColors.AccentAmber
-                    )
-                }
-            }
-
-            // Optional inline RomM download progress card if a transfer is active.
-            val downloadItem = target.downloadItem
-            if (downloadItem != null) {
-                val pct = (downloadItem.progressFraction * 100f).toInt().coerceIn(0, 100)
-                val dlColor = when (downloadItem.status) {
-                    DownloadQueueStatus.FAILED -> LauncherColors.StatusRed
-                    DownloadQueueStatus.PAUSED -> LauncherColors.AccentAmber
-                    DownloadQueueStatus.COMPLETED -> LauncherColors.StatusGreen
-                    else -> target.accent
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(theme.glassSurfaceStrong.copy(alpha = 0.85f))
-                        .border(1.dp, dlColor.copy(alpha = 0.48f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                // Compact 2-tier metadata beneath the big logo:
+                // Tier 1: Developer • Release Year
+                val tierOneParts = listOfNotNull(
+                    developerLabel?.second,
+                    releaseYearText
+                )
+                if (tierOneParts.isNotEmpty()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = downloadItem.status.name,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
+                            text = tierOneParts.joinToString("  •  "),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = CollectorDisplayFontFamily,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
                             ),
-                            color = dlColor
-                        )
-                        Text(
-                            text = "$pct%",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = CollectorHudMonoFontFamily,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = LauncherColors.TextPrimary
+                            color = LauncherColors.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    LinearProgressIndicator(
-                        progress = { downloadItem.progressFraction.coerceIn(0f, 1f) },
-                        color = dlColor,
-                        trackColor = LauncherColors.Surface,
+                }
+
+                // Tier 2: Genre + Metacritic / General Rating + optional Disc / RA tags
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (genreText != null) {
+                        ShowcaseMiniTag(
+                            text = genreText.uppercase(),
+                            color = target.accent
+                        )
+                    }
+                    when (ratingBadge) {
+                        is CompanionRatingBadge.Metacritic -> {
+                            MetacriticScoreBadge(
+                                score = ratingBadge.score,
+                                tier = ratingBadge.tier
+                            )
+                        }
+                        is CompanionRatingBadge.General -> {
+                            GeneralRatingFallbackBadge(
+                                formattedScore = ratingBadge.formattedScore
+                            )
+                        }
+                        CompanionRatingBadge.None -> Unit
+                    }
+
+                    if (target.discCount > 1) {
+                        ShowcaseMiniTag(
+                            text = "${target.discCount} DISCS",
+                            color = LauncherColors.FocusCyan
+                        )
+                    }
+                    if (target.hasRa) {
+                        ShowcaseMiniTag(
+                            text = "RA",
+                            color = LauncherColors.AccentAmber
+                        )
+                    }
+                }
+
+                // Optional inline RomM download progress card if a transfer is active.
+                val downloadItem = target.downloadItem
+                if (downloadItem != null) {
+                    val pct = (downloadItem.progressFraction * 100f).toInt().coerceIn(0, 100)
+                    val dlColor = when (downloadItem.status) {
+                        DownloadQueueStatus.FAILED -> LauncherColors.StatusRed
+                        DownloadQueueStatus.PAUSED -> LauncherColors.AccentAmber
+                        DownloadQueueStatus.COMPLETED -> LauncherColors.StatusGreen
+                        else -> target.accent
+                    }
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                    )
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(theme.glassSurfaceStrong.copy(alpha = 0.85f))
+                            .border(1.dp, dlColor.copy(alpha = 0.48f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = downloadItem.status.name,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = dlColor
+                            )
+                            Text(
+                                text = "$pct%",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = CollectorHudMonoFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = LauncherColors.TextPrimary
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { downloadItem.progressFraction.coerceIn(0f, 1f) },
+                            color = dlColor,
+                            trackColor = LauncherColors.Surface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                        )
+                    }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MetadataKeyValueRow(
-    label: String,
-    value: String,
-    accent: Color
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontFamily = CollectorHudMonoFontFamily,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.7.sp
-            ),
-            color = accent.copy(alpha = 0.90f),
-            maxLines = 1,
-            modifier = Modifier.width(76.dp)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold
-            ),
-            color = LauncherColors.TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
     }
 }
 
@@ -1954,49 +2017,72 @@ private fun CompanionMarqueeDescriptionPane(
     }
     val scrollState = rememberScrollState()
     var isUserDragging by remember(gameKey) { mutableStateOf(false) }
-    var manualStickOverride by remember(gameKey) { mutableStateOf(false) }
+    var lastManualInteractionToken by remember(gameKey) { mutableLongStateOf(0L) }
+    var hasManualScrollSinceReset by remember(gameKey) { mutableStateOf(false) }
+
+    // Reset strictly when switching games — NEVER when lifting a finger after touch-scrolling.
+    LaunchedEffect(gameKey) {
+        scrollState.scrollTo(0)
+        hasManualScrollSinceReset = false
+    }
 
     LaunchedEffect(scrollState.interactionSource, gameKey) {
         scrollState.interactionSource.interactions.collect { interaction ->
             when (interaction) {
-                is DragInteraction.Start -> isUserDragging = true
+                is DragInteraction.Start -> {
+                    isUserDragging = true
+                    hasManualScrollSinceReset = true
+                    lastManualInteractionToken++
+                }
                 is DragInteraction.Stop,
-                is DragInteraction.Cancel -> isUserDragging = false
+                is DragInteraction.Cancel -> {
+                    isUserDragging = false
+                    lastManualInteractionToken++
+                }
             }
         }
     }
 
-    // Right Stick Up/Down scrolls long game descriptions manually and pauses auto-marquee cleanly.
+    // Right Stick Up/Down scrolls long game descriptions manually and triggers the 8s resume cooldown.
     LaunchedEffect(descriptionScrollEvents, gameKey) {
         descriptionScrollEvents?.collect { direction ->
             if (scrollState.maxValue <= 0) return@collect
-            manualStickOverride = true
+            hasManualScrollSinceReset = true
+            lastManualInteractionToken++
             val stepPx = with(density) { 76.dp.toPx() }.toInt().coerceAtLeast(48)
             val target = (scrollState.value + direction * stepPx).coerceIn(0, scrollState.maxValue)
             scrollState.animateScrollTo(target, tween(durationMillis = 120, easing = FastOutSlowInEasing))
         }
     }
 
-    // Reset to top immediately on game change, then run slow automatic vertical marquee if overflowing.
-    LaunchedEffect(gameKey, sanitized, disableAutoScroll, isUserDragging, manualStickOverride, scrollState.maxValue) {
-        if (isUserDragging || manualStickOverride) return@LaunchedEffect
+    // Automatic vertical marquee that preserves manual touch position, waits 8s after touch/fling/stick stops,
+    // and gently resumes scrolling downward from the user's current offset.
+    LaunchedEffect(gameKey, sanitized, disableAutoScroll, isUserDragging, lastManualInteractionToken, scrollState.maxValue) {
+        if (isUserDragging) return@LaunchedEffect
         val maxScrollPx = scrollState.maxValue
         if (maxScrollPx <= 4 || disableAutoScroll || sanitized == null) {
-            if (scrollState.value != 0 && !isUserDragging && !manualStickOverride) {
-                scrollState.scrollTo(0)
-            }
             return@LaunchedEffect
         }
-        scrollState.scrollTo(0)
-        val distanceDp = with(density) { maxScrollPx.toDp().value }
-        val durationMs = CompanionShowcaseLogic.computeMarqueeDurationMs(distanceDp)
-        while (!isUserDragging && !manualStickOverride && scrollState.maxValue > 4) {
+        // Let touch fling inertia settle completely before starting the 8s cooldown.
+        while (scrollState.isScrollInProgress) {
+            delay(100L)
+        }
+        if (hasManualScrollSinceReset) {
+            delay(CompanionShowcaseLogic.TOUCH_RESUME_PAUSE_MS)
+        } else {
             delay(CompanionShowcaseLogic.MARQUEE_TOP_PAUSE_MS)
-            if (isUserDragging) break
-            scrollState.animateScrollTo(
-                value = scrollState.maxValue,
-                animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
-            )
+        }
+        while (!isUserDragging && scrollState.maxValue > 4) {
+            val currentMax = scrollState.maxValue
+            val remainingPx = (currentMax - scrollState.value).coerceAtLeast(0)
+            if (remainingPx > 4) {
+                val remDp = with(density) { remainingPx.toDp().value }
+                val remDurationMs = CompanionShowcaseLogic.computeMarqueeDurationMs(remDp)
+                scrollState.animateScrollTo(
+                    value = currentMax,
+                    animationSpec = tween(durationMillis = remDurationMs, easing = LinearEasing)
+                )
+            }
             if (isUserDragging) break
             delay(CompanionShowcaseLogic.MARQUEE_BOTTOM_PAUSE_MS)
             if (isUserDragging) break
@@ -2007,6 +2093,8 @@ private fun CompanionMarqueeDescriptionPane(
                     easing = FastOutSlowInEasing
                 )
             )
+            hasManualScrollSinceReset = false
+            delay(CompanionShowcaseLogic.MARQUEE_TOP_PAUSE_MS)
         }
     }
 

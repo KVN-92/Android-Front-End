@@ -123,26 +123,35 @@ fun CompanionScreen(
         )
         return
     }
-    val focusedConsoleId = when (uiState.activeHub) {
-        LauncherHub.LIBRARY -> {
-            val lib = browsingContext.libraryState
-            if (lib.isInDetailView) {
-                lib.selectedConsole?.id
-                    ?: lib.gamesInConsole.getOrNull(lib.focusedIndex)?.consoleId
-            } else {
-                (lib.deckItems.getOrNull(lib.focusedIndex) as? LibraryDeckItem.ConsoleDeck)?.console?.id
+    val isAppDrawerOpen = uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER
+    val showActiveGameBase = uiState.surfaceMode == CompanionSurfaceMode.ACTIVE_GAME_COMPANION ||
+        (isAppDrawerOpen && uiState.activeGameTitle != null)
+    val activeTheme = LocalConsoleTheme.current
+
+    val focusedConsoleId = if (showActiveGameBase && !uiState.activeGameConsoleId.isNullOrBlank()) {
+        uiState.activeGameConsoleId
+    } else {
+        when (uiState.activeHub) {
+            LauncherHub.LIBRARY -> {
+                val lib = browsingContext.libraryState
+                if (lib.isInDetailView) {
+                    lib.selectedConsole?.id
+                        ?: lib.gamesInConsole.getOrNull(lib.focusedIndex)?.consoleId
+                } else {
+                    (lib.deckItems.getOrNull(lib.focusedIndex) as? LibraryDeckItem.ConsoleDeck)?.console?.id
+                }
             }
-        }
-        LauncherHub.ROMM -> {
-            val romm = browsingContext.rommState
-            if (romm.isInDetailView) {
-                romm.selectedConsole?.id
-                    ?: romm.cloudGames.getOrNull(romm.focusedIndex)?.consoleId
-            } else {
-                (romm.deckItems.getOrNull(romm.deckFocusedIndex) as? LibraryDeckItem.ConsoleDeck)?.console?.id
+            LauncherHub.ROMM -> {
+                val romm = browsingContext.rommState
+                if (romm.isInDetailView) {
+                    romm.selectedConsole?.id
+                        ?: romm.cloudGames.getOrNull(romm.focusedIndex)?.consoleId
+                } else {
+                    (romm.deckItems.getOrNull(romm.deckFocusedIndex) as? LibraryDeckItem.ConsoleDeck)?.console?.id
+                }
             }
+            else -> null
         }
-        else -> null
     }
     // Live ambient color morph: when Left Pages Menu is open on Screen 1, morph Screen 2 live to hovered hub's
     // neon cyber accent; during console carousel scrolling, morph smoothly live without debounce lag.
@@ -152,17 +161,39 @@ fun CompanionScreen(
         focusedConsoleId?.let(ConsolePlatformPalette::forConsoleId)
             ?: ConsolePlatformPalette.forHub(uiState.activeHub)
     }
-    val backdropPlatformStyle = when {
+    val rawBackdropPlatformStyle = when {
         leftPagesMenuState.isPresenting -> LeftPagesNeonPalette.platformStyleForHub(leftPagesMenuState.hoveredHub)
         animatedBackground == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS ->
             ConsolePlatformPalette.spotlightStyleForConsoleOrSignature(focusedConsoleId)
         else -> platformStyle
     }
+    val focusedGameBoxArtUrl = when {
+        leftPagesMenuState.isPresenting -> null
+        showActiveGameBase -> uiState.activeGameArtUrl?.takeIf { it.isNotBlank() }
+        uiState.surfaceMode == CompanionSurfaceMode.BROWSING_HUB &&
+            uiState.activeHub == LauncherHub.LIBRARY &&
+            browsingContext.libraryState.isInDetailView -> {
+            val g = browsingContext.libraryState.gamesInConsole.getOrNull(browsingContext.libraryState.focusedIndex)
+            g?.boxArtUrl?.takeIf { it.isNotBlank() } ?: g?.heroArtUrl?.takeIf { it.isNotBlank() }
+        }
+        uiState.surfaceMode == CompanionSurfaceMode.BROWSING_HUB &&
+            uiState.activeHub == LauncherHub.ROMM &&
+            browsingContext.rommState.isInDetailView -> {
+            val g = browsingContext.rommState.cloudGames.getOrNull(browsingContext.rommState.focusedIndex)
+            g?.boxArtUrl?.takeIf { it.isNotBlank() } ?: g?.heroArtUrl?.takeIf { it.isNotBlank() }
+        }
+        else -> null
+    }
+    val backdropPlatformStyle = com.kvn92.arcds.ui.theme.rememberConsoleAndGameBackdropStyle(
+        baseStyle = rawBackdropPlatformStyle,
+        gameArtUrl = focusedGameBoxArtUrl,
+        reduceMotion = uiState.reduceMotion
+    )
     val accent = platformStyle.primaryAccent
 
     val companionGameArtUrl = when {
         uiState.surfaceMode != CompanionSurfaceMode.BROWSING_HUB -> null
-        animatedBackground == AnimatedBackgroundStyle.DUAL_SPOTLIGHTS -> null
+        animatedBackground != AnimatedBackgroundStyle.OFF -> null
         uiState.activeHub == LauncherHub.LIBRARY && browsingContext.libraryState.isInDetailView -> {
             val g = browsingContext.libraryState.gamesInConsole.getOrNull(browsingContext.libraryState.focusedIndex)
             g?.heroArtUrl?.takeIf { it.isNotBlank() } ?: g?.boxArtUrl?.takeIf { it.isNotBlank() }
@@ -194,11 +225,6 @@ fun CompanionScreen(
         }
         else -> Unit
     }
-
-    val isAppDrawerOpen = uiState.surfaceMode == CompanionSurfaceMode.APP_DRAWER
-    val showActiveGameBase = uiState.surfaceMode == CompanionSurfaceMode.ACTIVE_GAME_COMPANION ||
-        (isAppDrawerOpen && uiState.activeGameTitle != null)
-    val activeTheme = LocalConsoleTheme.current
 
     val useDarkVitals = showActiveGameBase && activeTheme.isLight
     val vitalsTextColor = if (useDarkVitals) Color(0xFFF8FAFC) else LauncherColors.TextPrimary

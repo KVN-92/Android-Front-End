@@ -1148,7 +1148,12 @@ private fun BookshelfPulledOutStage(
                 val stageH = maxHeight
                 val maxBoxW = (stageW.value * (if (isSingleScreenMode) 0.80f else 0.44f)).coerceIn(140f, 340f)
                 val maxBoxH = (stageH.value * 0.62f).coerceIn(150f, 310f)
-                val aspect = spec.aspectRatio
+                val cachedCoverAr = remember(reelItem.imageUrl) {
+                    com.kvn92.arcds.data.model.GameCoverAspectCache.get(reelItem.imageUrl)
+                }
+                val aspect = remember(spec, cachedCoverAr) {
+                    ConsolePhysicalCatalog.resolveMorphedBoxAspect(spec, cachedCoverAr)
+                }
                 val (boxWDp, boxHDp) = if (maxBoxW / maxBoxH > aspect) {
                     (maxBoxH * aspect) to maxBoxH
                 } else {
@@ -1393,16 +1398,28 @@ private fun BookshelfSingleScreenInfoPanel(
                     maxLines = 1
                 )
             }
-            Text(
-                text = game.displayTitle,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = CollectorDisplayFontFamily,
-                    fontWeight = FontWeight.ExtraBold
-                ),
-                color = theme.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+            NormalizedGameClearLogo(
+                logoUrl = game.clearLogoUrl,
+                contentDescription = "${game.displayTitle} logo",
+                preset = GameClearLogoPreset.SPLIT_PANE_HEADER,
+                alignment = Alignment.CenterStart,
+                fillSlotWidth = false,
+                reserveSlotHeight = false,
+                maxHeightCapDp = 42f,
+                imageTestTag = "bookshelf_info_clear_logo",
+                modifier = Modifier.weight(1f),
+                fallback = {
+                    Text(
+                        text = game.displayTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = CollectorDisplayFontFamily,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = theme.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             )
         }
 

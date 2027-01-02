@@ -94,22 +94,11 @@ private const val OBSIDIAN_MIST_AGSL = """
         float3 rgb = float3(0.0);
         float a = 0.0;
 
-        if (uIsOled > 0.5) {
-            float2 c0 = float2(uSize.x * (0.50 + driftX * 0.4), uSize.y * (0.48 + driftY * 0.4));
-            float r0 = maxDim * 0.78;
-            float t0 = clamp(length(fragCoord - c0) / max(r0, 1.0), 0.0, 1.0);
-            float f0 = max(1.0 - t0, 0.0);
-            float coreA = clamp(0.34 * uScale, 0.0, 0.42) * f0 * f0;
-            float3 coreCol = float3(0.047, 0.063, 0.094);
-            rgb = coreCol * coreA;
-            a = coreA;
-        }
-
         float pAlphaBase = uIsOled > 0.5
-            ? clamp((0.088 + 0.030 * breath) * uScale, 0.03, 0.14)
+            ? clamp((0.16 + 0.05 * breath) * uScale, 0.08, 0.28)
             : (uIsLight > 0.5
-                ? clamp((0.28 + 0.08 * breath) * uScale, 0.18, 0.42)
-                : clamp((0.22 + 0.07 * breath) * uScale, 0.14, 0.36));
+                ? clamp((0.36 + 0.10 * breath) * uScale, 0.24, 0.52)
+                : clamp((0.30 + 0.09 * breath) * uScale, 0.20, 0.46));
         float2 c1 = float2(uSize.x * (0.46 + driftX), uSize.y * (0.44 + driftY));
         float r1 = maxDim * (0.68 + 0.05 * breath);
         float t1 = clamp(length(fragCoord - c1) / max(r1, 1.0), 0.0, 1.0);
@@ -119,16 +108,16 @@ private const val OBSIDIAN_MIST_AGSL = """
         a = a1 + a * (1.0 - a1);
 
         float vAlphaBase = uIsOled > 0.5
-            ? clamp((0.042 + 0.016 * (1.0 - breath)) * uScale, 0.015, 0.075)
+            ? clamp((0.12 + 0.04 * (1.0 - breath)) * uScale, 0.06, 0.22)
             : (uIsLight > 0.5
-                ? clamp((0.24 + 0.07 * (1.0 - breath)) * uScale, 0.14, 0.38)
-                : clamp((0.15 + 0.05 * (1.0 - breath)) * uScale, 0.08, 0.26));
+                ? clamp((0.30 + 0.09 * (1.0 - breath)) * uScale, 0.20, 0.46)
+                : clamp((0.22 + 0.07 * (1.0 - breath)) * uScale, 0.14, 0.36));
         float2 c2 = float2(uSize.x * (0.62 - driftX * 0.85), uSize.y * (0.64 - driftY * 0.85));
         float r2 = maxDim * (0.58 + 0.04 * (1.0 - breath));
         float t2 = clamp(length(fragCoord - c2) / max(r2, 1.0), 0.0, 1.0);
         float f2 = max(1.0 - t2, 0.0);
         float a2 = vAlphaBase * f2 * f2;
-        float3 col2 = uIsOled > 0.5 ? uPrimary : uSecondary;
+        float3 col2 = uSecondary;
         rgb = col2 * a2 + rgb * (1.0 - a2);
         a = a2 + a * (1.0 - a2);
 
@@ -150,8 +139,8 @@ private const val AMBIENT_ORBS_AGSL = """
         }
         float twoPi = 6.2831853;
         float minDim = min(uSize.x, uSize.y);
-        float maxA = uIsLight > 0.5 ? 0.46 : 0.32;
-        float baseA = clamp((uIsLight > 0.5 ? 0.34 : 0.22) * uScale, 0.0, maxA);
+        float maxA = uIsLight > 0.5 ? 0.56 : 0.42;
+        float baseA = clamp((uIsLight > 0.5 ? 0.36 : 0.25) * uScale, 0.0, maxA);
 
         float3 rgb = float3(0.0);
         float a = 0.0;
@@ -203,7 +192,7 @@ private const val SILK_WAVES_AGSL = """
             float strokeHalf = max(1.3, 3.6 - fw * 0.35) * 0.5 * uDensity;
             float dist = abs(fragCoord.y - wy);
             float mask = 1.0 - smoothstep(strokeHalf * 0.6, strokeHalf * 1.45 + 1.0, dist);
-            float wa = clamp((0.12 - fw * 0.012) * waveStrength, 0.02, 0.28) * mask;
+            float wa = clamp((0.16 - fw * 0.015) * waveStrength, 0.03, 0.38) * mask;
             float3 col = mod(fw, 2.0) < 0.5 ? uPrimary : uSecondary;
             rgb = col * wa + rgb * (1.0 - wa);
             a = wa + a * (1.0 - wa);
@@ -218,7 +207,7 @@ private const val SILK_WAVES_AGSL = """
             float mr = (1.6 + mod(fi, 3.0) * 1.1) * uDensity;
             float md = length(fragCoord - float2(mx, my));
             float mm = 1.0 - smoothstep(mr * 0.55, mr + 0.9, md);
-            float ma = min(0.24, (0.09 + mod(fi, 3.0) * 0.025) * uScale) * mm;
+            float ma = min(0.32, (0.12 + mod(fi, 3.0) * 0.032) * uScale) * mm;
             float3 mCol = mod(fi, 2.0) < 0.5 ? uPrimary : uHighlight;
             rgb = mCol * ma + rgb * (1.0 - ma);
             a = ma + a * (1.0 - ma);
@@ -241,7 +230,7 @@ private const val AURORA_CURTAINS_AGSL = """
         }
         float twoPi = 6.2831853;
         float xf = fragCoord.x / uSize.x;
-        float peakA = min(uIsLight > 0.5 ? 0.36 : 0.24, (uIsLight > 0.5 ? 0.24 : 0.14) * uScale);
+        float peakA = min(uIsLight > 0.5 ? 0.46 : 0.34, (uIsLight > 0.5 ? 0.28 : 0.18) * uScale);
         float3 rgb = float3(0.0);
         float a = 0.0;
 
@@ -287,13 +276,13 @@ private const val HORIZON_GRID_AGSL = """
         float horizonY = uSize.y * 0.56;
         float glowStart = horizonY - uSize.y * 0.14;
         float glowEnd = horizonY + uSize.y * 0.18;
-        float glowMax = min(uIsLight > 0.5 ? 0.34 : 0.24, (uIsLight > 0.5 ? 0.24 : 0.16) * uScale);
+        float glowMax = min(uIsLight > 0.5 ? 0.44 : 0.34, (uIsLight > 0.5 ? 0.28 : 0.21) * uScale);
         float gt = clamp((fragCoord.y - glowStart) / max(glowEnd - glowStart, 1.0), 0.0, 1.0);
         float glowEnv = gt < 0.5 ? (gt * 2.0) : ((1.0 - gt) * 2.0);
         float3 rgb = uPrimary * (glowMax * glowEnv);
         float a = glowMax * glowEnv;
 
-        float gridAlpha = min(uIsLight > 0.5 ? 0.42 : 0.32, (uIsLight > 0.5 ? 0.30 : 0.24) * uScale);
+        float gridAlpha = min(uIsLight > 0.5 ? 0.52 : 0.42, (uIsLight > 0.5 ? 0.34 : 0.28) * uScale);
         float halfStroke = 0.55 * uDensity;
 
         // Horizontal receding lines
@@ -342,8 +331,8 @@ private const val LIQUID_MESH_AGSL = """
         }
         float twoPi = 6.2831853;
         float minDim = min(uSize.x, uSize.y);
-        float swellMax = uIsLight > 0.5 ? 0.44 : 0.32;
-        float swellA = min(swellMax, (uIsLight > 0.5 ? 0.32 : 0.22) * uScale);
+        float swellMax = uIsLight > 0.5 ? 0.58 : 0.44;
+        float swellA = min(swellMax, (uIsLight > 0.5 ? 0.36 : 0.27) * uScale);
         float3 rgb = float3(0.0);
         float a = 0.0;
 
@@ -361,8 +350,8 @@ private const val LIQUID_MESH_AGSL = """
         }
 
         float xf = fragCoord.x / uSize.x;
-        float bandMax = uIsLight > 0.5 ? 0.30 : 0.20;
-        float bandA = min(bandMax, (uIsLight > 0.5 ? 0.19 : 0.10) * uScale);
+        float bandMax = uIsLight > 0.5 ? 0.42 : 0.30;
+        float bandA = min(bandMax, (uIsLight > 0.5 ? 0.23 : 0.14) * uScale);
         for (int b = 0; b < 5; b++) {
             float fb = float(b);
             float baseY = uSize.y * (0.18 + fb * 0.15);
@@ -402,7 +391,7 @@ private const val SONIC_RIPPLE_RINGS_AGSL = """
         float pi = 3.14159265;
         float maxR = max(uSize.x, uSize.y) * 0.72;
         float dotR = 3.5 * uDensity;
-        float dotAlpha = min(0.28, 0.18 * uScale);
+        float dotAlpha = min(0.38, 0.24 * uScale);
         float3 rgb = float3(0.0);
         float a = 0.0;
 
@@ -426,7 +415,7 @@ private const val SONIC_RIPPLE_RINGS_AGSL = """
                 float fade = clamp(sin(t * pi), 0.0, 1.0);
                 float halfStroke = max(0.8, 2.4 - t * 1.6) * 0.5 * uDensity;
                 float rm = 1.0 - smoothstep(halfStroke * 0.5, halfStroke + 1.0, abs(dist - radius));
-                float ra = min(0.36, 0.24 * fade * uScale) * rm;
+                float ra = min(0.48, 0.32 * fade * uScale) * rm;
                 rgb = col * ra + rgb * (1.0 - ra);
                 a = ra + a * (1.0 - ra);
             }
@@ -475,19 +464,19 @@ internal class AgslBackdropShaderBackend(
                 val twoPi = (2.0 * PI).toFloat()
                 val breath = 0.5f + 0.5f * sin(phase * twoPi)
                 val maxDim = maxOf(w, h)
-                val r1 = maxDim * (0.44f + 0.03f * breath)
-                val r2 = maxDim * (0.40f + 0.03f * (1f - breath))
+                val r1 = maxDim * (0.48f + 0.035f * breath)
+                val r2 = maxDim * (0.42f + 0.035f * (1f - breath))
                 val alpha1 = (when {
-                    isOled -> 0.17f
-                    isLight -> 0.34f
-                    else -> 0.22f
-                } * safeScale).coerceIn(0.08f, if (isLight) 0.44f else 0.27f)
+                    isOled -> 0.27f
+                    isLight -> 0.44f
+                    else -> 0.34f
+                } * safeScale).coerceIn(0.14f, if (isLight) 0.56f else 0.42f)
                 val alpha2 = (when {
-                    isOled -> 0.14f
-                    isLight -> 0.28f
-                    else -> 0.18f
-                } * safeScale).coerceIn(0.06f, if (isLight) 0.38f else 0.23f)
-                val col2 = lerp(primaryColor, secondaryColor, 0.38f)
+                    isOled -> 0.21f
+                    isLight -> 0.36f
+                    else -> 0.26f
+                } * safeScale).coerceIn(0.11f, if (isLight) 0.48f else 0.34f)
+                val col2 = lerp(primaryColor, secondaryColor, 0.88f)
                 shader.setFloatUniform("uSpot1", w * pos.x1, h * pos.y1)
                 shader.setFloatUniform("uSpot2", w * pos.x2, h * pos.y2)
                 shader.setFloatUniform("uRadius1", r1)

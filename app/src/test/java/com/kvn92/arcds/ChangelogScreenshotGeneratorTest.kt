@@ -5,9 +5,19 @@ import android.graphics.Canvas
 import android.os.Build
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import coil.Coil
 import coil.ImageLoader
@@ -550,6 +560,387 @@ class ChangelogScreenshotGeneratorTest {
 
         settleFramesAndAsyncImages(advanceMs = 800L)
         saveScreenshot("v0_1_0_alpha_85_onboarding_controls.webp")
+    }
+
+    @Test
+    fun renderAlpha86ProgressiveCarouselLighting() {
+        val consoleIds = listOf("nes", "n64", "gc", "gba", "snes", "ps2", "dreamcast", "nds", "psp", "switch", "xbox")
+        val consoleNames = mapOf(
+            "nes" to "NES",
+            "n64" to "Nintendo 64",
+            "gc" to "GameCube",
+            "gba" to "Game Boy Advance",
+            "snes" to "Super Nintendo",
+            "ps2" to "PlayStation 2",
+            "dreamcast" to "Dreamcast",
+            "nds" to "Nintendo DS",
+            "psp" to "PSP",
+            "switch" to "Switch",
+            "xbox" to "Xbox"
+        )
+        val items = consoleIds.map { cid ->
+            val style = ConsolePlatformPalette.forConsoleId(cid)
+            ReelCardItem(
+                id = cid,
+                title = consoleNames[cid] ?: cid.uppercase(),
+                subtitle = "16 GAMES",
+                accent = style.primaryAccent,
+                imageUrl = null,
+                bundledArtRes = ConsoleBundledArtwork.hardwareArtRes(cid),
+                consoleId = cid,
+                silhouette = null,
+                fitArtwork = true,
+                fallbackLabel = cid.uppercase(),
+                isConsole = true,
+                isFolder = false,
+                solidBackgroundColor = ConsolePlatformPalette.solidCardColorFor(style),
+                boxSpec = null,
+                spineArtUrl = null,
+                clearLogoUrl = null,
+                isPhysicalGameBox = false
+            )
+        }
+        val focusedIdx = 4 // SNES centered with 4 progressive inward wings on each side
+        val snesStyle = ConsolePlatformPalette.forConsoleId("snes")
+            .copy(secondaryAccent = androidx.compose.ui.graphics.Color(0xFFF59E0B))
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            ArcDsTheme(themePack = ConsoleThemePack.DARK) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AtmosphericBackdrop(
+                        artUrl = null,
+                        platformStyle = snesStyle,
+                        animatedBackground = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS,
+                        backgroundMotion = BackgroundMotionMode.STATIC,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Reel3DCarouselStage(
+                        items = items,
+                        focusedIndex = focusedIdx,
+                        cardAspect = ReelCarouselMath.CONSOLE_CARD_ASPECT,
+                        isHorizontal = true,
+                        reduceMotion = false,
+                        showTopGameLogo = false,
+                        showTopConsoleLogo = true,
+                        isConsoleDeck = true,
+                        onItemFocus = {},
+                        onItemClick = {},
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        settleFramesAndAsyncImages(advanceMs = 1_800L)
+        saveScreenshot("v0_1_0_alpha_86_progressive_carousel_lighting.webp")
+    }
+
+    @Test
+    fun renderAlpha86Real3dCaseEdges() {
+        val ctx = RuntimeEnvironment.getApplication()
+        fun writeCoverPng(name: String, width: Int, height: Int, topColor: Int, botColor: Int, accentColor: Int, title: String, badge: String): String {
+            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val bg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                shader = android.graphics.LinearGradient(
+                    0f, 0f, width.toFloat(), height.toFloat(),
+                    topColor, botColor, android.graphics.Shader.TileMode.CLAMP
+                )
+            }
+            c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bg)
+            val band = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
+            c.drawRect(0f, 0f, width.toFloat(), height * 0.14f, band)
+            val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.argb(65, 255, 255, 255)
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = width * 0.03f
+            }
+            c.drawCircle(width * 0.5f, height * 0.56f, width * 0.27f, ring)
+            val badgePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = height * 0.062f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            c.drawText(badge, width * 0.5f, height * 0.095f, badgePaint)
+            val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = height * 0.088f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            c.drawText(title, width * 0.5f, height * 0.58f, titlePaint)
+            val file = File(ctx.cacheDir, name)
+            FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bmp.recycle()
+            return "file://${file.absolutePath}"
+        }
+
+        val entries = listOf(
+            Triple(
+                "xbox",
+                "HALO",
+                writeCoverPng("a86_xbox.png", 360, 504, 0xFF0A2E1A.toInt(), 0xFF030F08.toInt(), 0xFF107C10.toInt(), "HALO", "XBOX")
+            ),
+            Triple(
+                "switch",
+                "ODYSSEY",
+                writeCoverPng("a86_switch.png", 320, 512, 0xFF4A0D16.toInt(), 0xFF130608.toInt(), 0xFFE60012.toInt(), "ODYSSEY", "SWITCH")
+            ),
+            Triple(
+                "gc",
+                "PRIME",
+                writeCoverPng("a86_gc.png", 360, 504, 0xFF1C163B.toInt(), 0xFF0A0817.toInt(), 0xFF6A5ACD.toInt(), "PRIME", "GAMECUBE")
+            ),
+            Triple(
+                "ps1",
+                "SOTN",
+                writeCoverPng("a86_ps1.png", 440, 440, 0xFF1A2236.toInt(), 0xFF07090F.toInt(), 0xFF2563EB.toInt(), "SYMPHONY", "PS1 JEWEL")
+            )
+        )
+
+        val backdropStyle = ConsolePlatformPalette.forConsoleId("ps2")
+            .copy(secondaryAccent = androidx.compose.ui.graphics.Color(0xFF10B981))
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            ArcDsTheme(themePack = ConsoleThemePack.DARK) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AtmosphericBackdrop(
+                        artUrl = null,
+                        platformStyle = backdropStyle,
+                        animatedBackground = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS,
+                        backgroundMotion = BackgroundMotionMode.STATIC,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 36.dp, vertical = 30.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "PHYSICAL 3D CASE ARCHITECTURE",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Console-colored outer plastic lips, thumb-pull opening scoops, jewel tray ridges, and aspect-morphed covers",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFFB7C4D8)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .weight(1f),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            entries.forEach { (cid, title, url) ->
+                                val spec = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.boxSpecFor(cid)
+                                val ar = if (cid == "ps1") 1.0f else if (cid == "switch") 0.625f else 0.714f
+                                val morphedAr = com.kvn92.arcds.data.model.ConsolePhysicalCatalog.resolveMorphedBoxAspect(spec, ar)
+                                val boxH = 340f
+                                val boxW = boxH * morphedAr
+                                val style = ConsolePlatformPalette.forConsoleId(cid)
+                                val cardItem = ReelCardItem(
+                                    id = "a86_$cid",
+                                    title = title,
+                                    subtitle = cid.uppercase(),
+                                    accent = style.primaryAccent,
+                                    imageUrl = url,
+                                    bundledArtRes = null,
+                                    consoleId = cid,
+                                    silhouette = null,
+                                    fitArtwork = true,
+                                    fallbackLabel = title,
+                                    isConsole = false,
+                                    isFolder = false,
+                                    solidBackgroundColor = null,
+                                    boxSpec = spec,
+                                    spineArtUrl = null,
+                                    clearLogoUrl = null,
+                                    isPhysicalGameBox = true
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(width = 270.dp, height = 430.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        com.kvn92.arcds.ui.components.PhysicalBox3DCanvas(
+                                            item = cardItem,
+                                            spec = spec,
+                                            boxWidthPx = boxW,
+                                            boxHeightPx = boxH,
+                                            yawDeg = -34f,
+                                            pitchDeg = 10f,
+                                            cameraDistPx = 1480f,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Text(
+                                        text = when (cid) {
+                                            "xbox" -> "XBOX GREEN KEEPCASE"
+                                            "switch" -> "SWITCH CRIMSON LIP"
+                                            "gc" -> "GAMECUBE LOCK NOTCH"
+                                            else -> "PS1 ACRYLIC JEWEL TRAY"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = style.primaryAccent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        settleFramesAndAsyncImages(advanceMs = 1_400L)
+        saveScreenshot("v0_1_0_alpha_86_real_3d_case_edges.webp")
+    }
+
+    @Test
+    fun renderAlpha86Screen2DossierAndConsoleStats() {
+        val ctx = RuntimeEnvironment.getApplication()
+        fun writeLogoPng(): String {
+            val bmp = Bitmap.createBitmap(520, 170, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val grad = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                shader = android.graphics.LinearGradient(
+                    0f, 20f, 0f, 150f,
+                    0xFF1E3A8A.toInt(), 0xFF0F172A.toInt(), android.graphics.Shader.TileMode.CLAMP
+                )
+                textSize = 72f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            c.drawText("CHRONO", 260f, 76f, grad)
+            c.drawText("TRIGGER", 260f, 146f, grad)
+            val f = File(ctx.cacheDir, "a86_dark_logo.png")
+            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bmp.recycle()
+            return "file://${f.absolutePath}"
+        }
+        fun writeScenePng(): String {
+            val bmp = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                shader = android.graphics.LinearGradient(
+                    0f, 0f, 640f, 360f,
+                    0xFF1D4ED8.toInt(), 0xFFF59E0B.toInt(), android.graphics.Shader.TileMode.CLAMP
+                )
+            }
+            c.drawRect(0f, 0f, 640f, 360f, p)
+            val sun = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FDE68A.toInt() }
+            c.drawCircle(460f, 120f, 72f, sun)
+            val f = File(ctx.cacheDir, "a86_scene.png")
+            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bmp.recycle()
+            return "file://${f.absolutePath}"
+        }
+        val logoUrl = writeLogoPng()
+        val sceneUrl = writeScenePng()
+        val snesAccent = ConsolePlatformPalette.forConsoleId("snes").primaryAccent
+        val gameData = com.kvn92.arcds.ui.components.CompanionGameShowcaseData(
+            gameKey = "a86_chrono",
+            title = "Chrono Trigger",
+            clearLogoUrl = logoUrl,
+            videoUri = null,
+            screenshotUrl = sceneUrl,
+            heroArtUrl = sceneUrl,
+            boxArtUrl = null,
+            consoleId = "snes",
+            developer = "Square",
+            publisher = "Square",
+            releaseYear = 1995,
+            genre = "JRPG / Time Travel",
+            metacriticScore = 96,
+            generalRating = 4.9f,
+            playTimeMinutes = 420,
+            discCount = 1,
+            hasRa = true,
+            description = "An acclaimed 16-bit RPG following Crono and companions across seven distinct eras to prevent a cataclysmic future. Screen 2 pairs a large top-right outlined Clear Logo with a compact 2-tier dossier and touch-scroll persistence that pauses auto-scroll for 8 seconds after manual interaction.",
+            downloadItem = null,
+            accent = snesAccent
+        )
+        val consoleData = com.kvn92.arcds.ui.components.ConsoleDetailsCardData(
+            id = "snes",
+            title = "Super Nintendo",
+            manufacturer = "Nintendo",
+            releaseYear = 1990,
+            gameCount = 184,
+            isCloudCollection = false,
+            synopsis = "Nintendo's iconic 16-bit flagship redefined home console visuals with Mode 7 scaling, layered parallax worlds, and Sony's warm SPC700 audio synthesizer across an unmatched library of timeless RPGs and platformers.",
+            consoleId = "snes",
+            folderArtKey = null,
+            logoUrl = null,
+            accent = snesAccent,
+            bestGames = listOf(
+                com.kvn92.arcds.ui.components.ConsoleBestGameShowcase("Chrono Trigger", 1995, "JRPG"),
+                com.kvn92.arcds.ui.components.ConsoleBestGameShowcase("Super Metroid", 1994, "Action"),
+                com.kvn92.arcds.ui.components.ConsoleBestGameShowcase("A Link to the Past", 1991, "Adventure"),
+                com.kvn92.arcds.ui.components.ConsoleBestGameShowcase("Final Fantasy VI", 1994, "JRPG")
+            )
+        )
+        val backdropStyle = ConsolePlatformPalette.forConsoleId("snes")
+            .copy(secondaryAccent = Color(0xFFF59E0B))
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            ArcDsTheme(themePack = ConsoleThemePack.DARK) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AtmosphericBackdrop(
+                        artUrl = null,
+                        platformStyle = backdropStyle,
+                        animatedBackground = AnimatedBackgroundStyle.DUAL_SPOTLIGHTS,
+                        backgroundMotion = BackgroundMotionMode.STATIC,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .padding(8.dp)
+                        ) {
+                            com.kvn92.arcds.ui.components.CompanionGameShowcasePane(
+                                data = gameData,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .padding(8.dp)
+                        ) {
+                            com.kvn92.arcds.ui.components.ConsoleDetailsCard(
+                                data = consoleData,
+                                reduceMotion = true,
+                                isFullScreenShowcase = true,
+                                hideLogoHeader = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        settleFramesAndAsyncImages(advanceMs = 1_200L)
+        saveScreenshot("v0_1_0_alpha_86_screen2_dossier_and_console_stats.webp")
     }
 
     private fun sampleBookshelfLibrary(): List<GameItem> = listOf(
